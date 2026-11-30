@@ -732,9 +732,9 @@ class MakerworldCustomizer(
                 } else if (current != null && line.startsWith("Kd ", ignoreCase = true)) {
                     val parts = line.substring(3).trim().split(ws)
                     if (parts.size >= 3) {
-                        val r = ((parts[0].toFloatOrNull() ?: 0f).coerceIn(0f, 1f) * 255f).roundToInt()
-                        val g = ((parts[1].toFloatOrNull() ?: 0f).coerceIn(0f, 1f) * 255f).roundToInt()
-                        val b = ((parts[2].toFloatOrNull() ?: 0f).coerceIn(0f, 1f) * 255f).roundToInt()
+                        val r = ((world.yemyat.slicepilot.model.FastFloatParser.parseOrNull(parts[0]) ?: 0f).coerceIn(0f, 1f) * 255f).roundToInt()
+                        val g = ((world.yemyat.slicepilot.model.FastFloatParser.parseOrNull(parts[1]) ?: 0f).coerceIn(0f, 1f) * 255f).roundToInt()
+                        val b = ((world.yemyat.slicepilot.model.FastFloatParser.parseOrNull(parts[2]) ?: 0f).coerceIn(0f, 1f) * 255f).roundToInt()
                         out[current] = String.format(Locale.US, "#%02X%02X%02X", r, g, b)
                     }
                 }
@@ -768,9 +768,9 @@ class MakerworldCustomizer(
                 } else if (line.startsWith("v ") || line.startsWith("v\t")) {
                     val p = line.substring(1).trim().split(ws)
                     if (p.size < 3) return null
-                    val x = p[0].toFloatOrNull() ?: return null
-                    val y = p[1].toFloatOrNull() ?: return null
-                    val z = p[2].toFloatOrNull() ?: return null
+                    val x = world.yemyat.slicepilot.model.FastFloatParser.parseOrNull(p[0]) ?: return null
+                    val y = world.yemyat.slicepilot.model.FastFloatParser.parseOrNull(p[1]) ?: return null
+                    val z = world.yemyat.slicepilot.model.FastFloatParser.parseOrNull(p[2]) ?: return null
                     verts.add(floatArrayOf(x, y, z))
                 } else if (line.startsWith("f ") || line.startsWith("f\t")) {
                     val tokens = line.substring(1).trim().split(ws)

@@ -351,9 +351,19 @@ object StlParser {
     }
 
     private fun String.splitWhitespace(maxParts: Int): FloatArray {
-        val parts = split(" ").filter { it.isNotBlank() }
         val out = FloatArray(maxParts)
-        for (i in 0 until min(maxParts, parts.size)) out[i] = parts[i].toFloatOrNull() ?: 0f
+        var count = 0
+        var i = 0
+        val n = length
+        while (i < n && count < maxParts) {
+            while (i < n && this[i] <= ' ') i++
+            val start = i
+            while (i < n && this[i] > ' ') i++
+            if (i > start) {
+                val v = FastFloatParser.parseOrNaN(this, start, i)
+                out[count++] = if (v.isNaN()) 0f else v
+            }
+        }
         return out
     }
 

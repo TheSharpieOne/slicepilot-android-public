@@ -1923,6 +1923,10 @@ class AppViewModel(
                 val prepare = cloud.deviceRpcPrepare(cp.id)
                 android.util.Log.i("CloudRtc", "device-rpc prepare: $prepare")
                 if (!isActive || gen != cameraGen || !_cameraOn.value) return@launch
+                // Connect RTM before initializing RTC so `publishRaw(action="start")` does not
+                // tear down/recreate RTM over shared `libaosl.so` while RTC is starting.
+                cloudPrint.ensureConnected(cred)
+                if (!isActive || gen != cameraGen || !_cameraOn.value) return@launch
                 val surface = android.view.TextureView(context)
                 // Mount the TextureView BEFORE starting Agora so its SurfaceTexture is ready
                 // as soon as the printer joins and sends its first keyframe.
@@ -5381,6 +5385,7 @@ class AppViewModel(
     }
 
     override fun onCleared() {
+        cloudRtc.stop()
         cloudPrint.release()
         lanPrintMonitor.shutdown()
         lanPrintMonitorCc1.shutdown()

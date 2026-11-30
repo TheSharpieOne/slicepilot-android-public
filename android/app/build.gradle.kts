@@ -95,8 +95,8 @@ android {
         applicationId = "world.yemyat.slicepilot"
         minSdk = 28
         targetSdk = 36
-        versionCode = 58
-        versionName = "1.11.5-android"
+        versionCode = 59
+        versionName = "1.11.6-android"
 
         buildConfigField("String", "CLOUD_GATEWAY_GLOBAL", ktLiteral(secret("CLOUD_GATEWAY_GLOBAL")))
         buildConfigField("String", "CLOUD_GATEWAY_CHINA", ktLiteral(secret("CLOUD_GATEWAY_CHINA")))
@@ -245,7 +245,9 @@ dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.hivemq:hivemq-mqtt-client:1.3.3")
     implementation("io.netty:netty-codec-http:4.1.99.Final")
-    implementation("io.agora.rtm:rtm-sdk:2.2.8")
+    // Use rtm-sdk-lite alongside full-sdk (RTC) per Agora's co-integration guide so only
+    // RTC's newer aosl (1.3.7) is pulled in rather than conflicting with rtm-sdk's aosl 1.3.0.
+    implementation("io.agora.rtm:rtm-sdk-lite:2.2.8")
     implementation("io.agora.rtc:full-sdk:4.5.3")
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-analytics-ktx")

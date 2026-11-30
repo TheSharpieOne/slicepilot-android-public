@@ -45,6 +45,8 @@ namespace {
 
 struct SliceState {
     std::mutex mutex;
+    std::mutex status_mutex;
+    std::string last_status_text;
     std::unique_ptr<Print> print;
     Print *print_raw = nullptr;
     std::thread worker;
@@ -57,6 +59,15 @@ struct SliceState {
 };
 
 SliceState g_state;
+
+// Automatically detaches any native worker thread (such as a TBB worker calling
+// PrintBase::set_status) from the JVM before the thread exits.
+struct ThreadJvmDetacher {
+    JavaVM *vm = nullptr;
+    ~ThreadJvmDetacher() {
+        if (vm) vm->DetachCurrentThread();
+    }
+};
 
 struct ModelTransform {
     float rotX = 0.0f;
@@ -108,20 +119,40 @@ std::string jstring_to_string(JNIEnv *env, jstring s) {
 }
 
 void report_progress(int step, const std::string &text, int percent) {
-    std::lock_guard<std::mutex> lock(g_state.mutex);
-    if (!g_state.jvm || !g_state.callback) return;
+    JavaVM *jvm = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_state.mutex);
+        jvm = g_state.jvm;
+        if (!jvm || !g_state.callback) return;
+    }
     JNIEnv *env = nullptr;
-    if (g_state.jvm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
-        if (g_state.jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+    if (jvm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (jvm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) return;
+        thread_local ThreadJvmDetacher tls_detacher;
+        tls_detacher.vm = jvm;
     }
-    jclass cls = env->GetObjectClass(g_state.callback);
-    jmethodID mid = env->GetMethodID(cls, "onProgress", "(ILjava/lang/String;I)V");
-    if (mid) {
-        jstring jtext = env->NewStringUTF(text.c_str());
-        env->CallVoidMethod(g_state.callback, mid, step, jtext, percent);
-        env->DeleteLocalRef(jtext);
+    jobject cb = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_state.mutex);
+        if (g_state.callback) cb = env->NewLocalRef(g_state.callback);
     }
-    env->DeleteLocalRef(cls);
+    if (!cb) return;
+    jclass cls = env->GetObjectClass(cb);
+    if (cls) {
+        jmethodID mid = env->GetMethodID(cls, "onProgress", "(ILjava/lang/String;I)V");
+        if (mid) {
+            jstring jtext = env->NewStringUTF(text.c_str());
+            if (jtext) {
+                env->CallVoidMethod(cb, mid, step, jtext, percent);
+                env->DeleteLocalRef(jtext);
+            }
+        }
+        env->DeleteLocalRef(cls);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(cb);
 }
 
 Vec3d bed_center_from_config(const DynamicPrintConfig &config) {
@@ -1017,11 +1048,21 @@ void run_slice(std::string model_path, DynamicPrintConfig config, std::string ov
         apply_model_transform(model, bedCenter);
         place_wipe_tower_on_bed(config, model);
 
+        {
+            std::lock_guard<std::mutex> status_lock(g_state.status_mutex);
+            g_state.last_status_text.clear();
+        }
         auto print = std::make_unique<Print>();
         print->set_status_callback([](const PrintBase::SlicingStatus &status) {
-            static std::string last_text;
-            if (status.text != last_text) {
-                last_text = status.text;
+            bool changed = false;
+            {
+                std::lock_guard<std::mutex> status_lock(g_state.status_mutex);
+                if (status.text != g_state.last_status_text) {
+                    g_state.last_status_text = status.text;
+                    changed = true;
+                }
+            }
+            if (changed) {
                 LOGI("Slice stage: %s (%d%%)", status.text.c_str(), status.percent);
             }
             report_progress(0, status.text, status.percent);

@@ -1,5 +1,6 @@
 # Play Store listing
 
+**v1.11.6 (59) went to production at 100 % on 2026-11-30** (Play edit `14009907584442401822`, `inAppUpdatePriority: 5` urgent; internal upload edit `11559352700179018431`, bundle sha1 `5e02566b4e5c20cda8387a57fa54b815ce67382e`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes all 4 active v1.11.5 fatal crash classes + Scudo ANR — zero-regex `FastFloatParser` replacing `String.toFloatOrNull()` in `GcodePreviewParser`/3MF/STL/OBJ parsers and `GcodeThumbnail`, mutex-guarded `slice_jni.cpp` status callback + safe TBB JNI detach, and serialized `AgoraLifecycle` + `rtm-sdk-lite` for RTC/RTM).
 **v1.11.5 (58) went to production at 100 % on 2026-11-28** (Play edit `01734480390430182220`, `inAppUpdatePriority: 5` urgent; internal upload edit `09604342293854866702`, bundle sha1 `3864198a80231eca7235160ff784910eaabe13d8`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes all 3 Play Vitals native C++ SIGSEGV crashes — 3MF `load_bbs_3mf` null-reference deref in `_extract_project_embedded_presets_from_archive`, Qhull `qh_fprintf` link order causing `fprintf(NULL)`, and `ToolOrdering` flush-matrix/filament-map OOB — plus adds Firebase Crashlytics NDK and Google Play In-App Updates).
 **v1.11.4 (57) is on the internal track since 2026-11-27** (Play edit `00739590347569927469`, bundle sha1 `f62bd869df024736ea57eb1839112030e9808648`, ProGuard mapping + native symbols uploaded; adds Elegoo / Nexprint email verification-code sign-in and persisted model-browser search history for the last 10 searches).
 **v1.11.3 (56) went to production at 100 % on 2026-11-27** (Play edit `16666210659213987220`; internal upload edit `08958491886613260908`, bundle sha1 `239488eeeef5cb5f5ed8fc69cd467e1762bbf601`, ProGuard mapping + native symbols uploaded; fixes public GitHub #1 where Adhesion → None still generated an auto-brim, fixes Skirt adhesion loops & auto-brim suppression, clears per-object 3MF brim overrides when overriding adhesion, and fixes 3MF project import for `no_brim`/`auto_brim`).
@@ -75,6 +76,12 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 - Open STL/3MF files directly from your Files app
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
+
+## What's new (1.11.6)
+• Fixed native crashes and freezes when loading G-code previews and thumbnails on startup or in Files
+• Faster, lower-memory G-code, 3MF, and STL parsing
+• Fixed native slicing crash during multi-threaded tree support generation
+• Fixed cloud camera crashes when starting or switching away from the printer camera stream
 
 ## What's new (1.11.5)
 • Fixed crash when opening 3MF project files with embedded slicer presets

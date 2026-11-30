@@ -511,9 +511,9 @@ object ThreeMFParser {
 
                         "vertex" -> {
                             if (currentId != -1) {
-                                val x = (getAttr(p, "x")?.toFloatOrNull() ?: 0f) * unitFactor
-                                val y = (getAttr(p, "y")?.toFloatOrNull() ?: 0f) * unitFactor
-                                val z = (getAttr(p, "z")?.toFloatOrNull() ?: 0f) * unitFactor
+                                val x = (getAttr(p, "x")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
+                                val y = (getAttr(p, "y")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
+                                val z = (getAttr(p, "z")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
                                 val o = objects[currentId]
                                 o?.verts?.add(x)
                                 o?.verts?.add(y)
@@ -578,9 +578,20 @@ object ThreeMFParser {
         unitFactor: Float = 1.0f,
     ): FloatArray? {
         if (s.isNullOrBlank()) return null
-        val parts = s.trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
-        if (parts.size < 12) return null
-        val r = FloatArray(12) { parts[it] }
+        val r = FloatArray(12)
+        var count = 0
+        var i = 0
+        val n = s.length
+        while (i < n && count < 12) {
+            while (i < n && s[i] <= ' ') i++
+            val start = i
+            while (i < n && s[i] > ' ') i++
+            if (i > start) {
+                val v = FastFloatParser.parseOrNaN(s, start, i)
+                if (!v.isNaN()) r[count++] = v
+            }
+        }
+        if (count < 12) return null
         if (unitFactor != 1.0f) {
             r[9] *= unitFactor
             r[10] *= unitFactor

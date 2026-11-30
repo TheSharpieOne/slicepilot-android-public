@@ -107,7 +107,7 @@ object GcodePreviewParser {
                     line.startsWith("filament used [g]") && grams == null -> grams = parseFloatSum(line.substringAfter('=').trim())
                     line.startsWith("filament_type") -> ftype = line.substringAfter('=').trim()
                     line.startsWith("filament_colour") -> fcolor = line.substringAfter('=').trim().ifBlank { null }
-                    line.startsWith("nozzle_diameter") -> nozzle = line.substringAfter('=').trim().substringBefore(',').substringBefore(';').trim().toFloatOrNull()
+                    line.startsWith("nozzle_diameter") -> nozzle = FastFloatParser.parseOrNull(line.substringAfter('=').trim().substringBefore(',').substringBefore(';'))
                 }
                 if (est != null && mm != null && grams != null && layers != null && ftype != null && fcolor != null && nozzle != null) break
             }
@@ -119,7 +119,7 @@ object GcodePreviewParser {
         val vals =
             raw
                 .split(',', ';', '|')
-                .mapNotNull { it.trim().toFloatOrNull() }
+                .mapNotNull { FastFloatParser.parseOrNull(it) }
         return if (vals.isNotEmpty()) vals.sum() else null
     }
 
@@ -387,23 +387,23 @@ object GcodePreviewParser {
                     val trimmedUpper = trimmed.uppercase()
                     when {
                         trimmedUpper.startsWith("HEIGHT:") -> {
-                            val v = trimmed.substringAfter(':').trim().toFloatOrNull()
+                            val v = FastFloatParser.parseOrNull(trimmed.substringAfter(':'))
                             if (v != null && v in 0.02f..2.0f) thickness = v
                         }
                         trimmedUpper.startsWith("LAYER_HEIGHT:") -> {
-                            val v = trimmed.substringAfter(':').trim().toFloatOrNull()
+                            val v = FastFloatParser.parseOrNull(trimmed.substringAfter(':'))
                             if (v != null && v in 0.02f..2.0f) thickness = v
                         }
                         trimmedUpper.startsWith("LAYER_HEIGHT") && "=" in trimmed -> {
-                            val v = trimmed.substringAfter('=').trim().toFloatOrNull()
+                            val v = FastFloatParser.parseOrNull(trimmed.substringAfter('='))
                             if (v != null && v in 0.02f..2.0f) thickness = v
                         }
                         trimmedUpper.startsWith("WIDTH:") -> {
-                            val v = trimmed.substringAfter(':').trim().toFloatOrNull()
+                            val v = FastFloatParser.parseOrNull(trimmed.substringAfter(':'))
                             if (v != null && v in 0.05f..3.0f) width = v
                         }
                         trimmedUpper.startsWith("LINE_WIDTH:") -> {
-                            val v = trimmed.substringAfter(':').trim().toFloatOrNull()
+                            val v = FastFloatParser.parseOrNull(trimmed.substringAfter(':'))
                             if (v != null && v in 0.05f..3.0f) width = v
                         }
                     }
@@ -434,45 +434,86 @@ object GcodePreviewParser {
                     }
                     continue
                 }
-                val cmd = raw.substringBefore(';').trim()
-                if (cmd.isEmpty()) continue
-                val tokens = cmd.split(' ', '\t')
-                val op = tokens[0].uppercase()
-                if (op.length > 1 && op[0] == 'T' && op.substring(1).all { it.isDigit() }) {
-                    flushAnchor()
-                    tool = op.substring(1).toInt()
-                    continue
-                }
-                if (op == "G90") { relativePositioning = false; continue }
-                if (op == "G91") { relativePositioning = true; continue }
-                if (op == "M82") { relativeExtrusion = false; continue }
-                if (op == "M83") { relativeExtrusion = true; continue }
-                if (op == "G92") {
-                    flushAnchor()
-                    for (i in 1 until tokens.size) {
-                        val tok = tokens[i]
-                        if (tok.length < 2) continue
-                        val v = tok.substring(1).toFloatOrNull() ?: continue
-                        when (tok[0].uppercaseChar()) {
-                            'X' -> x = v
-                            'Y' -> y = v
-                            'Z' -> z = v
-                            'E' -> e = v
+                // Scan the G-code command and coordinate tokens directly on `raw` (up to ';')
+                // without `split()`, `substring()`, or Kotlin's regex-backed `toFloatOrNull()`.
+                val semiIdx = raw.indexOf(';')
+                val cmdEnd = if (semiIdx >= 0) semiIdx else raw.length
+                var pos = 0
+                while (pos < cmdEnd && raw[pos] <= ' ') pos++
+                if (pos >= cmdEnd) continue
+                val opStart = pos
+                while (pos < cmdEnd && raw[pos] > ' ') pos++
+                val opLen = pos - opStart
+                val op0 = raw[opStart].uppercaseChar()
+
+                if (op0 == 'T' && opLen > 1) {
+                    var parsedTool = 0
+                    var allDigits = true
+                    for (k in opStart + 1 until pos) {
+                        val c = raw[k]
+                        if (c in '0'..'9') {
+                            parsedTool = parsedTool * 10 + (c - '0')
+                        } else {
+                            allDigits = false
+                            break
                         }
                     }
-                    continue
+                    if (allDigits) {
+                        flushAnchor()
+                        tool = parsedTool
+                        continue
+                    }
                 }
-                val isLinear = op == "G1" || op == "G0"
-                val isArc = op == "G2" || op == "G3"
+                if (opLen == 3 && op0 == 'G' && raw[opStart + 1] == '9') {
+                    val op2 = raw[opStart + 2]
+                    if (op2 == '0') { relativePositioning = false; continue }
+                    if (op2 == '1') { relativePositioning = true; continue }
+                    if (op2 == '2') {
+                        flushAnchor()
+                        while (pos < cmdEnd) {
+                            while (pos < cmdEnd && raw[pos] <= ' ') pos++
+                            val tokStart = pos
+                            while (pos < cmdEnd && raw[pos] > ' ') pos++
+                            if (pos - tokStart < 2) continue
+                            val axis = raw[tokStart].uppercaseChar()
+                            if (axis != 'X' && axis != 'Y' && axis != 'Z' && axis != 'E') continue
+                            val v = FastFloatParser.parseOrNaN(raw, tokStart + 1, pos)
+                            if (v.isNaN()) continue
+                            when (axis) {
+                                'X' -> x = v
+                                'Y' -> y = v
+                                'Z' -> z = v
+                                'E' -> e = v
+                            }
+                        }
+                        continue
+                    }
+                }
+                if (opLen == 3 && op0 == 'M' && raw[opStart + 1] == '8') {
+                    val op2 = raw[opStart + 2]
+                    if (op2 == '2') { relativeExtrusion = false; continue }
+                    if (op2 == '3') { relativeExtrusion = true; continue }
+                }
+                if (opLen != 2 || op0 != 'G') continue
+                val gNum = raw[opStart + 1]
+                val isG1 = gNum == '1'
+                val isLinear = isG1 || gNum == '0'
+                val isArc = gNum == '2' || gNum == '3'
                 if (!isLinear && !isArc) continue
+
                 var nx = x; var ny = y; var nz = z; var ne = e
                 var arcI = 0f; var arcJ = 0f
                 var hasE = false; var hasIJ = false
-                for (i in 1 until tokens.size) {
-                    val tok = tokens[i]
-                    if (tok.length < 2) continue
-                    val v = tok.substring(1).toFloatOrNull() ?: continue
-                    when (tok[0].uppercaseChar()) {
+                while (pos < cmdEnd) {
+                    while (pos < cmdEnd && raw[pos] <= ' ') pos++
+                    val tokStart = pos
+                    while (pos < cmdEnd && raw[pos] > ' ') pos++
+                    if (pos - tokStart < 2) continue
+                    val axis = raw[tokStart].uppercaseChar()
+                    if (axis != 'X' && axis != 'Y' && axis != 'Z' && axis != 'E' && axis != 'I' && axis != 'J') continue
+                    val v = FastFloatParser.parseOrNaN(raw, tokStart + 1, pos)
+                    if (v.isNaN()) continue
+                    when (axis) {
                         'X' -> nx = if (relativePositioning) x + v else v
                         'Y' -> ny = if (relativePositioning) y + v else v
                         'Z' -> nz = if (relativePositioning) z + v else v
@@ -490,7 +531,7 @@ object GcodePreviewParser {
                         (rawLayerIndex % stride == 0) &&
                         keepCurrentFeature()
                 if (keepMove) {
-                    if (op == "G1") {
+                    if (isG1) {
                         val minLen = currentMinSegLen()
                         if (minLen <= 0f) {
                             val segZ0 = if (abs(nz - z) <= thickness * 2f) z else nz
@@ -514,7 +555,7 @@ object GcodePreviewParser {
                         flushAnchor()
                         val segZ0 = if (abs(nz - z) <= thickness * 2f) z else nz
                         if (hasIJ) {
-                            emitArc(x, y, segZ0, nx, ny, nz, arcI, arcJ, clockwise = op == "G2")
+                            emitArc(x, y, segZ0, nx, ny, nz, arcI, arcJ, clockwise = gNum == '2')
                         } else {
                             emitSegment(x, y, segZ0, nx, ny, nz)
                         }

@@ -225,4 +225,28 @@ class GcodePreviewParserTest {
             tmp.delete()
         }
     }
+
+    @Test
+    fun ignoresHugeMalformedCoordinateTokensWithoutBacktracking() {
+        val tmp = File.createTempFile("huge_malformed", ".gcode")
+        try {
+            val poison = "1".repeat(50_000) + "Z"
+            tmp.writeText(
+                """
+                M83
+                ; CHANGE_LAYER
+                ; LAYER_HEIGHT: 0.2
+                G1 Z0.2
+                G1 X10 Y10
+                G1 X$poison Y20 E0.5
+                G1 X20 Y20 E0.5 ; valid extrusion after malformed line
+                """.trimIndent() + "\n",
+            )
+            val preview = GcodePreviewParser.parse(tmp)
+            assertTrue("Expected valid extrusion after malformed line", preview.layers.isNotEmpty())
+            assertEquals(20f, preview.maxX, 1.0f)
+        } finally {
+            tmp.delete()
+        }
+    }
 }

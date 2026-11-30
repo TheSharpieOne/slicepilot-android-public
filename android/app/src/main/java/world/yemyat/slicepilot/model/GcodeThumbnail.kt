@@ -15,10 +15,34 @@ object GcodeThumbnail {
     /** How far into a g-code to look for a thumbnail header before giving up. */
     private const val HEADER_SCAN_LINES = 400
 
-    /** The comment every slicer writes: `; thumbnail begin 144x144 5123`. */
-    private val HEADER =
-        Regex("""^;\s*thumbnail(?:\s+begin)?\s+(\d+)x(\d+)\s+(\d+)\s*$""", RegexOption.IGNORE_CASE)
-    private val FOOTER = Regex("""^;\s*thumbnail\s+end\s*$""", RegexOption.IGNORE_CASE)
+    /**
+     * Parses the comment every slicer writes: `; thumbnail begin 144x144 5123` (or
+     * `; thumbnail 144x144 5123`), returning the declared base64 length or null.
+     * Pure ASCII parsing — avoids ICU regex allocations across thumbnail/header lines.
+     */
+    private fun parseHeaderLength(line: String): Int? {
+        if (line.length > 128 || !line.startsWith(";")) return null
+        val parts = line.substring(1).trim().split(' ', '\t').filter { it.isNotEmpty() }
+        if (parts.isEmpty() || !parts[0].equals("thumbnail", ignoreCase = true)) return null
+        val dimIdx = if (parts.size >= 2 && parts[1].equals("begin", ignoreCase = true)) 2 else 1
+        if (parts.size != dimIdx + 2) return null
+        val dims = parts[dimIdx]
+        val xPos = dims.indexOf('x').let { if (it >= 0) it else dims.indexOf('X') }
+        if (xPos <= 0 || xPos >= dims.lastIndex) return null
+        val w = dims.substring(0, xPos).toIntOrNull() ?: return null
+        val h = dims.substring(xPos + 1).toIntOrNull() ?: return null
+        if (w <= 0 || h <= 0) return null
+        return parts[dimIdx + 1].toIntOrNull()
+    }
+
+    private fun isFooterLine(trimmed: String): Boolean {
+        if (trimmed.length > 64 || !trimmed.startsWith(";")) return false
+        val body = trimmed.substring(1).trim()
+        if (!body.startsWith("thumbnail", ignoreCase = true)) return false
+        val rest = body.substring("thumbnail".length)
+        if (rest.isEmpty() || (rest[0] != ' ' && rest[0] != '\t')) return false
+        return rest.trim().equals("end", ignoreCase = true)
+    }
 
     /**
      * The picture embedded in [file] — the slicer's render of the print, base64'd into a
@@ -31,22 +55,21 @@ object GcodeThumbnail {
     fun readPng(file: File): ByteArray? {
         return try {
             file.bufferedReader().use { reader ->
-                var header: MatchResult? = null
+                var declared: Int? = null
                 var scanned = 0
-                while (header == null && scanned < HEADER_SCAN_LINES) {
+                while (declared == null && scanned < HEADER_SCAN_LINES) {
                     val line = reader.readLine() ?: return null
                     scanned++
-                    header = HEADER.find(line.trimEnd())
+                    declared = parseHeaderLength(line.trimEnd())
                 }
-                val found = header ?: return null
-                val declared = found.groupValues[3].toIntOrNull() ?: return null
-                if (declared <= 0 || declared > MAX_ENCODED_CHARS) return null
+                val expected = declared ?: return null
+                if (expected <= 0 || expected > MAX_ENCODED_CHARS) return null
 
-                val encoded = StringBuilder(declared)
-                while (encoded.length < declared) {
+                val encoded = StringBuilder(expected)
+                while (encoded.length < expected) {
                     val line = reader.readLine() ?: break
                     val trimmed = line.trimEnd()
-                    if (FOOTER.matches(trimmed) || !trimmed.startsWith(";")) break
+                    if (isFooterLine(trimmed) || !trimmed.startsWith(";")) break
                     encoded.append(trimmed.drop(1).trim())
                 }
                 val bytes =
@@ -100,7 +123,7 @@ object GcodeThumbnail {
             file.bufferedReader().useLines { lines ->
                 lines
                     .take(HEADER_SCAN_LINES)
-                    .any { it.contains(MARKER) || HEADER.matches(it.trimEnd()) }
+                    .any { it.contains(MARKER) || parseHeaderLength(it.trimEnd()) != null }
             }
         } catch (_: Exception) {
             false

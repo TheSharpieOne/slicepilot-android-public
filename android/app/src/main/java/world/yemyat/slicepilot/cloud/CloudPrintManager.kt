@@ -373,6 +373,24 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
         return if (!got) Res(false, "printer response timed out") else Res(pendingRequest.ok, pendingRequest.error)
     }
 
+    /**
+     * Ensure RTM is logged in with [cred] before starting Agora RTC camera streaming,
+     * so `publishRaw(action="start")` does not trigger an RTM reconnect while RTC is
+     * actively initializing over shared `libaosl.so`.
+     */
+    suspend fun ensureConnected(cred: ElegooCloudClient.AgoraCredential) =
+        withContext(Dispatchers.IO) {
+            try {
+                cachedCred = cred
+                cachedCredAtMs = System.currentTimeMillis()
+                ensureLoggedIn(cred, forceReconnect = false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "RTM pre-connect failed: ${e.message}")
+            }
+        }
+
     private suspend fun ensureLoggedIn(
         cred: ElegooCloudClient.AgoraCredential,
         forceReconnect: Boolean = false,
@@ -396,10 +414,10 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
                 Log.w(TAG, "RTM renewToken failed (completed=$completed err=$renewErr), re-logging in")
             }
 
-            existing?.let {
+            if (existing != null) {
                 try {
                     val l = CountDownLatch(1)
-                    it.logout(object : ResultCallback<Void> {
+                    existing.logout(object : ResultCallback<Void> {
                         override fun onSuccess(responseInfo: Void?) { l.countDown() }
                         override fun onFailure(errorInfo: ErrorInfo) { l.countDown() }
                     })
@@ -407,18 +425,24 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
                 } catch (_: Exception) {
                 }
             }
-            try {
-                RtmClient.release()
-            } catch (_: Exception) {
-            }
-            client = null
-            currentRtmUser = null
-            subscribedChannels.clear()
 
-            val config = RtmConfig.Builder(AGORA_APP_ID, cred.rtmUserId)
-                .eventListener(listener)
-                .build()
-            val c = RtmClient.create(config)
+            val c =
+                withContext(AgoraLifecycle.dispatcher) {
+                    if (existing != null) {
+                        try {
+                            RtmClient.release()
+                        } catch (_: Exception) {
+                        }
+                    }
+                    client = null
+                    currentRtmUser = null
+                    subscribedChannels.clear()
+
+                    val config = RtmConfig.Builder(AGORA_APP_ID, cred.rtmUserId)
+                        .eventListener(listener)
+                        .build()
+                    RtmClient.create(config)
+                }
 
             val loginLatch = CountDownLatch(1)
             var loginError: String? = null
@@ -456,21 +480,26 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
     }
 
     fun release() {
-        try {
-            client?.logout(object : ResultCallback<Void> {
-                override fun onSuccess(responseInfo: Void?) {}
-                override fun onFailure(errorInfo: ErrorInfo) {}
-            })
-        } catch (_: Exception) {
-        }
-        try {
-            RtmClient.release()
-        } catch (_: Exception) {
-        }
-        client = null
-        currentRtmUser = null
         cachedCred = null
-        subscribedChannels.clear()
+        AgoraLifecycle.post {
+            val existing = client ?: return@post
+            try {
+                val latch = CountDownLatch(1)
+                existing.logout(object : ResultCallback<Void> {
+                    override fun onSuccess(responseInfo: Void?) { latch.countDown() }
+                    override fun onFailure(errorInfo: ErrorInfo) { latch.countDown() }
+                })
+                latch.await(2, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+            }
+            try {
+                RtmClient.release()
+            } catch (_: Exception) {
+            }
+            client = null
+            currentRtmUser = null
+            subscribedChannels.clear()
+        }
     }
 
     private fun md5Hex(file: File): String {

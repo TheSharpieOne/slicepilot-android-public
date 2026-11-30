@@ -10,6 +10,8 @@ import org.json.JSONObject
 import world.yemyat.slicepilot.preview.GcodePreviewImage
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * One g-code the app sliced. [gcodePath] lives in private storage (`filesDir/gcodes`),
@@ -116,7 +118,10 @@ class GcodeHistoryStore(
     }
 
     /** Entries tried and found unrenderable, so one bad file is not parsed on every start. */
-    private val unrenderable = mutableSetOf<String>()
+    private val unrenderable = ConcurrentHashMap.newKeySet<String>()
+
+    /** Prevents overlapping startup/post-slice thumbnail passes from parsing the same G-codes twice. */
+    private val renderingThumbs = AtomicBoolean(false)
 
     /**
      * Draw the pictures that entries are still missing — filed before previews were stored,
@@ -124,13 +129,18 @@ class GcodeHistoryStore(
      * thread; entries that yield nothing simply stay without a picture.
      */
     fun renderMissingThumbs() {
-        entries.value
-            .filter { it.thumbPath == null || !File(it.thumbPath).exists() }
-            .filterNot { entry -> entry.id in unrenderable }
-            .forEach { entry ->
-                val path = writeThumb(entry.gcodePath, File(entry.gcodePath))
-                if (path == null) unrenderable.add(entry.id) else setThumb(entry, path)
-            }
+        if (!renderingThumbs.compareAndSet(false, true)) return
+        try {
+            entries.value
+                .filter { it.thumbPath == null || !File(it.thumbPath).exists() }
+                .filterNot { entry -> entry.id in unrenderable }
+                .forEach { entry ->
+                    val path = writeThumb(entry.gcodePath, File(entry.gcodePath))
+                    if (path == null) unrenderable.add(entry.id) else setThumb(entry, path)
+                }
+        } finally {
+            renderingThumbs.set(false)
+        }
     }
 
     /**
