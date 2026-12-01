@@ -418,7 +418,25 @@ class AppViewModel(
         val mirrorZ: Boolean = false,
         val offsetX: Float = 0f,
         val offsetY: Float = 0f,
-    )
+        val scaleX: Float = 1f,
+        val scaleY: Float = 1f,
+        val scaleZ: Float = 1f,
+    ) {
+        fun toPreviewTransform(): world.yemyat.slicepilot.preview.ModelTransform =
+            world.yemyat.slicepilot.preview.ModelTransform(
+                mirrorX = mirrorX,
+                mirrorY = mirrorY,
+                mirrorZ = mirrorZ,
+                rotX = rotX,
+                rotY = rotY,
+                rotZ = rotZ,
+                offsetX = offsetX,
+                offsetY = offsetY,
+                scaleX = scaleX,
+                scaleY = scaleY,
+                scaleZ = scaleZ,
+            )
+    }
 
     private val _modelTransform = MutableStateFlow(ModelTransform())
     val modelTransform: StateFlow<ModelTransform> = _modelTransform.asStateFlow()
@@ -429,25 +447,70 @@ class AppViewModel(
         // never disagree about a pose, and so the angles land normalized: the controls
         // used to add 90° per tap forever, so ipadmini.stl sat at rot=(270, 720, 630)
         // and the numbers shown no longer described the orientation.
-        val pose =
+        setModelTransform(
             world.yemyat.slicepilot.preview.ModelTransform
-                .fromArray(t)
+                .fromArray(t),
+        )
+    }
+
+    fun setModelTransform(pose: world.yemyat.slicepilot.preview.ModelTransform) {
+        val norm = pose.normalized()
         _modelTransform.value =
             ModelTransform(
-                rotX = pose.rotX,
-                rotY = pose.rotY,
-                rotZ = pose.rotZ,
-                mirrorX = pose.mirrorX,
-                mirrorY = pose.mirrorY,
-                mirrorZ = pose.mirrorZ,
-                offsetX = pose.offsetX,
-                offsetY = pose.offsetY,
+                rotX = norm.rotX,
+                rotY = norm.rotY,
+                rotZ = norm.rotZ,
+                mirrorX = norm.mirrorX,
+                mirrorY = norm.mirrorY,
+                mirrorZ = norm.mirrorZ,
+                offsetX = norm.offsetX,
+                offsetY = norm.offsetY,
+                scaleX = norm.scaleX,
+                scaleY = norm.scaleY,
+                scaleZ = norm.scaleZ,
             )
     }
 
     fun resetModelTransform() {
         _modelTransform.value = ModelTransform()
         clearPartPoses()
+    }
+
+    /**
+     * Uniformly scale and centre the active model (or all printed parts of a multi-part file)
+     * so it fits inside `plateW × plateH × plateZ`. Returns true if the transform was updated.
+     */
+    fun fitModelToPlate(
+        plateW: Float,
+        plateH: Float,
+        plateZ: Float,
+    ): Boolean {
+        val mesh = _mesh.value ?: return false
+        val parts = mesh.partsForRendering
+        val currentPoses = _partPoses.value?.takeIf { it.size == parts.size && parts.size > 1 }
+        if (currentPoses != null) {
+            val fitted =
+                world.yemyat.slicepilot.model.PartPlacement.fitAllToPlate(
+                    mesh = mesh,
+                    poses = currentPoses,
+                    skipped = _partsSkipped.value,
+                    plateW = plateW,
+                    plateH = plateH,
+                    plateZ = plateZ,
+                ) ?: return false
+            _partPoses.value = fitted
+            return true
+        }
+        val halfX = (mesh.maxX - mesh.minX) / 2f
+        val halfY = (mesh.maxY - mesh.minY) / 2f
+        val halfZ = (mesh.maxZ - mesh.minZ) / 2f
+        val fitted =
+            _modelTransform.value
+                .toPreviewTransform()
+                .fitToPlate(halfX, halfY, halfZ, plateW, plateH, plateZ)
+                ?: return false
+        setModelTransform(fitted)
+        return true
     }
 
     // Per-piece placement, in the order the parser listed the pieces. Null while the model is
@@ -469,16 +532,24 @@ class AppViewModel(
     private val _selectedPart = MutableStateFlow(0)
     val selectedPart: StateFlow<Int> = _selectedPart.asStateFlow()
 
-    /** Lay every piece out on a plateW×plateH plate the way PartPlacement derives it. */
+    /** Lay every piece out on a plateW×plateH plate, preserving any user rotation/mirror/scale. */
     fun arrangeParts(
         plateW: Float,
         plateH: Float,
     ) {
         val mesh = _mesh.value ?: return
         if (mesh.parts.size < 2) return
+        val existing = _partPoses.value?.takeIf { it.size == mesh.parts.size }
         _partPoses.value =
-            world.yemyat.slicepilot.model.PartPlacement
-                .defaultPoses(mesh, plateW, plateH)
+            if (existing != null) {
+                world.yemyat.slicepilot.model.PartPlacement
+                    .packedPoses(mesh.parts, plateW, plateH, currentPoses = existing)
+                    ?: world.yemyat.slicepilot.model.PartPlacement
+                        .defaultPoses(mesh, plateW, plateH)
+            } else {
+                world.yemyat.slicepilot.model.PartPlacement
+                    .defaultPoses(mesh, plateW, plateH)
+            }
     }
 
     /** Pose one piece — rotate, mirror or move it on its own. Unknown index: nothing to do. */
@@ -545,6 +616,14 @@ class AppViewModel(
         val v = !_themeDark.value
         _themeDark.value = v
         prefs.edit().putBoolean("ui_dark", v).apply()
+    }
+
+    private val _bedLeveling = MutableStateFlow(prefs.getBoolean("print_bed_leveling", false))
+    val bedLeveling: StateFlow<Boolean> = _bedLeveling.asStateFlow()
+
+    fun setBedLeveling(enabled: Boolean) {
+        _bedLeveling.value = enabled
+        prefs.edit().putBoolean("print_bed_leveling", enabled).apply()
     }
 
     private val _config =
@@ -856,14 +935,20 @@ class AppViewModel(
         demoMonitorJob?.cancel()
         demoMonitorJob =
             viewModelScope.launch {
+                val levelingEnabled = _bedLeveling.value
                 var progress = 0
                 _printStatus.value =
                     world.yemyat.slicepilot.cloud.PrintStatus(
                         state = world.yemyat.slicepilot.cloud.PrintJobState.PRINTING,
                         filename = suggestedGcodeName,
                         totalLayer = 240,
+                        isLeveling = levelingEnabled,
                         live = true,
                     )
+                if (levelingEnabled) {
+                    delay(4000)
+                    _printStatus.update { it?.copy(isLeveling = false) }
+                }
                 while (progress < 100) {
                     val cur = _printStatus.value
                     if (cur != null && !cur.state.isTerminal && cur.state != world.yemyat.slicepilot.cloud.PrintJobState.PAUSED) {
@@ -942,6 +1027,22 @@ class AppViewModel(
         } else if (selectedPrinter?.isLocal == true && activeLanMonitor.supportsExcludeObject) {
             activeLanMonitor.excludeObject(name)
         }
+    }
+
+    /** True when the connected printer supports triggering standalone bed leveling remotely (Moonraker/COSMOS). */
+    fun supportsStandaloneBedLeveling(): Boolean =
+        selectedPrinter?.isLocal == true && activeLanMonitor.supportsBedLeveling
+
+    /** Trigger a standalone bed leveling routine while idle (Moonraker/COSMOS: G28 + BED_MESH_CALIBRATE). */
+    fun levelBed() {
+        val current = _printStatus.value
+        if (current?.state?.isInProgress == true || current?.isLeveling == true) return
+        if (!supportsStandaloneBedLeveling()) return
+        EventNotifier.trackEvent(
+            "printer_level_bed",
+            mapOf("printer" to selectedPrinter?.name.orEmpty()),
+        )
+        activeLanMonitor.levelBed()
     }
 
     /** Stop watching the print (the job itself keeps running on the printer). */
@@ -2263,6 +2364,7 @@ class AppViewModel(
                                     lanTarget,
                                     slots,
                                     accessCode,
+                                    bedLeveling = _bedLeveling.value,
                                 ) { msg -> applyPrintStatus(msg) }
                             if (local is CloudResult.Err && isConnectionFailure(local.message)) {
                                 if (cloudLoggedIn && sp.lanPrinter?.protocol != world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
@@ -2280,7 +2382,13 @@ class AppViewModel(
                                             }
                                         }
                                     if (cloudMatch != null) {
-                                        local = cloudPrint.print(cloudMatch, File(gp), slots) { msg -> applyPrintStatus(msg) }
+                                        local =
+                                            cloudPrint.print(
+                                                cloudMatch,
+                                                File(gp),
+                                                slots,
+                                                bedLeveling = _bedLeveling.value,
+                                            ) { msg -> applyPrintStatus(msg) }
                                     }
                                 } else if (sp.lanPrinter?.lanMode == false) {
                                     local =
@@ -2312,7 +2420,12 @@ class AppViewModel(
                                 }
                                 return@launch
                             }
-                            cloudPrint.print(cp, File(gp), slots) { msg -> applyPrintStatus(msg) }
+                            cloudPrint.print(
+                                cp,
+                                File(gp),
+                                slots,
+                                bedLeveling = _bedLeveling.value,
+                            ) { msg -> applyPrintStatus(msg) }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         ticker.cancel()
@@ -4092,6 +4205,9 @@ class AppViewModel(
                         mirrorZ = t.mirrorZ,
                         offsetX = t.offsetX,
                         offsetY = t.offsetY,
+                        scaleX = t.scaleX,
+                        scaleY = t.scaleY,
+                        scaleZ = t.scaleZ,
                     ),
                 partPoseRows = partPoseRows(),
                 partPoseCount = _partPoses.value?.size ?: 0,
@@ -4312,17 +4428,7 @@ class AppViewModel(
                     return@withContext
                 }
                 val t = _modelTransform.value
-                val previewTransform =
-                    world.yemyat.slicepilot.preview.ModelTransform(
-                        rotX = t.rotX,
-                        rotY = t.rotY,
-                        rotZ = t.rotZ,
-                        mirrorX = t.mirrorX,
-                        mirrorY = t.mirrorY,
-                        mirrorZ = t.mirrorZ,
-                        offsetX = t.offsetX,
-                        offsetY = t.offsetY,
-                    )
+                val previewTransform = t.toPreviewTransform()
                 val bmp =
                     world.yemyat.slicepilot.preview.ThumbnailRenderer.render(
                         mesh,

@@ -18,17 +18,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesomeMosaic
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.PrintDisabled
@@ -43,17 +53,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +83,11 @@ import world.yemyat.slicepilot.ui.theme.*
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.Space
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,6 +106,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
     val modelFilamentInfo by vm.modelFilamentInfo.collectAsState()
     val multiColourEnabled by vm.multiColourEnabled.collectAsState()
     val amsSlotOverrides by vm.amsSlotOverrides.collectAsState()
+    val bedLeveling by vm.bedLeveling.collectAsState()
     val materials = remember(printer, filaments, config.printer) { vm.printSetupMaterials() }
     val amsCapable = remember(printer, filaments, config.printer) { vm.amsCapablePrinter() }
     val reportedTrays = remember(printer, filaments) { vm.reportedPrinterTrays() }
@@ -114,10 +135,11 @@ fun PrintSetupScreen(vm: AppViewModel) {
     val poses by vm.partPoses.collectAsState()
     val skipped by vm.partsSkipped.collectAsState()
     val selectedPart by vm.selectedPart.collectAsState()
+    val modelTransform by vm.modelTransform.collectAsState()
     // What the plate has to hold, in mm. A laid-out multi-part file is measured as the pieces
     // it actually puts down: the file's own box is usually far wider than the packed layout
     // (re-arranging exists precisely because of that), and pieces left off the plate must not
-    // count against it. A file with no per-piece layout still reports the file's box.
+    // count against it. A single-piece file reflects its current rotation and scale.
     val meshData = mesh
     val parts = meshData?.partsForRendering.orEmpty()
     val placedPoses = poses?.takeIf { it.size == parts.size && parts.size > 1 }
@@ -134,11 +156,21 @@ fun PrintSetupScreen(vm: AppViewModel) {
             }
 
             else -> {
-                floatArrayOf(meshData.maxX - meshData.minX, meshData.maxY - meshData.minY, meshData.maxZ - meshData.minZ)
+                modelTransform
+                    .toPreviewTransform()
+                    .dimensionsMm(
+                        (meshData.maxX - meshData.minX) / 2f,
+                        (meshData.maxY - meshData.minY) / 2f,
+                        (meshData.maxZ - meshData.minZ) / 2f,
+                    )
             }
         }
-    val fits = box[0] <= volume.first && box[1] <= volume.second && box[2] <= volume.third
-    var fullscreen by remember { mutableStateOf(false) }
+    val fits = box[0] <= volume.first + 0.05f && box[1] <= volume.second + 0.05f && box[2] <= volume.third + 0.05f
+    val activePartPose: Pose? =
+        placedPoses?.getOrNull(selectedPart.coerceIn(0, (placedPoses.size - 1).coerceAtLeast(0)))
+    val activePose: Pose = activePartPose ?: modelTransform.toPreviewTransform()
+    var fullscreenTool by remember { mutableStateOf<FullscreenTool?>(null) }
+    val fullscreen = fullscreenTool != null
     var showAdvanced by remember { mutableStateOf(false) }
     var showPartsSheet by remember { mutableStateOf(false) }
 
@@ -173,7 +205,14 @@ fun PrintSetupScreen(vm: AppViewModel) {
     LaunchedEffect(mesh) {
         mesh?.let {
             try {
-                previewController.setModelWithPlate(it, materialColor, plateColor, volume.first / 2f, volume.second / 2f)
+                previewController.setModelWithPlate(
+                    it,
+                    materialColor,
+                    plateColor,
+                    volume.first / 2f,
+                    volume.second / 2f,
+                    volume.third,
+                )
                 // A file the parser split into pieces gets its layout worked out up front, so the
                 // plate shows what the slicer will get; a single-piece file keeps using the
                 // whole-model transform below.
@@ -190,19 +229,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 } else {
                     previewController.setModelFilamentColors(null)
                 }
-                val t = vm.modelTransform.value
-                previewController.setModelTransform(
-                    floatArrayOf(
-                        t.rotX,
-                        t.rotY,
-                        t.rotZ,
-                        if (t.mirrorX) 1f else 0f,
-                        if (t.mirrorY) 1f else 0f,
-                        if (t.mirrorZ) 1f else 0f,
-                        t.offsetX,
-                        t.offsetY,
-                    ),
-                )
+                previewController.setModelTransform(vm.modelTransform.value.toPreviewTransform().toArray())
                 vm.setModelTransform(previewController.modelTransform())
             } catch (t: Throwable) {
                 try {
@@ -211,6 +238,11 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 }
                 vm.reportModelLoadError("render", t)
             }
+        }
+    }
+    LaunchedEffect(modelTransform) {
+        if (mesh != null) {
+            previewController.setModelTransform(modelTransform.toPreviewTransform().toArray())
         }
     }
     // The plate has to follow the layout. setPartPoses only ran on the first mesh load, so
@@ -285,11 +317,31 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         )
                     }
                     if (mesh != null && !fullscreen) {
-                        BrandIconButton(
-                            icon = Icons.Filled.Fullscreen,
-                            contentDescription = "Open the preview full screen",
-                            onClick = { fullscreen = true },
-                        )
+                        Spacer(Modifier.width(Space.sm))
+                        Surface(
+                            onClick = { fullscreenTool = FullscreenTool.SCALE },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Fullscreen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Text(
+                                    "Edit 3D",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
                 val loadErr = modelError
@@ -344,12 +396,20 @@ fun PrintSetupScreen(vm: AppViewModel) {
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    QuickTransformStrip(
+                        pose = activePose,
+                        isMultiPart = activePartPose != null,
+                        onSelectTool = { fullscreenTool = it },
+                    )
                 }
                 if (mesh != null && !fits) {
                     WarningBanner(
-                        "Model is larger than the build volume",
-                        "Model ${box[0].toInt()}\u00d7${box[1].toInt()}\u00d7${box[2].toInt()} mm \u00b7 " +
-                            "Max ${volume.first.toInt()}\u00d7${volume.second.toInt()}\u00d7${volume.third.toInt()} mm",
+                        title = "Model is larger than the build volume",
+                        detail =
+                            "Model ${box[0].roundToInt()}\u00d7${box[1].roundToInt()}\u00d7${box[2].roundToInt()} mm \u00b7 " +
+                                "Max ${volume.first.toInt()}\u00d7${volume.second.toInt()}\u00d7${volume.third.toInt()} mm",
+                        actionLabel = "Fit to plate",
+                        onAction = { vm.fitModelToPlate(volume.first, volume.second, volume.third) },
                     )
                 }
                 // Multi-part models stay paired with the 3D plate right above them: a compact
@@ -364,7 +424,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         onSelect = { vm.selectPart(it) },
                         onTogglePrint = { idx -> vm.setPartPrinted(idx, idx in skipped) },
                         onArrange = { vm.arrangeParts(volume.first, volume.second) },
-                        onPose = { fullscreen = true },
+                        onPose = { fullscreenTool = FullscreenTool.MOVE },
                         onManage = { showPartsSheet = true },
                     )
                 }
@@ -506,6 +566,23 @@ fun PrintSetupScreen(vm: AppViewModel) {
             checked = config.supportEnabled,
             onCheckedChange = { vm.setSupportEnabled(it) },
         )
+
+        val isMoonrakerTarget =
+            printer?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER
+        if (!isMoonrakerTarget) {
+            SwitchRow(
+                icon = Icons.Filled.GridOn,
+                title = "Bed leveling",
+                subtitle =
+                    if (bedLeveling) {
+                        "On · probes the bed before printing (~3 min)"
+                    } else {
+                        "Off · uses the printer's saved bed mesh"
+                    },
+                checked = bedLeveling,
+                onCheckedChange = { vm.setBedLeveling(it) },
+            )
+        }
 
         SettingsRow(
             icon = Icons.Filled.Tune,
@@ -665,19 +742,135 @@ fun PrintSetupScreen(vm: AppViewModel) {
             onPosePart = { idx ->
                 vm.selectPart(idx)
                 showPartsSheet = false
-                fullscreen = true
+                fullscreenTool = FullscreenTool.MOVE
             },
             onDismiss = { showPartsSheet = false },
         )
     }
 
-        if (fullscreen) {
+        fullscreenTool?.let { initialTool ->
             PrintSetupFullscreen(
                 vm = vm,
                 controller = previewController,
                 volume = volume,
-                onClose = { fullscreen = false },
+                initialTool = initialTool,
+                onClose = { fullscreenTool = null },
             )
+        }
+    }
+}
+
+/**
+ * Direct one-tap shortcuts beneath the inline 3D build plate so Scale, Rotate, Mirror, Move, and
+ * Face are immediately discoverable instead of hidden behind an unlabeled expand icon.
+ */
+@Composable
+private fun QuickTransformStrip(
+    pose: Pose,
+    isMultiPart: Boolean,
+    onSelectTool: (FullscreenTool) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scaleBadge: String? =
+        if (pose.isScaled) {
+            if (pose.isUniformScale) "${(pose.uniformScale * 100f).roundToInt()}%" else "Custom"
+        } else {
+            null
+        }
+    val isRotated = abs(pose.rotX) > 0.5f || abs(pose.rotY) > 0.5f || abs(pose.rotZ) > 0.5f
+    val isMirrored = pose.mirrorX || pose.mirrorY || pose.mirrorZ
+    val isMoved = !isMultiPart && (abs(pose.offsetX) > 0.1f || abs(pose.offsetY) > 0.1f)
+    val isFaceChanged = pose.downFace()?.let { it != Face.BOTTOM } == true
+
+    data class QuickToolItem(
+        val tool: FullscreenTool,
+        val icon: ImageVector,
+        val label: String,
+        val active: Boolean,
+    )
+
+    val items =
+        listOf(
+            QuickToolItem(
+                tool = FullscreenTool.SCALE,
+                icon = Icons.Filled.AspectRatio,
+                label = if (scaleBadge != null) "Scale \u00b7 $scaleBadge" else "Scale",
+                active = scaleBadge != null,
+            ),
+            QuickToolItem(
+                tool = FullscreenTool.ROTATE,
+                icon = Icons.Filled.Rotate90DegreesCw,
+                label = "Rotate",
+                active = isRotated,
+            ),
+            QuickToolItem(
+                tool = FullscreenTool.MIRROR,
+                icon = Icons.Filled.Flip,
+                label = "Mirror",
+                active = isMirrored,
+            ),
+            QuickToolItem(
+                tool = FullscreenTool.MOVE,
+                icon = Icons.Filled.OpenWith,
+                label = "Move",
+                active = isMoved,
+            ),
+            QuickToolItem(
+                tool = FullscreenTool.FACE,
+                icon = Icons.Filled.Layers,
+                label = "Face",
+                active = isFaceChanged,
+            ),
+        )
+
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        itemsIndexed(items) { _, item ->
+            val containerColor =
+                if (item.active) {
+                    scheme.primaryContainer
+                } else {
+                    scheme.surfaceVariant.copy(alpha = 0.55f)
+                }
+            val contentColor =
+                if (item.active) {
+                    scheme.onPrimaryContainer
+                } else {
+                    scheme.onSurface
+                }
+            val borderColor =
+                if (item.active) {
+                    LanternGold.copy(alpha = 0.55f)
+                } else {
+                    scheme.outline.copy(alpha = 0.22f)
+                }
+            Surface(
+                onClick = { onSelectTool(item.tool) },
+                shape = RoundedCornerShape(10.dp),
+                color = containerColor,
+                contentColor = contentColor,
+                border = BorderStroke(1.dp, borderColor),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        item.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        item.label,
+                        fontSize = 12.sp,
+                        fontWeight = if (item.active) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -950,7 +1143,7 @@ private fun PartsSheet(
                     val dims =
                         remember(part, poses, index) {
                             val pose = poses?.getOrNull(index) ?: Pose()
-                            part.footprint(pose)
+                            part.dimensionsMm(pose)
                         }
                     val shape = RoundedCornerShape(Radius.sm)
                     Row(
@@ -1208,23 +1401,47 @@ private fun AmsFilamentMapSection(
 private fun WarningBanner(
     title: String,
     detail: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.Warning,
-                null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
-                Text(detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Warning,
+                    null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
+            if (actionLabel != null && onAction != null) {
+                Button(
+                    onClick = onAction,
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.onErrorContainer,
+                            contentColor = MaterialTheme.colorScheme.errorContainer,
+                        ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Icon(Icons.Filled.FitScreen, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(actionLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -1313,10 +1530,11 @@ private typealias Pose = world.yemyat.slicepilot.preview.ModelTransform
 private typealias Face = world.yemyat.slicepilot.preview.ModelTransform.Face
 
 private enum class FullscreenTool(val label: String) {
-    FACE("Face"),
+    SCALE("Scale"),
     ROTATE("Rotate"),
     MIRROR("Mirror"),
     MOVE("Move"),
+    FACE("Face"),
 }
 
 @Composable
@@ -1324,6 +1542,7 @@ private fun PrintSetupFullscreen(
     vm: AppViewModel,
     controller: world.yemyat.slicepilot.preview.ModelPreviewView,
     volume: Triple<Float, Float, Float>,
+    initialTool: FullscreenTool = FullscreenTool.SCALE,
     onClose: () -> Unit,
 ) {
     // One source of truth: the pose the app is actually using. The first version
@@ -1344,24 +1563,25 @@ private fun PrintSetupFullscreen(
      * every piece its own matrix and ignores the single whole-model transform, which meant
      * the buttons here moved the readout and left the plate alone. A single-piece file (and a
      * multi-part one nobody has laid out yet) still poses the whole model — observed via
-     * [vm.modelTransform] so Face/Mirror/Orientation chips recompose immediately on every tap.
+     * [vm.modelTransform] so Face/Mirror/Scale/Orientation chips recompose immediately on every tap.
      */
-    val wholePose =
-        Pose(
-            mirrorX = wholeModelTransform.mirrorX,
-            mirrorY = wholeModelTransform.mirrorY,
-            mirrorZ = wholeModelTransform.mirrorZ,
-            rotX = wholeModelTransform.rotX,
-            rotY = wholeModelTransform.rotY,
-            rotZ = wholeModelTransform.rotZ,
-            offsetX = wholeModelTransform.offsetX,
-            offsetY = wholeModelTransform.offsetY,
-        )
+    val wholePose = wholeModelTransform.toPreviewTransform()
     val partPose: Pose? =
         allPoses?.takeIf { it.size == parts.size && parts.size > 1 }?.getOrNull(selected)
     val pose: Pose = partPose ?: wholePose
     val partTitle: String? = if (partPose == null) null else parts.getOrNull(selected)?.name
-    var activeTool by remember { mutableStateOf(FullscreenTool.FACE) }
+    val activeHalves: Triple<Float, Float, Float> =
+        if (partPose != null) {
+            parts.getOrNull(selected)?.let { Triple(it.halfX, it.halfY, it.halfZ) } ?: Triple(0f, 0f, 0f)
+        } else {
+            mesh?.let {
+                Triple((it.maxX - it.minX) / 2f, (it.maxY - it.minY) / 2f, (it.maxZ - it.minZ) / 2f)
+            } ?: Triple(0f, 0f, 0f)
+        }
+    val activeDimensions: FloatArray =
+        pose.dimensionsMm(activeHalves.first, activeHalves.second, activeHalves.third)
+    var activeTool by remember(initialTool) { mutableStateOf(initialTool) }
+    var aspectLocked by remember(selected, partPose != null) { mutableStateOf(pose.isUniformScale) }
     var error by remember { mutableStateOf<String?>(null) }
     val step = 5f
     LaunchedEffect(error) {
@@ -1405,10 +1625,58 @@ private fun PrintSetupFullscreen(
         vm.setPartPose(selected, next)
     }
 
+    /** Resize the selected piece: clamps offset inward and allows shrinking oversized parts. */
+    fun applyScaleToPart(candidate: Pose?) {
+        val m = mesh ?: return
+        val all = allPoses ?: return
+        val part = parts.getOrNull(selected) ?: return
+        val current = all.getOrNull(selected) ?: return
+        val label = part.name
+        if (candidate == null) {
+            error = "$label can't be resized to that size"
+            return
+        }
+        val resolved =
+            current.resolveResize(
+                candidate = candidate,
+                halfX = part.halfX,
+                halfY = part.halfY,
+                halfZ = part.halfZ,
+                plateW = volume.first,
+                plateH = volume.second,
+                plateZ = volume.third,
+            )
+        if (resolved == null) {
+            error = "$label doesn't fit on the build plate at that size"
+            return
+        }
+        val updated = all.mapIndexed { i, existing -> if (i == selected) resolved else existing }
+        val included = List(parts.size) { it !in skipped }
+        val fitsPlate = PartPlacement.fits(m, updated, included, volume.first, volume.second, volume.third)
+        if (!fitsPlate) {
+            val (curW, curD) = PartPlacement.unionFootprint(parts, all, included)
+            val curH = PartPlacement.printedHeightMm(parts, all, skipped)
+            val (nextW, nextD) = PartPlacement.unionFootprint(parts, updated, included)
+            val nextH = PartPlacement.printedHeightMm(parts, updated, skipped)
+            val shrinkingOk =
+                nextW <= max(volume.first, curW) + 0.05f &&
+                    nextD <= max(volume.second, curD) + 0.05f &&
+                    nextH <= max(volume.third, curH) + 0.05f
+            if (!shrinkingOk) {
+                error = "$label doesn't fit on the build plate at that size"
+                return
+            }
+        }
+        vm.setPartPose(selected, resolved)
+    }
+
     /** Ask the renderer for a whole-model pose and publish the one it accepted. */
-    fun applyToModel(applied: Boolean) {
+    fun applyToModel(
+        applied: Boolean,
+        failMessage: String = "That pose doesn't fit on the build plate",
+    ) {
         if (!applied) {
-            error = "That pose doesn't fit on the build plate"
+            error = failMessage
             return
         }
         vm.setModelTransform(controller.modelTransform())
@@ -1424,6 +1692,83 @@ private fun PrintSetupFullscreen(
     ) {
         val current = partPose
         if (current != null) applyToPart(onPart(current)) else applyToModel(onModel())
+    }
+
+    fun applyUniformScale(factor: Float) {
+        val current = partPose
+        if (current != null) {
+            applyScaleToPart(current.scaled(factor))
+        } else {
+            applyToModel(
+                controller.scaleModel(factor),
+                failMessage = "Model doesn't fit on the build plate at that size",
+            )
+        }
+    }
+
+    fun applyProportionalScale(ratio: Float) {
+        if (!ratio.isFinite() || ratio <= 0f) return
+        val current = partPose
+        if (current != null) {
+            applyScaleToPart(current.scaled(current.scaleX * ratio, current.scaleY * ratio, current.scaleZ * ratio))
+        } else {
+            applyToModel(
+                controller.scaleModel(
+                    wholePose.scaleX * ratio,
+                    wholePose.scaleY * ratio,
+                    wholePose.scaleZ * ratio,
+                ),
+                failMessage = "Model doesn't fit on the build plate at that size",
+            )
+        }
+    }
+
+    fun applyAxisDimension(
+        worldAxis: Char,
+        targetMm: Float,
+        uniform: Boolean,
+    ) {
+        val current = partPose
+        if (current != null) {
+            val part = parts.getOrNull(selected) ?: return
+            applyScaleToPart(
+                current.scaledToWorldDimension(
+                    worldAxis = worldAxis,
+                    targetMm = targetMm,
+                    halfX = part.halfX,
+                    halfY = part.halfY,
+                    halfZ = part.halfZ,
+                    uniform = uniform,
+                ),
+            )
+        } else {
+            applyToModel(
+                controller.scaleModelToDimension(worldAxis, targetMm, uniform),
+                failMessage = "Model doesn't fit on the build plate at that size",
+            )
+        }
+    }
+
+    fun applyFitToPlate() {
+        val current = partPose
+        if (current != null) {
+            val part = parts.getOrNull(selected) ?: return
+            val fitted =
+                current.fitToPlate(
+                    part.halfX,
+                    part.halfY,
+                    part.halfZ,
+                    volume.first,
+                    volume.second,
+                    volume.third,
+                )
+            applyScaleToPart(fitted)
+        } else {
+            applyToModel(
+                controller.fitModelToPlate(),
+                failMessage = "Couldn't fit model to build plate",
+            )
+        }
     }
 
     /**
@@ -1482,8 +1827,8 @@ private fun PrintSetupFullscreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OrientationCard(
-                    pose,
-                    footprint = partPose?.let { parts.getOrNull(selected)?.footprint(it) } ?: controller.footprintMm(),
+                    pose = pose,
+                    dimensionsMm = activeDimensions,
                     title = partTitle,
                     modifier = Modifier.weight(1f),
                 )
@@ -1527,6 +1872,7 @@ private fun PrintSetupFullscreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .imePadding()
                     .windowInsetsPadding(
                         WindowInsets.navigationBars
                             .union(WindowInsets.displayCutout)
@@ -1648,10 +1994,11 @@ private fun PrintSetupFullscreen(
                             ) {
                                 Text(
                                     tool.label,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = if (active) Color(0xFF1A1C20) else Color.White.copy(alpha = 0.80f),
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -1738,6 +2085,36 @@ private fun PrintSetupFullscreen(
                         }
                     }
 
+                    FullscreenTool.SCALE -> {
+                        val fitPose =
+                            remember(pose, activeHalves, volume) {
+                                pose.fitToPlate(
+                                    activeHalves.first,
+                                    activeHalves.second,
+                                    activeHalves.third,
+                                    volume.first,
+                                    volume.second,
+                                    volume.third,
+                                )
+                            }
+                        val maxFitPct =
+                            remember(fitPose, pose) {
+                                val fp = fitPose ?: return@remember 200f
+                                if (pose.isUniformScale) fp.scaleX * 100f else fp.uniformScale * 100f
+                            }
+                        ScaleToolPanel(
+                            pose = pose,
+                            dimensionsMm = activeDimensions,
+                            aspectLocked = aspectLocked,
+                            maxFitPct = maxFitPct,
+                            onToggleAspectLock = { aspectLocked = !aspectLocked },
+                            onUniformScale = { factor -> applyUniformScale(factor) },
+                            onProportionalScale = { ratio -> applyProportionalScale(ratio) },
+                            onAxisDimensionMm = { axis, mm -> applyAxisDimension(axis, mm, aspectLocked) },
+                            onFitToPlate = { applyFitToPlate() },
+                        )
+                    }
+
                     FullscreenTool.MIRROR -> {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1799,10 +2176,18 @@ private tailrec fun Context.findActivity(): Activity? =
 @Composable
 private fun OrientationCard(
     pose: Pose,
-    footprint: FloatArray,
+    dimensionsMm: FloatArray,
     title: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val scaleLabel =
+        if (!pose.isScaled) {
+            null
+        } else if (pose.isUniformScale) {
+            "${(pose.scaleX * 100f).roundToInt()}%"
+        } else {
+            "${(pose.scaleX * 100f).roundToInt()}×${(pose.scaleY * 100f).roundToInt()}×${(pose.scaleZ * 100f).roundToInt()}%"
+        }
     Surface(
         color = Color(0xE81C2026),
         shape = RoundedCornerShape(14.dp),
@@ -1816,7 +2201,8 @@ private fun OrientationCard(
             Text(
                 text =
                     (if (title != null) "$title · " else "") +
-                        "${pose.rotX.toInt()}° X · ${pose.rotY.toInt()}° Y · ${pose.rotZ.toInt()}° Z",
+                        "${pose.rotX.toInt()}° X · ${pose.rotY.toInt()}° Y · ${pose.rotZ.toInt()}° Z" +
+                        (if (scaleLabel != null) " · $scaleLabel" else ""),
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1825,14 +2211,297 @@ private fun OrientationCard(
             )
             Text(
                 text =
-                    "${footprint[0].format1()} × ${footprint[1].format1()} mm on plate · " +
-                        "${footprint[2].format1()} mm tall",
+                    "${dimensionsMm[0].format1()} × ${dimensionsMm[1].format1()} mm on plate · " +
+                        "${dimensionsMm[2].format1()} mm tall",
                 color = Color.White.copy(alpha = 0.75f),
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun ScaleToolPanel(
+    pose: Pose,
+    dimensionsMm: FloatArray,
+    aspectLocked: Boolean,
+    maxFitPct: Float,
+    onToggleAspectLock: () -> Unit,
+    onUniformScale: (Float) -> Unit,
+    onProportionalScale: (Float) -> Unit,
+    onAxisDimensionMm: (Char, Float) -> Unit,
+    onFitToPlate: () -> Unit,
+) {
+    val currentPct = if (pose.isUniformScale) pose.scaleX * 100f else pose.uniformScale * 100f
+    val sliderMin = min(10f, currentPct.coerceAtLeast(Pose.MIN_SCALE * 100f))
+    val sliderMax =
+        max(
+            max(100f, currentPct),
+            min(500f, maxFitPct.coerceAtLeast(100f)),
+        ).coerceAtLeast(sliderMin + 10f)
+    val scaleSummary =
+        if (pose.isUniformScale) {
+            "${(pose.scaleX * 100f).roundToInt()}%"
+        } else {
+            "${(pose.scaleX * 100f).roundToInt()}% × ${(pose.scaleY * 100f).roundToInt()}% × ${(pose.scaleZ * 100f).roundToInt()}%"
+        }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Scale · $scaleSummary",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            val lockShape = RoundedCornerShape(8.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier =
+                    Modifier
+                        .clip(lockShape)
+                        .background(
+                            if (aspectLocked) LanternGold.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
+                        ).border(
+                            1.dp,
+                            if (aspectLocked) LanternGold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                            lockShape,
+                        ).clickable(onClick = onToggleAspectLock)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Icon(
+                    imageVector = if (aspectLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                    contentDescription = if (aspectLocked) "Aspect ratio locked" else "Aspect ratio unlocked",
+                    tint = if (aspectLocked) LanternGold else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = if (aspectLocked) "Lock ratio" else "Free X/Y/Z",
+                    color = if (aspectLocked) LanternGold else Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        if (aspectLocked) {
+            Slider(
+                value = currentPct.coerceIn(sliderMin, sliderMax),
+                onValueChange = { rawPct ->
+                    val snapped = rawPct.roundToInt().toFloat().coerceAtLeast(Pose.MIN_SCALE * 100f)
+                    if (pose.isUniformScale) {
+                        onUniformScale(snapped / 100f)
+                    } else if (currentPct > 1e-3f) {
+                        onProportionalScale(snapped / currentPct)
+                    }
+                },
+                valueRange = sliderMin..sliderMax,
+                colors =
+                    SliderDefaults.colors(
+                        thumbColor = LanternGold,
+                        activeTrackColor = LanternGold,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                    ),
+                modifier = Modifier.fillMaxWidth().height(28.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val presets = listOf(50, 75, 100, 125, 150)
+            presets.forEach { pct ->
+                val selected = pose.isUniformScale && abs(pose.scaleX * 100f - pct) < 0.6f
+                ScalePresetChip(
+                    label = "$pct%",
+                    selected = selected,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onUniformScale(pct / 100f) },
+                )
+            }
+            ScalePresetChip(
+                label = "Fit",
+                selected = false,
+                accent = true,
+                modifier = Modifier.weight(1f),
+                onClick = onFitToPlate,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AxisDimensionField(
+                axisLabel = "X",
+                axisColor = Color(0xFFEF5350),
+                valueMm = dimensionsMm[0],
+                modifier = Modifier.weight(1f),
+                onCommitMm = { onAxisDimensionMm('x', it) },
+            )
+            AxisDimensionField(
+                axisLabel = "Y",
+                axisColor = Color(0xFF66BB6A),
+                valueMm = dimensionsMm[1],
+                modifier = Modifier.weight(1f),
+                onCommitMm = { onAxisDimensionMm('y', it) },
+            )
+            AxisDimensionField(
+                axisLabel = "Z",
+                axisColor = Color(0xFF42A5F5),
+                valueMm = dimensionsMm[2],
+                modifier = Modifier.weight(1f),
+                onCommitMm = { onAxisDimensionMm('z', it) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScalePresetChip(
+    label: String,
+    selected: Boolean,
+    accent: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(9.dp)
+    Box(
+        modifier =
+            modifier
+                .heightIn(min = 34.dp)
+                .clip(shape)
+                .background(
+                    when {
+                        selected -> LanternGold
+                        accent -> LanternGold.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.12f)
+                    },
+                ).border(
+                    width = if (accent && !selected) 1.dp else 0.dp,
+                    color = if (accent && !selected) LanternGold.copy(alpha = 0.55f) else Color.Transparent,
+                    shape = shape,
+                ).clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color =
+                when {
+                    selected -> Color(0xFF1A1C20)
+                    accent -> LanternGold
+                    else -> Color.White
+                },
+            fontSize = 11.sp,
+            fontWeight = if (selected || accent) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun AxisDimensionField(
+    axisLabel: String,
+    axisColor: Color,
+    valueMm: Float,
+    modifier: Modifier = Modifier,
+    onCommitMm: (Float) -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val formatted = remember(valueMm) { valueMm.format1() }
+    var text by remember(formatted) { mutableStateOf(formatted) }
+    var focused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(formatted, focused) {
+        if (!focused) text = formatted
+    }
+
+    fun commit() {
+        val parsed = text.trim().replace(',', '.').toFloatOrNull()
+        if (parsed != null && parsed > 0f && abs(parsed - valueMm) > 0.05f) {
+            onCommitMm(parsed)
+        }
+        // Always sync back if the caller rejected the value; recomposition updates if accepted.
+        text = valueMm.format1()
+    }
+
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier =
+            modifier
+                .clip(shape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(
+                    width = 1.dp,
+                    color = if (focused) LanternGold else Color.White.copy(alpha = 0.14f),
+                    shape = shape,
+                ).padding(horizontal = 8.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = axisLabel,
+            color = axisColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        BasicTextField(
+            value = text,
+            onValueChange = { input ->
+                val filtered = input.filter { it.isDigit() || it == '.' || it == ',' }
+                if (filtered.length <= 7) text = filtered
+            },
+            singleLine = true,
+            textStyle =
+                TextStyle(
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            cursorBrush = SolidColor(LanternGold),
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done,
+                ),
+            keyboardActions =
+                KeyboardActions(
+                    onDone = {
+                        commit()
+                        focusManager.clearFocus()
+                    },
+                ),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .onFocusChanged { state ->
+                        if (focused && !state.isFocused) {
+                            commit()
+                        }
+                        focused = state.isFocused
+                    },
+        )
+        Text(
+            text = "mm",
+            color = Color.White.copy(alpha = 0.50f),
+            fontSize = 10.sp,
+        )
     }
 }
 

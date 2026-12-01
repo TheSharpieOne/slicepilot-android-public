@@ -48,6 +48,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         val lightObject: String? = "led case",
         val chamberSensorObject: String? = "temperature_sensor chamber",
         val hasExcludeObject: Boolean = true,
+        val hasBedMesh: Boolean = true,
         val lightIsRgbOnly: Boolean = false,
     )
 
@@ -78,8 +79,10 @@ class LanPrintMonitorMoonraker : PrintMonitor {
     @Volatile private var metadataFilename: String = ""
     @Volatile private var metadataLayers: Int = 0
     @Volatile private var metadataDurationSec: Int = 0
+    @Volatile private var levelingInFlight: Boolean = false
 
     override val supportsExcludeObject: Boolean get() = hw.hasExcludeObject
+    override val supportsBedLeveling: Boolean get() = hw.hasBedMesh
     override val cameraNeedsArm: Boolean get() = false
     override val cameraWarmupMs: Long get() = 0L
 
@@ -237,10 +240,10 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                 }
 
                 "notify_klippy_shutdown", "notify_klippy_disconnected" -> {
+                    levelingInFlight = false
                     _status.value?.let { cur ->
-                        if (cur.state.isInProgress) {
-                            _status.value = cur.copy(state = PrintJobState.ERROR)
-                        }
+                        val nextState = if (cur.state.isInProgress) PrintJobState.ERROR else cur.state
+                        _status.value = cur.copy(state = nextState, isLeveling = false)
                     }
                 }
             }
@@ -250,6 +253,11 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         // Response to one of our RPC requests
         val id = json.optInt("id", -1)
         val tag = if (id >= 0) pendingRpc.remove(id) else null
+        if (tag == "bed_level") {
+            levelingInFlight = false
+            _status.value?.let { _status.value = it.copy(isLeveling = false) }
+            return
+        }
         val result = json.optJSONObject("result") ?: return
 
         when (tag) {
@@ -357,7 +365,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             hw = hw,
             metadataLayers = metadataLayers,
             metadataDurationSec = metadataDurationSec,
-        )
+        ).copy(isLeveling = levelingInFlight)
         _status.value = next
 
         val fn = next.filename
@@ -459,12 +467,25 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         }
     }
 
+    override fun levelBed() {
+        if (!hw.hasBedMesh || levelingInFlight) return
+        levelingInFlight = true
+        _status.value?.let { _status.value = it.copy(isLeveling = true) }
+        EventNotifier.trackEvent("moonraker_bed_level_started", emptyMap())
+        sendRpc(
+            "printer.gcode.script",
+            JSONObject().put("script", BED_LEVEL_GCODE),
+            tag = "bed_level",
+        )
+    }
+
     private fun sendGcode(script: String) {
         sendRpc("printer.gcode.script", JSONObject().put("script", script))
     }
 
     override fun shutdown() {
         running = false
+        levelingInFlight = false
         reconnectJob?.cancel()
         reconnectJob = null
         pendingRpc.clear()
@@ -477,6 +498,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         const val TAG = "MoonrakerMonitor"
         const val DEFAULT_PORT = 80
         const val STANDARD_MOONRAKER_PORT = 7125
+        const val BED_LEVEL_GCODE = "G28\nBED_MESH_CALIBRATE"
 
         /**
          * Parse a user-entered host/IP string such as `"192.168.1.42"`, `"192.168.1.42:7125"`,
@@ -601,6 +623,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                 lightObject = light,
                 chamberSensorObject = chamber,
                 hasExcludeObject = "exclude_object" in set,
+                hasBedMesh = "bed_mesh" in set,
             )
         }
 

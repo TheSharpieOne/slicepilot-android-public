@@ -115,7 +115,7 @@ internal class PrintNotificationTracker(
         justStarted = false
         lastActiveState = state
         val remainingBucket = (status.remainingSec ?: -1).let { if (it <= 0) -1 else it / 60 }
-        val key = "$printer|${state.name}|${status.progress}|${status.currentLayer}|${status.totalLayer}|$remainingBucket"
+        val key = "$printer|${state.name}|${status.isLeveling}|${status.progress}|${status.currentLayer}|${status.totalLayer}|$remainingBucket"
         if (key == lastRenderedKey) return Action.Ignore
         lastRenderedKey = key
         return Action.Update
@@ -214,7 +214,8 @@ class PrintForegroundService : Service() {
                     .putExtra(EX_PERCENT, st.progress)
                     .putExtra(EX_LAYER, st.currentLayer)
                     .putExtra(EX_LAYERS, st.totalLayer)
-                    .putExtra(EX_REMAIN, st.remainingSec ?: -1),
+                    .putExtra(EX_REMAIN, st.remainingSec ?: -1)
+                    .putExtra(EX_LEVELING, st.isLeveling),
             )
         }
 
@@ -242,7 +243,7 @@ class PrintForegroundService : Service() {
         private fun postDirectStatusNotification(context: Context, printer: String, st: PrintStatus) {
             val nm = NotificationManagerCompat.from(context)
             if (!nm.areNotificationsEnabled()) return
-            val body = formatBody(st.state.name, st.progress, st.currentLayer, st.totalLayer, st.remainingSec ?: -1)
+            val body = formatBody(st.state.name, st.progress, st.currentLayer, st.totalLayer, st.remainingSec ?: -1, st.isLeveling)
             val content = Intent(context, MainActivity::class.java)
                 .putExtra("open_device_status", true)
                 .addFlags(
@@ -292,20 +293,27 @@ class PrintForegroundService : Service() {
             layer: Int,
             layers: Int,
             remainingSeconds: Int,
+            isLeveling: Boolean = false,
         ): String =
-            when (state) {
-                null -> "Starting print…"
-                PrintJobState.PAUSED.name -> "Paused · $percent% · ${fmtRemaining(remainingSeconds)} left"
-                PrintJobState.PRINTING.name -> "Printing $percent% · Layer $layer/$layers · ${fmtRemaining(remainingSeconds)} left"
-                PrintJobState.COMPLETED.name -> "Print completed"
-                PrintJobState.STOPPED.name -> "Print stopped"
-                PrintJobState.ERROR.name -> "Printer reported an error"
-                PrintJobState.PAUSING.name -> "Pausing…"
-                PrintJobState.RESUMING.name -> "Resuming…"
-                PrintJobState.STOPPING.name -> "Stopping…"
-                PrintJobState.CONNECTING.name -> "Connecting to printer…"
-                PrintJobState.IDLE.name -> "Printer idle"
-                else -> "Monitoring print…"
+            if (isLeveling && state != PrintJobState.STOPPING.name && state != PrintJobState.PAUSING.name &&
+                state != PrintJobState.PAUSED.name && state != PrintJobState.ERROR.name
+            ) {
+                "Leveling bed…"
+            } else {
+                when (state) {
+                    null -> "Starting print…"
+                    PrintJobState.PAUSED.name -> "Paused · $percent% · ${fmtRemaining(remainingSeconds)} left"
+                    PrintJobState.PRINTING.name -> "Printing $percent% · Layer $layer/$layers · ${fmtRemaining(remainingSeconds)} left"
+                    PrintJobState.COMPLETED.name -> "Print completed"
+                    PrintJobState.STOPPED.name -> "Print stopped"
+                    PrintJobState.ERROR.name -> "Printer reported an error"
+                    PrintJobState.PAUSING.name -> "Pausing…"
+                    PrintJobState.RESUMING.name -> "Resuming…"
+                    PrintJobState.STOPPING.name -> "Stopping…"
+                    PrintJobState.CONNECTING.name -> "Connecting to printer…"
+                    PrintJobState.IDLE.name -> "Printer idle"
+                    else -> "Monitoring print…"
+                }
             }
 
         private fun fmtRemaining(seconds: Int): String {
@@ -369,6 +377,7 @@ class PrintForegroundService : Service() {
         private const val EX_LAYER = "layer"
         private const val EX_LAYERS = "layers"
         private const val EX_REMAIN = "remain"
+        private const val EX_LEVELING = "leveling"
         private const val EX_TEXT = "text"
     }
 
@@ -378,6 +387,7 @@ class PrintForegroundService : Service() {
         val layer: Int,
         val layers: Int,
         val remainingSeconds: Int,
+        val isLeveling: Boolean = false,
     )
 
     private val manager by lazy { NotificationManagerCompat.from(this) }
@@ -409,6 +419,7 @@ class PrintForegroundService : Service() {
                     layer = intent.getIntExtra(EX_LAYER, 0),
                     layers = intent.getIntExtra(EX_LAYERS, 0),
                     remainingSeconds = intent.getIntExtra(EX_REMAIN, -1),
+                    isLeveling = intent.getBooleanExtra(EX_LEVELING, false),
                 )
                 beginForeground()
                 refresh()
@@ -565,7 +576,7 @@ class PrintForegroundService : Service() {
         val body = if (st == null) {
             formatBody(null, -1, 0, 0, -1)
         } else {
-            formatBody(st.state, st.percent, st.layer, st.layers, st.remainingSeconds)
+            formatBody(st.state, st.percent, st.layer, st.layers, st.remainingSeconds, st.isLeveling)
         }
         val builder = NotificationCompat.Builder(this, PROGRESS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)

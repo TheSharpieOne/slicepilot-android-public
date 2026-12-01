@@ -1,5 +1,7 @@
 # Play Store listing
 
+**v1.12.1 (61) went to production at 100 % on 2026-12-01** (Play edit `04576429223277992720`, `inAppUpdatePriority: 3` flexible; internal upload edit `02592490841189412895`, bundle sha1 `c49f35694322cea3adc2906bc2b9297378188f40`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; surfaces Scale, Rotate, Mirror, Move, and Face directly below the Print setup 3D preview with active transform badges and a labeled "Edit 3D" button, plus v1.12.0 model resizing and bed leveling).
+**v1.12.0 (60) is on the internal track since 2026-12-01** (Play edit `10825845352202344987`, bundle sha1 `54369da999c786b90b7347f0a9a325c5fa8ddba9`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds uniform & per-axis model/part resizing with Fit to plate plus pre-print Bed leveling for Centauri Carbon 1 & 2, standalone COSMOS/Moonraker Level bed calibration, and live "Leveling bed…" status).
 **v1.11.6 (59) went to production at 100 % on 2026-11-30** (Play edit `14009907584442401822`, `inAppUpdatePriority: 5` urgent; internal upload edit `11559352700179018431`, bundle sha1 `5e02566b4e5c20cda8387a57fa54b815ce67382e`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes all 4 active v1.11.5 fatal crash classes + Scudo ANR — zero-regex `FastFloatParser` replacing `String.toFloatOrNull()` in `GcodePreviewParser`/3MF/STL/OBJ parsers and `GcodeThumbnail`, mutex-guarded `slice_jni.cpp` status callback + safe TBB JNI detach, and serialized `AgoraLifecycle` + `rtm-sdk-lite` for RTC/RTM).
 **v1.11.5 (58) went to production at 100 % on 2026-11-28** (Play edit `01734480390430182220`, `inAppUpdatePriority: 5` urgent; internal upload edit `09604342293854866702`, bundle sha1 `3864198a80231eca7235160ff784910eaabe13d8`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes all 3 Play Vitals native C++ SIGSEGV crashes — 3MF `load_bbs_3mf` null-reference deref in `_extract_project_embedded_presets_from_archive`, Qhull `qh_fprintf` link order causing `fprintf(NULL)`, and `ToolOrdering` flush-matrix/filament-map OOB — plus adds Firebase Crashlytics NDK and Google Play In-App Updates).
 **v1.11.4 (57) is on the internal track since 2026-11-27** (Play edit `00739590347569927469`, bundle sha1 `f62bd869df024736ea57eb1839112030e9808648`, ProGuard mapping + native symbols uploaded; adds Elegoo / Nexprint email verification-code sign-in and persisted model-browser search history for the last 10 searches).
@@ -76,6 +78,17 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 - Open STL/3MF files directly from your Files app
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
+
+## What's new (1.12.1)
+• Direct Scale, Rotate, Mirror, Move, and Face shortcuts right below the 3D preview on Print setup, plus a labeled "Edit 3D" button and live transform badges (e.g. "Scale · 150%")
+• Resize models and individual 3MF parts uniformly or per-axis (X/Y/Z) with Fit to plate
+• Pre-print Bed leveling toggle for Centauri Carbon 1 & 2, standalone Level bed for COSMOS / Moonraker, and live "Leveling bed…" status
+
+## What's new (1.12.0)
+• Resize models and individual 3MF parts uniformly or per-axis (X/Y/Z in mm or %) with aspect-ratio lock and one-tap Fit to plate
+• Pre-print Bed leveling toggle on Print setup and G-code preview for Centauri Carbon 1 & 2 (Cloud and LAN)
+• Standalone Level bed calibration in Printer controls for COSMOS / Moonraker printers
+• Live "Leveling bed…" status in the Print monitor, Printer tab, and ongoing print notification
 
 ## What's new (1.11.6)
 • Fixed native crashes and freezes when loading G-code previews and thumbnails on startup or in Files

@@ -123,6 +123,8 @@ data class PrintStatus(
     val excludedObjects: Set<String> = emptySet(),
     /** Name of the object currently being printed, if reported by Klipper. */
     val currentObject: String? = null,
+    /** True while the printer is running automatic bed leveling (pre-print or standalone). */
+    val isLeveling: Boolean = false,
     /** True once the printer has sent at least one real status message. */
     val live: Boolean = false,
 ) {
@@ -186,6 +188,12 @@ interface PrintMonitor {
 
     /** True when this monitor's firmware supports mid-print object exclusion. */
     val supportsExcludeObject: Boolean get() = false
+
+    /** Trigger a standalone bed leveling cycle while idle (supported on Klipper/COSMOS via Moonraker). */
+    fun levelBed() {}
+
+    /** True when this monitor's firmware supports triggering standalone bed leveling remotely. */
+    val supportsBedLeveling: Boolean get() = false
 
     fun shutdown()
 
@@ -663,6 +671,18 @@ class LanPrintMonitor : PrintMonitor {
             }
             if (stateStr != null || machine != null || sub != null) {
                 mapJobState(stateStr, machine, sub, s.state)?.let { s = s.copy(state = it) }
+                // CC2 reports machine_status.status == 5 (AUTO_LEVELING) or sub_status == 2901
+                // (AUTO_LEVELING, both standalone and during print); 2902 marks completion.
+                val leveling =
+                    when {
+                        machine == 5 || sub == 2901 -> true
+                        sub == 2902 -> false
+                        s.state.isTerminal -> false
+                        machine != null && machine != 5 && (sub == null || sub != 2901) -> false
+                        stateStr == "standby" -> false
+                        else -> s.isLeveling
+                    }
+                s = s.copy(isLeveling = leveling)
             }
 
             json.optJSONObject("extruder")?.let { ex ->
@@ -757,6 +777,16 @@ class LanPrintMonitor : PrintMonitor {
                     when (sub) {
                         2075, 2402, 2802, 2902, 1045, 1096, 1405, 1906 -> {
                             PrintJobState.PRINTING
+                        }
+
+                        // Auto bed leveling: during a print (machine=2) stay PRINTING,
+                        // standalone (machine=5) keep IDLE so job controls don't appear.
+                        2901 -> {
+                            if (machineStatus == 5) {
+                                PrintJobState.IDLE
+                            } else {
+                                PrintJobState.PRINTING
+                            }
                         }
 
                         // printing, resume/auto-level done, preheating

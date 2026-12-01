@@ -110,7 +110,18 @@ class MeshPartTest {
 
     @Test
     fun poseRowIsTheModelTransformRowPlusThePrintFlag() {
-        val pose = ModelTransform(rotX = 90f, rotY = 0f, rotZ = 180f, mirrorY = true, offsetX = 3f, offsetY = -4f)
+        val pose =
+            ModelTransform(
+                rotX = 90f,
+                rotY = 0f,
+                rotZ = 180f,
+                mirrorY = true,
+                offsetX = 3f,
+                offsetY = -4f,
+                scaleX = 1.5f,
+                scaleY = 0.75f,
+                scaleZ = 2f,
+            )
         val part = cubePart("a", 0f, 0f)
         assertRowEquals(pose, true, part.poseRow(pose, print = true))
         assertRowEquals(pose, false, part.poseRow(pose, print = false))
@@ -122,8 +133,8 @@ class MeshPartTest {
         row: FloatArray,
     ) {
         assertEquals(MeshPart.POSE_ROW_FLOATS, row.size)
-        assertArrayEquals(pose.toArray(), row.copyOfRange(0, 8), 0f)
-        assertEquals(if (print) 1f else 0f, row[8], 0f)
+        assertArrayEquals(pose.toArray(), row.copyOfRange(0, ModelTransform.ARRAY_SIZE), 0f)
+        assertEquals(if (print) 1f else 0f, row[ModelTransform.ARRAY_SIZE], 0f)
     }
 
     @Test
@@ -144,8 +155,8 @@ class MeshPartTest {
         val two = meshOf("a", "b")
         val rows = PartPlacement.poseRows(two, listOf(ModelTransform(), ModelTransform()), skipped = setOf(1))
         assertNotNull(rows)
-        assertEquals(1f, rows!![8], 0f)
-        assertEquals(0f, rows[MeshPart.POSE_ROW_FLOATS + 8], 0f)
+        assertEquals(1f, rows!![ModelTransform.ARRAY_SIZE], 0f)
+        assertEquals(0f, rows[MeshPart.POSE_ROW_FLOATS + ModelTransform.ARRAY_SIZE], 0f)
     }
 
     // -- placement ---------------------------------------------------------------------
@@ -225,5 +236,35 @@ class MeshPartTest {
             )
         assertEquals(5f, PartPlacement.printedHeightMm(listOf(deep), listOf(ModelTransform())), 0.01f)
         assertEquals(30f, PartPlacement.printedHeightMm(listOf(deep), listOf(ModelTransform(rotX = 90f))), 0.01f)
+    }
+
+    @Test
+    fun scaledPartsAffectPrintedHeightUnionFootprintAndFitAllToPlate() {
+        val two = meshOf("a", "b")
+        // Two 10 mm cubes scaled to 20x (200 mm each), placed 220 mm apart -> union width 420 mm
+        val hugePoses =
+            listOf(
+                ModelTransform(offsetX = -110f, scaleX = 20f, scaleY = 20f, scaleZ = 20f),
+                ModelTransform(offsetX = 110f, scaleX = 20f, scaleY = 20f, scaleZ = 20f),
+            )
+        assertEquals(200f, PartPlacement.printedHeightMm(two.parts, hugePoses), 0.01f)
+        assertFalse(PartPlacement.fits(two, hugePoses, emptyList(), 256f, 256f, 256f))
+
+        val fitted = PartPlacement.fitAllToPlate(two, hugePoses, emptySet(), 256f, 256f, 256f)
+        assertNotNull(fitted)
+        assertTrue(PartPlacement.fits(two, fitted!!, emptyList(), 256f, 256f, 256f))
+        val (w, d) = PartPlacement.unionFootprint(two.parts, fitted)
+        assertEquals(254f, w, 0.2f)
+        assertTrue(d <= 254f)
+    }
+
+    @Test
+    fun packedPosesPreservesExistingPartScale() {
+        val two = meshOf("a", "b")
+        val existing = listOf(ModelTransform(scaleX = 2f, scaleY = 2f, scaleZ = 2f), ModelTransform())
+        val packed = PartPlacement.packedPoses(two.parts, 220f, 220f, currentPoses = existing)
+        assertNotNull(packed)
+        assertEquals(2f, packed!![0].scaleX, 0.001f)
+        assertEquals(1f, packed[1].scaleX, 0.001f)
     }
 }

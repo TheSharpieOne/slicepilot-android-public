@@ -74,12 +74,13 @@ object ThumbnailRenderer {
             scene.plateColor = PreviewGeometry.DEFAULT_PLATE_COLOR
             scene.transform = transform.worldMatrix(pivotX, pivotY, pivotZ, bedHalfX, bedHalfY, 0f, halfX, halfY, halfZ)
 
+            val ext = transform.extents(halfX, halfY, halfZ)
             val cam = OrbitCamera()
             cam.frame(
                 bedHalfX,
                 bedHalfY,
-                max(0f, mesh.centerZ - mesh.minZ),
-                max(max(bedHalfX, bedHalfY), max(halfX, halfY) * sqrt(2f)),
+                max(0f, ext[2]),
+                max(max(bedHalfX, bedHalfY), max(ext[0], ext[1]) * sqrt(2f)),
             )
             scene.camera = CameraState.from(cam)
 

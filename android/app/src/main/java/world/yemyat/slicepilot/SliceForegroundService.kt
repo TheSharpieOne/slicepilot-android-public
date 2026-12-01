@@ -54,6 +54,9 @@ data class SliceTransform(
     val mirrorZ: Boolean = false,
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
+    val scaleX: Float = 1f,
+    val scaleY: Float = 1f,
+    val scaleZ: Float = 1f,
 )
 
 class SliceForegroundService : Service() {
@@ -80,6 +83,9 @@ class SliceForegroundService : Service() {
         const val EXTRA_MIRROR_Z = "mirror_z"
         const val EXTRA_OFFSET_X = "offset_x"
         const val EXTRA_OFFSET_Y = "offset_y"
+        const val EXTRA_SCALE_X = "scale_x"
+        const val EXTRA_SCALE_Y = "scale_y"
+        const val EXTRA_SCALE_Z = "scale_z"
 
         // Per-piece placement: the flat pose rows (NativeLib.nativeSetPartPoses) and how many
         // pieces they describe. Absent/null means "no per-piece opinion" and the single
@@ -138,6 +144,9 @@ class SliceForegroundService : Service() {
                     putExtra(EXTRA_MIRROR_Z, transform.mirrorZ)
                     putExtra(EXTRA_OFFSET_X, transform.offsetX)
                     putExtra(EXTRA_OFFSET_Y, transform.offsetY)
+                    putExtra(EXTRA_SCALE_X, transform.scaleX)
+                    putExtra(EXTRA_SCALE_Y, transform.scaleY)
+                    putExtra(EXTRA_SCALE_Z, transform.scaleZ)
                     putExtra(EXTRA_PART_POSE_ROWS, partPoseRows)
                     putExtra(EXTRA_PART_POSE_COUNT, partPoseCount)
                 }
@@ -340,6 +349,9 @@ class SliceForegroundService : Service() {
                 mirrorZ = intent.getBooleanExtra(EXTRA_MIRROR_Z, false),
                 offsetX = intent.getFloatExtra(EXTRA_OFFSET_X, 0f),
                 offsetY = intent.getFloatExtra(EXTRA_OFFSET_Y, 0f),
+                scaleX = intent.getFloatExtra(EXTRA_SCALE_X, 1f),
+                scaleY = intent.getFloatExtra(EXTRA_SCALE_Y, 1f),
+                scaleZ = intent.getFloatExtra(EXTRA_SCALE_Z, 1f),
             )
         // Pieces the app posed individually (a multi-model 3MF); null restores the
         // single-transform placement of every file the app has no per-piece data for.
@@ -382,6 +394,9 @@ class SliceForegroundService : Service() {
                     transform.mirrorZ,
                     transform.offsetX,
                     transform.offsetY,
+                    transform.scaleX,
+                    transform.scaleY,
+                    transform.scaleZ,
                 )
                 NativeLib.nativeSetPartPoses(partPoseRows, partPoseCount)
 

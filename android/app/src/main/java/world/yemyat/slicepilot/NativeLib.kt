@@ -163,20 +163,24 @@ object NativeLib {
         mirrorZ: Boolean,
         offsetX: Float,
         offsetY: Float,
+        scaleX: Float = 1f,
+        scaleY: Float = 1f,
+        scaleZ: Float = 1f,
     )
 
     /**
-     * Per-piece placement: one flat array holding a row of nine floats per piece, in the
+     * Per-piece placement: one flat array holding a row of twelve floats per piece, in the
      * order the parser reported them -
-     * `[rotX, rotY, rotZ, mirrorX, mirrorY, mirrorZ, offsetX, offsetY, print]` - degrees,
-     * 0/1 flags, offset in mm relative to the bed centre, and 1 to print the piece / 0 to
-     * leave it off the plate. [rowCount] is the number of rows packed in [poses].
+     * `[rotX, rotY, rotZ, mirrorX, mirrorY, mirrorZ, offsetX, offsetY, scaleX, scaleY, scaleZ, print]` -
+     * degrees, 0/1 flags, offset in mm relative to the bed centre, scale factors, and 1 to print
+     * the piece / 0 to leave it off the plate. [rowCount] is the number of rows packed in [poses].
      *
      * The slicer applies one pose per object instead of moving the whole model as a unit,
-     * which is what makes "print only this model out of the 3MF" and "slide the two models
-     * together so they fit the plate" possible: both are placement data, not a re-mesh.
+     * which is what makes "print only this model out of the 3MF", "resize one piece", and
+     * "slide the two models together so they fit the plate" possible: all are placement data,
+     * not a re-mesh.
      *
-     * A null array, a size that is not rowCount * 9, or a rowCount that does not match the
+     * A null array, a size that is not rowCount * 12, or a rowCount that does not match the
      * number of objects in the model clears the poses, and the file is placed by
      * [nativeSetModelTransform] alone, exactly as before pieces existed. Above 512 rows the
      * same fallback applies rather than placing part of the model from stale data.

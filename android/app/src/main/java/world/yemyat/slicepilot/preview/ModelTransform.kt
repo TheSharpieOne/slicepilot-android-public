@@ -2,6 +2,7 @@ package world.yemyat.slicepilot.preview
 
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 
 data class ModelTransform(
@@ -13,7 +14,24 @@ data class ModelTransform(
     val rotZ: Float = 0f,
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
+    val scaleX: Float = 1f,
+    val scaleY: Float = 1f,
+    val scaleZ: Float = 1f,
 ) {
+    val isUniformScale: Boolean
+        get() = abs(scaleX - scaleY) < 1e-4f && abs(scaleY - scaleZ) < 1e-4f
+
+    val isScaled: Boolean
+        get() = abs(scaleX - 1f) > 1e-4f || abs(scaleY - 1f) > 1e-4f || abs(scaleZ - 1f) > 1e-4f
+
+    val uniformScale: Float
+        get() = (scaleX + scaleY + scaleZ) / 3f
+
+    /**
+     * 3×3 linear transform in row-major order: `Mirror * Rz(rotZ) * Ry(rotY) * Rx(rotX) * Scale`.
+     * Scaling happens in the model's authored local axes so rotating a non-uniformly scaled model
+     * never shears it, and matches libslic3r's `slice_jni.cpp` transform composition identically.
+     */
     fun matrix3(): FloatArray {
         val cx = cos(Math.toRadians(rotX.toDouble())).toFloat()
         val sx = sin(Math.toRadians(rotX.toDouble())).toFloat()
@@ -24,25 +42,19 @@ data class ModelTransform(
         val msx = if (mirrorX) -1f else 1f
         val msy = if (mirrorY) -1f else 1f
         val msz = if (mirrorZ) -1f else 1f
+        val scX = sanitizeScale(scaleX)
+        val scY = sanitizeScale(scaleY)
+        val scZ = sanitizeScale(scaleZ)
         val m = FloatArray(9)
-        m[0] = cz * cy
-        m[1] = cz * sy * sx - sz * cx
-        m[2] = cz * sy * cx + sz * sx
-        m[3] = sz * cy
-        m[4] = sz * sy * sx + cz * cx
-        m[5] = sz * sy * cx - cz * sx
-        m[6] = -sy
-        m[7] = cy * sx
-        m[8] = cy * cx
-        m[0] *= msx
-        m[1] *= msx
-        m[2] *= msx
-        m[3] *= msy
-        m[4] *= msy
-        m[5] *= msy
-        m[6] *= msz
-        m[7] *= msz
-        m[8] *= msz
+        m[0] = (cz * cy) * msx * scX
+        m[1] = (cz * sy * sx - sz * cx) * msx * scY
+        m[2] = (cz * sy * cx + sz * sx) * msx * scZ
+        m[3] = (sz * cy) * msy * scX
+        m[4] = (sz * sy * sx + cz * cx) * msy * scY
+        m[5] = (sz * sy * cx - cz * sx) * msy * scZ
+        m[6] = (-sy) * msz * scX
+        m[7] = (cy * sx) * msz * scY
+        m[8] = (cy * cx) * msz * scZ
         return m
     }
 
@@ -85,7 +97,15 @@ data class ModelTransform(
      * stays accurate across any sequence of Face taps, 90° rotations, Z-axis turns, and mirrors.
      */
     fun downFace(): Face? {
-        val m = copy(mirrorX = false, mirrorY = false, mirrorZ = false).matrix3()
+        val m =
+            copy(
+                mirrorX = false,
+                mirrorY = false,
+                mirrorZ = false,
+                scaleX = 1f,
+                scaleY = 1f,
+                scaleZ = 1f,
+            ).matrix3()
         return when {
             m[8] > 0.99f -> Face.BOTTOM
             m[8] < -0.99f -> Face.TOP
@@ -103,7 +123,200 @@ data class ModelTransform(
             rotX = normalizeAngle(rotX),
             rotY = normalizeAngle(rotY),
             rotZ = normalizeAngle(rotZ),
+            scaleX = sanitizeScale(scaleX),
+            scaleY = sanitizeScale(scaleY),
+            scaleZ = sanitizeScale(scaleZ),
         )
+
+    /** Uniformly scale all three axes to [factor] (1.0 = 100%). */
+    fun scaled(factor: Float): ModelTransform {
+        val s = sanitizeScale(factor)
+        return copy(scaleX = s, scaleY = s, scaleZ = s).normalized()
+    }
+
+    /** Scale the three local axes independently (1.0 = 100%). */
+    fun scaled(
+        sx: Float,
+        sy: Float,
+        sz: Float,
+    ): ModelTransform =
+        copy(
+            scaleX = sanitizeScale(sx),
+            scaleY = sanitizeScale(sy),
+            scaleZ = sanitizeScale(sz),
+        ).normalized()
+
+    /**
+     * Full world-space bounding dimensions `(widthX, depthY, heightZ)` in mm after rotation,
+     * mirroring, and scaling. Twice [extents], which returns half-extents.
+     */
+    fun dimensionsMm(
+        halfX: Float,
+        halfY: Float,
+        halfZ: Float,
+    ): FloatArray {
+        val ext = extents(halfX, halfY, halfZ)
+        return floatArrayOf(ext[0] * 2f, ext[1] * 2f, ext[2] * 2f)
+    }
+
+    /**
+     * Resize so that world axis [worldAxis] (`'x'` width, `'y'` depth, `'z'` height) measures
+     * [targetMm]. When [uniform] is true all three axes scale by the same ratio (preserving current
+     * proportions); when false only the local axis aligned with [worldAxis] changes.
+     */
+    fun scaledToWorldDimension(
+        worldAxis: Char,
+        targetMm: Float,
+        halfX: Float,
+        halfY: Float,
+        halfZ: Float,
+        uniform: Boolean,
+    ): ModelTransform? {
+        if (!targetMm.isFinite() || targetMm <= 0f) return null
+        val axisIndex =
+            when (worldAxis.lowercaseChar()) {
+                'x' -> 0
+                'y' -> 1
+                'z' -> 2
+                else -> return null
+            }
+        if (uniform) {
+            val cur = dimensionsMm(halfX, halfY, halfZ)[axisIndex]
+            if (cur <= 1e-4f) return null
+            val ratio = targetMm / cur
+            return scaled(scaleX * ratio, scaleY * ratio, scaleZ * ratio)
+        }
+        val rotOnly =
+            copy(
+                mirrorX = false,
+                mirrorY = false,
+                mirrorZ = false,
+                scaleX = 1f,
+                scaleY = 1f,
+                scaleZ = 1f,
+            ).matrix3()
+        val row = axisIndex * 3
+        val halves = floatArrayOf(halfX, halfY, halfZ)
+        var dominantLocal = 0
+        var bestWeight = -1f
+        for (j in 0..2) {
+            val w = abs(rotOnly[row + j]) * halves[j]
+            if (w > bestWeight) {
+                bestWeight = w
+                dominantLocal = j
+            }
+        }
+        val baseSpan = 2f * bestWeight
+        if (baseSpan <= 1e-4f) return null
+        val scales = floatArrayOf(scaleX, scaleY, scaleZ)
+        var otherContribution = 0f
+        for (j in 0..2) {
+            if (j != dominantLocal) {
+                otherContribution += 2f * abs(rotOnly[row + j]) * halves[j] * scales[j]
+            }
+        }
+        val remaining = targetMm - otherContribution
+        if (remaining <= 1e-3f) return null
+        val nextScale = sanitizeScale(remaining / baseSpan)
+        return when (dominantLocal) {
+            0 -> scaled(nextScale, scaleY, scaleZ)
+            1 -> scaled(scaleX, nextScale, scaleZ)
+            else -> scaled(scaleX, scaleY, nextScale)
+        }
+    }
+
+    /**
+     * Scale this pose uniformly (preserving current aspect ratio) to fit inside
+     * `[plateW] × [plateH] × [plateZ]` with [marginMm] total clearance per axis, and centre on
+     * the build plate.
+     */
+    fun fitToPlate(
+        halfX: Float,
+        halfY: Float,
+        halfZ: Float,
+        plateW: Float,
+        plateH: Float,
+        plateZ: Float,
+        marginMm: Float = 2f,
+    ): ModelTransform? {
+        val dims = dimensionsMm(halfX, halfY, halfZ)
+        val avail =
+            floatArrayOf(
+                max(1f, plateW - marginMm),
+                max(1f, plateH - marginMm),
+                max(1f, plateZ - marginMm),
+            )
+        var ratio = Float.POSITIVE_INFINITY
+        for (i in 0..2) {
+            if (dims[i] > 1e-4f) {
+                val r = avail[i] / dims[i]
+                if (r < ratio) ratio = r
+            }
+        }
+        if (!ratio.isFinite() || ratio <= 0f) return null
+        return copy(
+            scaleX = sanitizeScale(scaleX * ratio),
+            scaleY = sanitizeScale(scaleY * ratio),
+            scaleZ = sanitizeScale(scaleZ * ratio),
+            offsetX = 0f,
+            offsetY = 0f,
+        ).normalized()
+    }
+
+    /**
+     * Clamp `(offsetX, offsetY)` so the posed bounding box stays inside `plateW × plateH`
+     * whenever the box itself fits on that axis (re-centering an axis that exceeds the plate).
+     */
+    fun clampedOffsetToPlate(
+        halfX: Float,
+        halfY: Float,
+        halfZ: Float,
+        plateW: Float,
+        plateH: Float,
+    ): ModelTransform {
+        val ext = extents(halfX, halfY, halfZ)
+        val maxOffX = plateW * 0.5f - ext[0]
+        val maxOffY = plateH * 0.5f - ext[1]
+        val clampedX = if (maxOffX >= 0f) offsetX.coerceIn(-maxOffX, maxOffX) else 0f
+        val clampedY = if (maxOffY >= 0f) offsetY.coerceIn(-maxOffY, maxOffY) else 0f
+        return copy(offsetX = clampedX, offsetY = clampedY)
+    }
+
+    /**
+     * Validate a resize transition from `this` to [candidate].
+     *
+     * - Always clamps the plate offset so scaling up near an edge slides inward instead of failing.
+     * - Allows any size that fits inside `plateW × plateH × plateZ`.
+     * - For an already-oversized model, also allows shrinking (never increasing any axis past
+     *   `max(plateDim, currentDim)`) so sliders and per-axis edits can smoothly bring it onto the plate.
+     */
+    fun resolveResize(
+        candidate: ModelTransform,
+        halfX: Float,
+        halfY: Float,
+        halfZ: Float,
+        plateW: Float,
+        plateH: Float,
+        plateZ: Float,
+        epsilon: Float = 1e-2f,
+    ): ModelTransform? {
+        val clamped = candidate.clampedOffsetToPlate(halfX, halfY, halfZ, plateW, plateH)
+        val curDims = dimensionsMm(halfX, halfY, halfZ)
+        val nextDims = clamped.dimensionsMm(halfX, halfY, halfZ)
+        val fitsVolume =
+            nextDims[0] <= plateW + epsilon &&
+                nextDims[1] <= plateH + epsilon &&
+                nextDims[2] <= plateZ + epsilon
+        if (fitsVolume) return clamped
+        val allowedW = max(plateW, curDims[0]) + epsilon
+        val allowedD = max(plateH, curDims[1]) + epsilon
+        val allowedH = max(plateZ, curDims[2]) + epsilon
+        return if (nextDims[0] <= allowedW && nextDims[1] <= allowedD && nextDims[2] <= allowedH) {
+            clamped
+        } else {
+            null
+        }
+    }
 
     /**
      * Turn this pose [degrees] around one axis, or null for an axis that isn't X/Y/Z. Lives on
@@ -161,13 +374,15 @@ data class ModelTransform(
         plateMinY: Float,
         plateMaxY: Float,
         epsilon: Float,
+        plateMaxZ: Float = Float.MAX_VALUE,
     ): Boolean {
         val ext = extents(halfX, halfY, halfZ)
         val cx = (plateMinX + plateMaxX) * 0.5f + offsetX
         val cy = (plateMinY + plateMaxY) * 0.5f + offsetY
         return !(
             cx - ext[0] < plateMinX - epsilon || cx + ext[0] > plateMaxX + epsilon ||
-                cy - ext[1] < plateMinY - epsilon || cy + ext[1] > plateMaxY + epsilon
+                cy - ext[1] < plateMinY - epsilon || cy + ext[1] > plateMaxY + epsilon ||
+                ext[2] * 2f > plateMaxZ + epsilon
         )
     }
 
@@ -200,9 +415,18 @@ data class ModelTransform(
             if (mirrorZ) 1f else 0f,
             offsetX,
             offsetY,
+            sanitizeScale(scaleX),
+            sanitizeScale(scaleY),
+            sanitizeScale(scaleZ),
         )
 
     companion object {
+        const val MIN_SCALE = 0.05f
+        const val MAX_SCALE = 50f
+        const val ARRAY_SIZE = 11
+
+        fun sanitizeScale(s: Float): Float = if (s.isFinite()) s.coerceIn(MIN_SCALE, MAX_SCALE) else 1f
+
         /** 400° → 40°, -90° → 270°. The slicer and the preview both take angles mod 360. */
         fun normalizeAngle(deg: Float): Float {
             val a = deg % 360f
@@ -211,6 +435,9 @@ data class ModelTransform(
 
         fun fromArray(t: FloatArray): ModelTransform {
             if (t.size < 8) return ModelTransform()
+            val sx = if (t.size >= 11) sanitizeScale(t[8]) else 1f
+            val sy = if (t.size >= 11) sanitizeScale(t[9]) else 1f
+            val sz = if (t.size >= 11) sanitizeScale(t[10]) else 1f
             return ModelTransform(
                 mirrorX = t[3] != 0f,
                 mirrorY = t[4] != 0f,
@@ -220,6 +447,9 @@ data class ModelTransform(
                 rotZ = normalizeAngle(t[2]),
                 offsetX = t[6],
                 offsetY = t[7],
+                scaleX = sx,
+                scaleY = sy,
+                scaleZ = sz,
             )
         }
     }

@@ -562,13 +562,31 @@ class LanPrintMonitorCC1 : PrintMonitor {
                     s = s.copy(speedMode = mode)
                 }
                 if (info.has("Status")) {
-                    mapCc1PrintState(info.optInt("Status", -1), s.state)?.let { s = s.copy(state = it) }
+                    val code = info.optInt("Status", -1)
+                    mapCc1PrintState(code, s.state)?.let { s = s.copy(state = it) }
+                    // Elegoo SDCP FDM wire codes: 15 = AUTO_LEVELING, 19 = AUTO_LEVELING_COMPLETED.
+                    s = s.copy(isLeveling = code == 15)
                 }
                 // The CC1 estimates remaining time from its own linear model; blend with
                 // observed rate like the CC2 path (the estimate ignores pauses).
                 if (info.has("TotalTicks") && info.has("CurrentTicks")) {
                     val rem = info.optInt("TotalTicks", 0) - info.optInt("CurrentTicks", 0)
                     s = s.copy(remainingSec = rem.coerceAtLeast(0))
+                }
+            }
+            // Standalone CC1 machine status: CurrentStatus array containing 5 = LEVELING.
+            status.optJSONArray("CurrentStatus")?.let { cs ->
+                var machineLeveling = false
+                for (i in 0 until cs.length()) {
+                    if (cs.optInt(i, -1) == 5) {
+                        machineLeveling = true
+                        break
+                    }
+                }
+                if (machineLeveling) {
+                    s = s.copy(isLeveling = true)
+                } else if (!status.has("PrintInfo")) {
+                    s = s.copy(isLeveling = false)
                 }
             }
             s.remainingSec?.let { rem ->

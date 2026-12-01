@@ -344,7 +344,11 @@ private fun PrinterHero(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        jobLabel(jobState),
+                        if (status?.isLeveling == true && !jobState.isPaused && jobState != PrintJobState.STOPPING && jobState != PrintJobState.ERROR) {
+                            "Leveling bed…"
+                        } else {
+                            jobLabel(jobState)
+                        },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

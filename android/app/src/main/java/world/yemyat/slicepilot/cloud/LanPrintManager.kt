@@ -65,6 +65,7 @@ class LanPrintManager {
         target: DiscoveredPrinter? = null,
         slots: List<PrintSlot> = emptyList(),
         accessCode: String = CC2_DEFAULT_TOKEN,
+        bedLeveling: Boolean = false,
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> =
         withContext(Dispatchers.IO) {
@@ -87,7 +88,7 @@ class LanPrintManager {
                 return@withContext CloudResult.Err("Local printing supports Centauri series only (found ${printer.model})")
             }
             if (printer.protocol == PrinterProtocol.CC1_SDCP || isCc1Model(printer.model)) {
-                return@withContext printCc1(printer, gcode, slots, onStatus)
+                return@withContext printCc1(printer, gcode, slots, bedLeveling, onStatus)
             }
 
             onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
@@ -138,7 +139,7 @@ class LanPrintManager {
                     "file" to gcode.name,
                 ),
             )
-            return@withContext startPrintCc2(printer.ip, printer.serial, gcode.name, slots, token)
+            return@withContext startPrintCc2(printer.ip, printer.serial, gcode.name, slots, token, bedLeveling)
         }
 
     private val cc1Http by lazy {
@@ -153,6 +154,7 @@ class LanPrintManager {
         printer: DiscoveredPrinter,
         gcode: File,
         slots: List<PrintSlot>,
+        bedLeveling: Boolean,
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> {
         onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
@@ -190,15 +192,7 @@ class LanPrintManager {
             ),
         )
         onStatus("Starting print…")
-        val params = JSONObject()
-            .put("Filename", "/local/${gcode.name}")
-            .put("StartLayer", 0)
-            .put("Calibration_switch", 0)
-            .put("PrintPlatformType", 0)
-            .put("Tlp_Switch", 0)
-            // Canvas/AMS: map the selected spool; an empty slot_map on a
-            // Canvas-equipped CC1 starts the job paused for filament confirm.
-            .put("slot_map", slotMapJson(slots))
+        val params = buildCc1StartPrintParams(gcode.name, slots, bedLeveling)
         val ok = LanPrintMonitorCC1.oneShotCommand(
             printer.ip, printer.serial, LanPrintMonitorCC1.CMD_START_PRINT, params,
         )
@@ -947,6 +941,7 @@ class LanPrintManager {
         fileName: String,
         slots: List<PrintSlot>,
         token: String,
+        bedLeveling: Boolean = false,
     ): CloudResult<Unit> {
         val clientId = "1_PC_" + (100000..999999).random()
         val requestId = clientId + "_req"
@@ -1002,15 +997,7 @@ class LanPrintManager {
             val params = JSONObject()
                 .put("storage_media", "local")
                 .put("filename", fileName)
-                .put(
-                    "config",
-                    JSONObject()
-                        .put("delay_video", false)
-                        .put("printer_check", false)
-                        .put("print_layout", "A")
-                        .put("bedlevel_force", false)
-                        .put("slot_map", slotMapJson(slots)),
-                )
+                .put("config", CloudPrintManager.buildCc2StartPrintConfig(slots, bedLeveling))
             val message = JSONObject()
                 .put("id", requestIdNum)
                 .put("method", 1020)
@@ -1158,5 +1145,24 @@ class LanPrintManager {
                 port = port,
             )
         }
+
+        /**
+         * CC1 SDCP `CMD_START_PRINT` (128) parameter payload. `Calibration_switch = 1` enables
+         * pre-print auto bed leveling; `0` skips it.
+         */
+        internal fun buildCc1StartPrintParams(
+            fileName: String,
+            slots: List<PrintSlot>,
+            bedLeveling: Boolean,
+        ): JSONObject =
+            JSONObject()
+                .put("Filename", "/local/$fileName")
+                .put("StartLayer", 0)
+                .put("Calibration_switch", if (bedLeveling) 1 else 0)
+                .put("PrintPlatformType", 0)
+                .put("Tlp_Switch", 0)
+                // Canvas/AMS: map the selected spool; an empty slot_map on a
+                // Canvas-equipped CC1 starts the job paused for filament confirm.
+                .put("slot_map", CloudPrintManager.buildSlotMapJson(slots))
     }
 }

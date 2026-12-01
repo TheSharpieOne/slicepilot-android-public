@@ -43,6 +43,7 @@ class ModelPreviewView(
     private var plateCenterY = 0f
     private var plateHalfX = 128f
     private var plateHalfY = 128f
+    private var plateMaxZ = 256f
 
     private var autoRotate = false
     private var paused = false
@@ -164,6 +165,7 @@ class ModelPreviewView(
         plateColorHex: String?,
         bedHalfX: Float = 128f,
         bedHalfY: Float = 128f,
+        bedMaxZ: Float = 256f,
     ) {
         if (destroyed) return
         scene.clearGeometry()
@@ -181,6 +183,7 @@ class ModelPreviewView(
         plateCenterY = bedHalfY
         plateHalfX = bedHalfX
         plateHalfY = bedHalfY
+        plateMaxZ = bedMaxZ
         val verts = PreviewGeometry.interleave(mesh.positions, mesh.normals)
         baseVertices = verts
         scene.model = MeshGeometry(verts, mesh.indices)
@@ -378,11 +381,44 @@ class ModelPreviewView(
     /** "Put this face on the plate" — the six faces of the authored bounding box. */
     fun setFaceDown(face: ModelTransform.Face): Boolean = tryApply(transform.forFace(face))
 
+    /** Uniformly scale the whole model (1.0 = 100%). */
+    fun scaleModel(factor: Float): Boolean = tryApplyResize(transform.scaled(factor))
+
+    /** Scale the whole model per local axis (1.0 = 100%). */
+    fun scaleModel(
+        sx: Float,
+        sy: Float,
+        sz: Float,
+    ): Boolean = tryApplyResize(transform.scaled(sx, sy, sz))
+
+    /** Resize the whole model so [worldAxis] (`'x'`, `'y'`, or `'z'`) measures [targetMm]. */
+    fun scaleModelToDimension(
+        worldAxis: Char,
+        targetMm: Float,
+        uniform: Boolean,
+    ): Boolean =
+        transform.scaledToWorldDimension(worldAxis, targetMm, halfX, halfY, halfZ, uniform)
+            ?.let(::tryApplyResize) ?: false
+
+    /** Uniformly scale and centre the whole model so it fits inside the active build volume. */
+    fun fitModelToPlate(): Boolean {
+        baseMesh ?: return false
+        val fitted =
+            transform.fitToPlate(halfX, halfY, halfZ, plateHalfX * 2f, plateHalfY * 2f, plateMaxZ)
+                ?: return false
+        transform = fitted
+        updateTransformMatrix()
+        return true
+    }
+
     /** The pose the renderer draws — and the pose the slicer has to reproduce. */
     fun currentTransform(): ModelTransform = transform
 
-    /** What the plate has to hold at this pose: width, depth, height in mm. */
+    /** Half-extents of the model at this pose. Prefer [dimensionsMm] for user-facing mm readouts. */
     fun footprintMm(): FloatArray = transform.extents(halfX, halfY, halfZ)
+
+    /** Full world-space dimensions `(widthX, depthY, heightZ)` in mm at this pose. */
+    fun dimensionsMm(): FloatArray = transform.dimensionsMm(halfX, halfY, halfZ)
 
     fun resetModelTransform() {
         transform = ModelTransform()
@@ -443,9 +479,28 @@ class ModelPreviewView(
                 plateCenterY - plateHalfY,
                 plateCenterY + plateHalfY,
                 PLATE_EPSILON,
+                plateMaxZ,
             )
         if (!fits) return false
         transform = next
+        updateTransformMatrix()
+        return true
+    }
+
+    private fun tryApplyResize(candidate: ModelTransform): Boolean {
+        baseMesh ?: return false
+        val resolved =
+            transform.resolveResize(
+                candidate = candidate,
+                halfX = halfX,
+                halfY = halfY,
+                halfZ = halfZ,
+                plateW = plateHalfX * 2f,
+                plateH = plateHalfY * 2f,
+                plateZ = plateMaxZ,
+                epsilon = PLATE_EPSILON,
+            ) ?: return false
+        transform = resolved
         updateTransformMatrix()
         return true
     }

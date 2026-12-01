@@ -46,8 +46,11 @@ data class MeshPart(
         plateH: Float,
     ): ModelTransform = ModelTransform(offsetX = centerX - plateW / 2f, offsetY = centerY - plateH / 2f)
 
-    /** What the plate has to hold when the part sits in [pose]: width, depth, height (mm). */
+    /** Half-extents of the part in [pose] (mm). Prefer [dimensionsMm] for user-facing sizes. */
     fun footprint(pose: ModelTransform): FloatArray = pose.extents(halfX, halfY, halfZ)
+
+    /** Full world-space dimensions `(widthX, depthY, heightZ)` of the part in [pose] (mm). */
+    fun dimensionsMm(pose: ModelTransform): FloatArray = pose.dimensionsMm(halfX, halfY, halfZ)
 
     /** This part's row for NativeLib.nativeSetPartPoses: the pose plus whether it is printed. */
     fun poseRow(
@@ -56,8 +59,8 @@ data class MeshPart(
     ): FloatArray = pose.toArray() + (if (print) 1f else 0f)
 
     companion object {
-        /** Floats per part in a pose row (the eight ModelTransform values plus the print flag). */
-        const val POSE_ROW_FLOATS = 9
+        /** Floats per part in a pose row (the 11 ModelTransform values plus the print flag). */
+        const val POSE_ROW_FLOATS = ModelTransform.ARRAY_SIZE + 1
 
         /**
          * Floats per part in the native parser's row table: the four range values (vertex
@@ -183,33 +186,42 @@ object PartPlacement {
         plateW: Float,
         plateH: Float,
         margin: Float = PACK_MARGIN_MM,
+        currentPoses: List<ModelTransform>? = null,
     ): List<ModelTransform>? {
         if (parts.isEmpty()) return emptyList()
+        val dims =
+            parts.indices.map { i ->
+                val p = currentPoses?.getOrNull(i)
+                if (p != null) parts[i].dimensionsMm(p) else floatArrayOf(parts[i].width, parts[i].depth, parts[i].height)
+            }
         val order =
             parts.indices.sortedWith(
-                compareByDescending<Int> { parts[it].width }.thenByDescending { parts[it].depth },
+                compareByDescending<Int> { dims[it][0] }.thenByDescending { dims[it][1] },
             )
-        val cellW = order.map { parts[it].width + margin }
-        val cellD = order.map { parts[it].depth + margin }
+        val cellW = order.map { dims[it][0] + margin }
+        val cellD = order.map { dims[it][1] + margin }
         if (cellW.max() > plateW || cellD.max() > plateH) return null
 
         val rows = ArrayList<PackRow>()
         var rowParts = ArrayList<Int>()
         var rowLeft = ArrayList<Float>()
         var rowW = 0f
+        var rowMaxD = 0f
         for ((slot, partIndex) in order.withIndex()) {
             if (rowParts.isNotEmpty() && rowW + cellW[slot] > plateW) {
-                rows.add(PackRow(rowParts, rowLeft, rowW, rowLeft.indices.maxOf { cellD[it] }))
+                rows.add(PackRow(rowParts, rowLeft, rowW, rowMaxD))
                 rowParts = ArrayList()
                 rowLeft = ArrayList()
                 rowW = 0f
+                rowMaxD = 0f
             }
             rowParts.add(partIndex)
             rowLeft.add(rowW)
             rowW += cellW[slot]
+            rowMaxD = max(rowMaxD, cellD[slot])
         }
         if (rowParts.isNotEmpty()) {
-            rows.add(PackRow(rowParts, rowLeft, rowW, rowLeft.indices.maxOf { cellD[it] }))
+            rows.add(PackRow(rowParts, rowLeft, rowW, rowMaxD))
         }
 
         val blockW = rows.maxOf { it.width }
@@ -219,19 +231,82 @@ object PartPlacement {
         // A pose places the part's centre at (plate centre + offset), so a target centre
         // is expressed as offset = target − plate centre; the padding centres the block.
         val poses = Array<ModelTransform?>(parts.size) { null }
-        for ((rowIndex, row) in rows.withIndex()) {
-            val padX = (plateW - blockW) / 2f
-            val padY = (plateH - blockD) / 2f + row.depth * rowIndex
+        var curY = (plateH - blockD) / 2f
+        val padX = (plateW - blockW) / 2f
+        for (row in rows) {
             for ((slot, partIndex) in row.partIndices.withIndex()) {
-                val part = parts[partIndex]
+                val base = currentPoses?.getOrNull(partIndex) ?: ModelTransform()
+                val w = dims[partIndex][0]
                 poses[partIndex] =
-                    ModelTransform(
-                        offsetX = padX + row.cellLeft[slot] + part.width / 2f - plateW / 2f,
-                        offsetY = padY + row.depth / 2f - plateH / 2f,
+                    base.copy(
+                        offsetX = padX + row.cellLeft[slot] + w / 2f - plateW / 2f,
+                        offsetY = curY + row.depth / 2f - plateH / 2f,
                     )
             }
+            curY += row.depth
         }
         return if (poses.any { it == null }) null else poses.mapNotNull { it }
+    }
+
+    /**
+     * Uniformly scale and centre all printed parts so their combined bounding box fits inside
+     * `[plateW] × [plateH] × [plateZ]` with [marginMm] total clearance per axis. Skipped parts
+     * keep their existing poses untouched.
+     */
+    fun fitAllToPlate(
+        mesh: MeshData,
+        poses: List<ModelTransform>,
+        skipped: Set<Int>,
+        plateW: Float,
+        plateH: Float,
+        plateZ: Float,
+        marginMm: Float = 2f,
+    ): List<ModelTransform>? {
+        val parts = mesh.partsForRendering
+        if (parts.isEmpty() || poses.size != parts.size) return null
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        var maxH = 0f
+        var seen = false
+        for (i in parts.indices) {
+            if (i in skipped) continue
+            val pose = poses[i]
+            val ext = parts[i].footprint(pose)
+            minX = min(minX, pose.offsetX - ext[0])
+            maxX = max(maxX, pose.offsetX + ext[0])
+            minY = min(minY, pose.offsetY - ext[1])
+            maxY = max(maxY, pose.offsetY + ext[1])
+            maxH = max(maxH, ext[2] * 2f)
+            seen = true
+        }
+        if (!seen) return null
+        val curW = maxX - minX
+        val curD = maxY - minY
+        val availW = max(1f, plateW - marginMm)
+        val availD = max(1f, plateH - marginMm)
+        val availH = max(1f, plateZ - marginMm)
+        var ratio = Float.POSITIVE_INFINITY
+        if (curW > 1e-4f) ratio = min(ratio, availW / curW)
+        if (curD > 1e-4f) ratio = min(ratio, availD / curD)
+        if (maxH > 1e-4f) ratio = min(ratio, availH / maxH)
+        if (!ratio.isFinite() || ratio <= 0f) return null
+        val cx = (minX + maxX) * 0.5f
+        val cy = (minY + maxY) * 0.5f
+        return poses.mapIndexed { i, pose ->
+            if (i in skipped) {
+                pose
+            } else {
+                pose.copy(
+                    offsetX = (pose.offsetX - cx) * ratio,
+                    offsetY = (pose.offsetY - cy) * ratio,
+                    scaleX = ModelTransform.sanitizeScale(pose.scaleX * ratio),
+                    scaleY = ModelTransform.sanitizeScale(pose.scaleY * ratio),
+                    scaleZ = ModelTransform.sanitizeScale(pose.scaleZ * ratio),
+                ).normalized()
+            }
+        }
     }
 
     /** Width and depth (mm) the plate has to hold for these poses. */

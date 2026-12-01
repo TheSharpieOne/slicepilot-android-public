@@ -78,11 +78,14 @@ struct ModelTransform {
     bool mirrorZ = false;
     float offsetX = 0.0f;
     float offsetY = 0.0f;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+    float scaleZ = 1.0f;
 };
 
 ModelTransform g_model_transform;
 
-// One piece of a multi-piece file, posed by the app: the same eight values ModelTransform
+// One piece of a multi-piece file, posed by the app: the same eleven values ModelTransform
 // carries, plus whether the piece is printed at all. Empty while the app has no opinion
 // about placement, in which case the model is placed the way it always was.
 struct PartPose {
@@ -94,11 +97,14 @@ struct PartPose {
     bool mirrorZ = false;
     float offsetX = 0.0f;
     float offsetY = 0.0f;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+    float scaleZ = 1.0f;
     bool print = true;
 };
 
 // Floats per pose row, matching NativeLib.nativeSetPartPoses.
-constexpr int kPartPoseRowSize = 9;
+constexpr int kPartPoseRowSize = 12;
 // Posed pieces, in the order the parser reported them. A pose only ever exists for a piece
 // the parser named, so the list is either complete or absent - see nativeSetPartPoses.
 constexpr size_t kMaxPartPoses = 512;
@@ -175,12 +181,39 @@ BoundingBoxf3 instance_world_bbox(const ModelObject *obj, const ModelInstance *i
     return bb;
 }
 
-// Place every object with the pose the app gave that piece: turn its own mesh around its
-// own centre, then park its instances where the pose says. It is what apply_model_transform
-// does to the whole model, done one object at a time - which is what lets a 3MF holding two
-// models print only one of them, or slide them together to fit the plate.
-void apply_part_poses(Model &model, const Vec3d &bedCenter) {
+double sanitize_scale_factor(float s) {
+    if (!std::isfinite(s)) return 1.0;
+    return std::clamp(static_cast<double>(s), 0.05, 50.0);
+}
+
+// 3x3 linear transform matching ModelTransform.matrix3() in Kotlin:
+//   M = Mirror * Rz(rotZ) * Ry(rotY) * Rx(rotX) * Scale
+// Applying this directly via vol->set_transformation(T * vol->get_matrix()) preserves exact
+// preview <-> slicer parity for non-uniform scaling, mirrors, rotations, and multi-volume 3MFs.
+Eigen::Matrix3d build_pose_linear(float rotX, float rotY, float rotZ,
+                                  bool mirrorX, bool mirrorY, bool mirrorZ,
+                                  float scaleX, float scaleY, float scaleZ) {
     const double deg2rad = PI / 180.0;
+    const Eigen::Matrix3d rot =
+        (Eigen::AngleAxisd(rotZ * deg2rad, Vec3d::UnitZ()) *
+         Eigen::AngleAxisd(rotY * deg2rad, Vec3d::UnitY()) *
+         Eigen::AngleAxisd(rotX * deg2rad, Vec3d::UnitX())).toRotationMatrix();
+    const Eigen::DiagonalMatrix<double, 3> mirror(
+        mirrorX ? -1.0 : 1.0,
+        mirrorY ? -1.0 : 1.0,
+        mirrorZ ? -1.0 : 1.0);
+    const Eigen::DiagonalMatrix<double, 3> scale(
+        sanitize_scale_factor(scaleX),
+        sanitize_scale_factor(scaleY),
+        sanitize_scale_factor(scaleZ));
+    return mirror * rot * scale;
+}
+
+// Place every object with the pose the app gave that piece: scale, turn and mirror its own
+// mesh around its own centre, then park its instances where the pose says. It is what
+// apply_model_transform does to the whole model, done one object at a time - which is what
+// lets a 3MF holding two models print only one of them, or resize/slide them to fit the plate.
+void apply_part_poses(Model &model, const Vec3d &bedCenter) {
     std::vector<size_t> dropped;
     for (size_t i = 0; i < model.objects.size(); ++i) {
         ModelObject *obj = model.objects[i];
@@ -192,14 +225,15 @@ void apply_part_poses(Model &model, const Vec3d &bedCenter) {
         BoundingBoxf3 bb = obj->raw_mesh_bounding_box();
         if (!bb.defined) continue;
         const Vec3d pivot = bb.center();
+        const Eigen::Matrix3d lin = build_pose_linear(
+            pose.rotX, pose.rotY, pose.rotZ,
+            pose.mirrorX, pose.mirrorY, pose.mirrorZ,
+            pose.scaleX, pose.scaleY, pose.scaleZ);
+        Transform3d pose_mat = Transform3d::Identity();
+        pose_mat.linear() = lin;
+        pose_mat.translation() = -(lin * pivot);
         for (ModelVolume *vol : obj->volumes) {
-            vol->translate(-pivot.x(), -pivot.y(), -pivot.z());
-            if (pose.rotX != 0.0f) vol->rotate(pose.rotX * deg2rad, X);
-            if (pose.rotY != 0.0f) vol->rotate(pose.rotY * deg2rad, Y);
-            if (pose.rotZ != 0.0f) vol->rotate(pose.rotZ * deg2rad, Z);
-            if (pose.mirrorX) vol->mirror(X);
-            if (pose.mirrorY) vol->mirror(Y);
-            if (pose.mirrorZ) vol->mirror(Z);
+            vol->set_transformation(pose_mat * vol->get_matrix());
         }
         obj->invalidate_bounding_box();
         // Shift each instance from its actual world-space box so the piece's centre
@@ -230,24 +264,53 @@ void apply_model_transform(Model &model, const Vec3d &bedCenter) {
         return;
     }
     const ModelTransform t = g_model_transform;
-    const double deg2rad = PI / 180.0;
+    const Eigen::Matrix3d lin = build_pose_linear(
+        t.rotX, t.rotY, t.rotZ,
+        t.mirrorX, t.mirrorY, t.mirrorZ,
+        t.scaleX, t.scaleY, t.scaleZ);
 
-    // Center each object's mesh on its local origin, then apply rotation/mirror.
+    BoundingBoxf3 orig_global_bb;
+    if (model.objects.size() > 1) {
+        for (ModelObject *obj : model.objects) {
+            for (ModelInstance *inst : obj->instances) {
+                BoundingBoxf3 bb = instance_world_bbox(obj, inst);
+                if (bb.defined) orig_global_bb.merge(bb);
+            }
+        }
+    }
+
+    // Center each object's mesh on its local origin, then apply scale/rotation/mirror.
     // (Meshes are frequently authored away from the origin.)
     for (ModelObject *obj : model.objects) {
         BoundingBoxf3 bb = obj->raw_mesh_bounding_box();
         if (!bb.defined) continue;
-        Vec3d pivot = bb.center();
+        const Vec3d pivot = bb.center();
+        std::vector<Vec3d> orig_inst_centers;
+        if (model.objects.size() > 1 && orig_global_bb.defined) {
+            orig_inst_centers.reserve(obj->instances.size());
+            for (ModelInstance *inst : obj->instances) {
+                BoundingBoxf3 ibb = instance_world_bbox(obj, inst);
+                orig_inst_centers.push_back(ibb.defined ? ibb.center() : Vec3d::Zero());
+            }
+        }
+        Transform3d pose_mat = Transform3d::Identity();
+        pose_mat.linear() = lin;
+        pose_mat.translation() = -(lin * pivot);
         for (ModelVolume *vol : obj->volumes) {
-            vol->translate(-pivot.x(), -pivot.y(), -pivot.z());
-            if (t.rotX != 0.0f) vol->rotate(t.rotX * deg2rad, X);
-            if (t.rotY != 0.0f) vol->rotate(t.rotY * deg2rad, Y);
-            if (t.rotZ != 0.0f) vol->rotate(t.rotZ * deg2rad, Z);
-            if (t.mirrorX) vol->mirror(X);
-            if (t.mirrorY) vol->mirror(Y);
-            if (t.mirrorZ) vol->mirror(Z);
+            vol->set_transformation(pose_mat * vol->get_matrix());
         }
         obj->invalidate_bounding_box();
+        if (model.objects.size() > 1 && orig_global_bb.defined) {
+            const Vec3d global_center = orig_global_bb.center();
+            for (size_t idx = 0; idx < obj->instances.size(); ++idx) {
+                ModelInstance *inst = obj->instances[idx];
+                const BoundingBoxf3 posed = instance_world_bbox(obj, inst);
+                if (!posed.defined) continue;
+                const Vec3d target_center = lin * (orig_inst_centers[idx] - global_center);
+                inst->set_offset(inst->get_offset() + (target_center - posed.center()));
+            }
+            obj->invalidate_bounding_box();
+        }
     }
 
     // Measure the actual uncached world-space bounds (including authored 3MF instance
@@ -1496,23 +1559,28 @@ JNIEXPORT void JNICALL
 Java_world_yemyat_slicepilot_NativeLib_nativeSetModelTransform(JNIEnv *, jclass,
                                                        jfloat rotX, jfloat rotY, jfloat rotZ,
                                                        jboolean mirrorX, jboolean mirrorY, jboolean mirrorZ,
-                                                       jfloat offsetX, jfloat offsetY) {
+                                                       jfloat offsetX, jfloat offsetY,
+                                                       jfloat scaleX, jfloat scaleY, jfloat scaleZ) {
     std::lock_guard<std::mutex> lock(g_state.mutex);
     g_model_transform = ModelTransform{
         rotX, rotY, rotZ,
         mirrorX == JNI_TRUE, mirrorY == JNI_TRUE, mirrorZ == JNI_TRUE,
         offsetX, offsetY,
+        static_cast<float>(sanitize_scale_factor(scaleX)),
+        static_cast<float>(sanitize_scale_factor(scaleY)),
+        static_cast<float>(sanitize_scale_factor(scaleZ)),
     };
-    LOGI("Model transform set: rot=(%.1f, %.1f, %.1f) mirror=(%d, %d, %d) offset=(%.2f, %.2f)",
+    LOGI("Model transform set: rot=(%.1f, %.1f, %.1f) mirror=(%d, %d, %d) offset=(%.2f, %.2f) scale=(%.3f, %.3f, %.3f)",
          rotX, rotY, rotZ,
          mirrorX == JNI_TRUE ? 1 : 0, mirrorY == JNI_TRUE ? 1 : 0, mirrorZ == JNI_TRUE ? 1 : 0,
-         offsetX, offsetY);
+         offsetX, offsetY,
+         g_model_transform.scaleX, g_model_transform.scaleY, g_model_transform.scaleZ);
 }
 
-// Per-piece placement for a file the parser split into pieces: [rowCount * 9] floats, one
+// Per-piece placement for a file the parser split into pieces: [rowCount * 12] floats, one
 // row per piece in the order the parser reported them -
-//   [rotX, rotY, rotZ, mirrorX, mirrorY, mirrorZ, offsetX, offsetY, print]
-// (degrees, 0/1 flags, mm relative to the bed centre, 0/1 for "print this piece").
+//   [rotX, rotY, rotZ, mirrorX, mirrorY, mirrorZ, offsetX, offsetY, scaleX, scaleY, scaleZ, print]
+// (degrees, 0/1 flags, mm relative to the bed centre, scale factors, 0/1 for "print this piece").
 // A row count that does not match the model, or a null array, clears the poses and the whole
 // file is placed by nativeSetModelTransform as before.
 JNIEXPORT void JNICALL
@@ -1535,7 +1603,10 @@ Java_world_yemyat_slicepilot_NativeLib_nativeSetPartPoses(JNIEnv *env, jclass, j
                 p.mirrorZ = row[5] != 0.f;
                 p.offsetX = row[6];
                 p.offsetY = row[7];
-                p.print = row[8] != 0.f;
+                p.scaleX = static_cast<float>(sanitize_scale_factor(row[8]));
+                p.scaleY = static_cast<float>(sanitize_scale_factor(row[9]));
+                p.scaleZ = static_cast<float>(sanitize_scale_factor(row[10]));
+                p.print = row[11] != 0.f;
                 parsed.push_back(p);
             }
             env->ReleaseFloatArrayElements(poses, const_cast<jfloat *>(v), JNI_ABORT);

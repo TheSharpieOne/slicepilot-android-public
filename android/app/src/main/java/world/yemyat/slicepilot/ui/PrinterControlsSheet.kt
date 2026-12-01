@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
@@ -139,8 +140,71 @@ fun PrinterControlsSheet(
                     BrandSectionLabel("Fans")
                     FanControls(vm = vm, status = current, printing = current.printing)
                 }
+
+                if (current.live && (vm.supportsStandaloneBedLeveling() || current.isLeveling)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BrandSectionLabel("Calibration")
+                        StandaloneBedLevelControl(
+                            vm = vm,
+                            status = current,
+                            canTrigger = vm.supportsStandaloneBedLeveling(),
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun StandaloneBedLevelControl(
+    vm: AppViewModel,
+    status: PrintStatus,
+    canTrigger: Boolean,
+) {
+    var confirmLevel by remember { mutableStateOf(false) }
+
+    if (confirmLevel) {
+        AlertDialog(
+            onDismissRequest = { confirmLevel = false },
+            title = { Text("Level bed now?") },
+            text = {
+                Text(
+                    "The printer will home all axes and probe a full bed mesh (G28 + BED_MESH_CALIBRATE). Make sure the build plate is clear before starting.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmLevel = false
+                        vm.levelBed()
+                    },
+                ) { Text("Start leveling") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLevel = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (canTrigger) {
+        val busy = status.printing || status.isLeveling
+        BrandButton(
+            text = if (status.isLeveling) "Leveling bed…" else "Level bed",
+            onClick = { confirmLevel = true },
+            enabled = !busy,
+            role = ButtonRole.Secondary,
+            icon = { Icon(Icons.Filled.GridOn, null, modifier = Modifier.size(16.dp)) },
+            height = ButtonSize.Small,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else if (status.isLeveling) {
+        Text(
+            "Auto bed leveling in progress…",
+            fontSize = 13.sp,
+            color = LanternGold,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -12,6 +13,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
@@ -185,16 +187,7 @@ fun LiveSliceView(
     val controller = remember { ModelPreviewView(context) }
     val transformArray =
         remember(transform) {
-            floatArrayOf(
-                transform.rotX,
-                transform.rotY,
-                transform.rotZ,
-                if (transform.mirrorX) 1f else 0f,
-                if (transform.mirrorY) 1f else 0f,
-                if (transform.mirrorZ) 1f else 0f,
-                transform.offsetX,
-                transform.offsetY,
-            )
+            transform.toPreviewTransform().toArray()
         }
     val viewportDark = LocalIsDarkTheme.current
     LaunchedEffect(viewportDark) {
@@ -249,6 +242,10 @@ fun SlicePreviewScreen(
     var layerCount by remember(preview) { mutableFloatStateOf(preview.layers.size.toFloat()) }
     var fullscreen by remember { mutableStateOf(false) }
     val stats by vm.gcodeStats.collectAsState()
+    val bedLeveling by vm.bedLeveling.collectAsState()
+    val selectedPrinter by vm.selectedPrinterState.collectAsState()
+    val isMoonrakerPrinter =
+        selectedPrinter?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER
     val total = preview.layers.size
     // An empty or unparseable G-code gives 0 layers: the range 1..0 would throw in
     // coerceIn, so the drawable ceiling never drops below 1.
@@ -410,6 +407,48 @@ fun SlicePreviewScreen(
                                 size = 38.dp,
                                 role = ButtonRole.Secondary,
                             )
+                        }
+                        if (!isMoonrakerPrinter) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                        .clickable { vm.setBedLeveling(!bedLeveling) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.GridOn,
+                                    contentDescription = null,
+                                    tint =
+                                        if (bedLeveling) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Bed leveling",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        if (bedLeveling) "Probe bed before printing (~3 min)" else "Skip · use saved bed mesh",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = bedLeveling,
+                                    onCheckedChange = { vm.setBedLeveling(it) },
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             BrandButton(

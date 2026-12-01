@@ -470,6 +470,7 @@ fun DeviceStatusScreen(
         when {
             state == PrintJobState.ERROR -> errorColor
             state?.isPaused == true -> pausedColor
+            status?.isLeveling == true -> LanternGold
             printing -> BrandCyan
             else -> successColor
         }
@@ -477,14 +478,15 @@ fun DeviceStatusScreen(
         when {
             status == null -> "Connecting to printer…"
             !live -> "No live status from printer"
-            state == PrintJobState.PRINTING -> "Printing"
             state == PrintJobState.PAUSING -> "Pausing…"
             state == PrintJobState.PAUSED -> "Paused"
             state == PrintJobState.RESUMING -> "Resuming…"
             state == PrintJobState.STOPPING -> "Stopping…"
+            state == PrintJobState.ERROR -> "Printer reported an error"
+            status.isLeveling -> "Leveling bed…"
+            state == PrintJobState.PRINTING -> "Printing"
             state == PrintJobState.COMPLETED -> "Print completed"
             state == PrintJobState.STOPPED -> "Print stopped"
-            state == PrintJobState.ERROR -> "Printer reported an error"
             else -> "Idle"
         }
     val animatedProgress by animateFloatAsState(

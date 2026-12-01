@@ -113,6 +113,7 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
         printer: CloudPrinter,
         gcode: File,
         slots: List<PrintSlot> = emptyList(),
+        bedLeveling: Boolean = false,
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> =
         withContext(Dispatchers.IO) {
@@ -177,15 +178,7 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
                     JSONObject()
                         .put("storage_media", "local")
                         .put("filename", originalName)
-                        .put(
-                            "config",
-                            JSONObject()
-                                .put("delay_video", false)
-                                .put("printer_check", false)
-                                .put("print_layout", "A")
-                                .put("bedlevel_force", false)
-                                .put("slot_map", slotMapJson(slots)),
-                        ),
+                        .put("config", buildCc2StartPrintConfig(slots, bedLeveling)),
                     20_000,
                 )
                 Log.i(TAG, "start(1020) result ok=${start.ok} msg=${start.message}")
@@ -530,9 +523,30 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
         return Base64.encodeToString(md.digest(), Base64.NO_WRAP)
     }
 
-    private companion object {
-        val AGORA_APP_ID = BuildConfig.AGORA_APP_ID
-        const val TAG = "CloudPrint"
-        const val CRED_TTL_MS = 5 * 60_000L
+    companion object {
+        private val AGORA_APP_ID = BuildConfig.AGORA_APP_ID
+        private const val TAG = "CloudPrint"
+        private const val CRED_TTL_MS = 5 * 60_000L
+
+        internal fun buildSlotMapJson(slots: List<PrintSlot>): org.json.JSONArray =
+            org.json.JSONArray().apply {
+                slots.forEach { put(JSONObject().put("t", it.t).put("canvas_id", it.canvasId).put("tray_id", it.trayId)) }
+            }
+
+        /**
+         * CC2 `method: 1020` START_PRINT `config` payload (shared by Cloud RTM and LAN MQTT).
+         * Per CC2_PROTOCOL.md: `printer_check` enables pre-print auto bed leveling (~200 s) and
+         * `bedlevel_force` forces a fresh probe even if a cached bed mesh exists.
+         */
+        internal fun buildCc2StartPrintConfig(
+            slots: List<PrintSlot>,
+            bedLeveling: Boolean,
+        ): JSONObject =
+            JSONObject()
+                .put("delay_video", false)
+                .put("printer_check", bedLeveling)
+                .put("print_layout", "A")
+                .put("bedlevel_force", bedLeveling)
+                .put("slot_map", buildSlotMapJson(slots))
     }
 }

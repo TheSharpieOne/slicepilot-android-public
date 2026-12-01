@@ -11,7 +11,7 @@ out vec3 vWorldPos;
 void main() {
     vec4 world = uModel * vec4(aPosition, 1.0);
     vWorldPos = world.xyz;
-    vNormal = mat3(uModel) * aNormal;
+    vNormal = transpose(inverse(mat3(uModel))) * aNormal;
     gl_Position = uViewProj * world;
 }
 """
