@@ -165,7 +165,10 @@ fun PrintSetupScreen(vm: AppViewModel) {
                     )
             }
         }
-    val fits = box[0] <= volume.first + 0.05f && box[1] <= volume.second + 0.05f && box[2] <= volume.third + 0.05f
+    val validBox = box.size >= 3 && box[0].isFinite() && box[1].isFinite() && box[2].isFinite()
+    val fits =
+        !validBox ||
+            (box[0] <= volume.first + 0.05f && box[1] <= volume.second + 0.05f && box[2] <= volume.third + 0.05f)
     val activePartPose: Pose? =
         placedPoses?.getOrNull(selectedPart.coerceIn(0, (placedPoses.size - 1).coerceAtLeast(0)))
     val activePose: Pose = activePartPose ?: modelTransform.toPreviewTransform()
@@ -402,11 +405,11 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         onSelectTool = { fullscreenTool = it },
                     )
                 }
-                if (mesh != null && !fits) {
+                if (mesh != null && validBox && !fits) {
                     WarningBanner(
                         title = "Model is larger than the build volume",
                         detail =
-                            "Model ${box[0].roundToInt()}\u00d7${box[1].roundToInt()}\u00d7${box[2].roundToInt()} mm \u00b7 " +
+                            "Model ${box[0].safeRoundToInt()}\u00d7${box[1].safeRoundToInt()}\u00d7${box[2].safeRoundToInt()} mm \u00b7 " +
                                 "Max ${volume.first.toInt()}\u00d7${volume.second.toInt()}\u00d7${volume.third.toInt()} mm",
                         actionLabel = "Fit to plate",
                         onAction = { vm.fitModelToPlate(volume.first, volume.second, volume.third) },
@@ -773,7 +776,7 @@ private fun QuickTransformStrip(
     val scheme = MaterialTheme.colorScheme
     val scaleBadge: String? =
         if (pose.isScaled) {
-            if (pose.isUniformScale) "${(pose.uniformScale * 100f).roundToInt()}%" else "Custom"
+            if (pose.isUniformScale) "${(pose.uniformScale * 100f).safeRoundToInt(100)}%" else "Custom"
         } else {
             null
         }
@@ -2184,9 +2187,9 @@ private fun OrientationCard(
         if (!pose.isScaled) {
             null
         } else if (pose.isUniformScale) {
-            "${(pose.scaleX * 100f).roundToInt()}%"
+            "${(pose.scaleX * 100f).safeRoundToInt(100)}%"
         } else {
-            "${(pose.scaleX * 100f).roundToInt()}×${(pose.scaleY * 100f).roundToInt()}×${(pose.scaleZ * 100f).roundToInt()}%"
+            "${(pose.scaleX * 100f).safeRoundToInt(100)}×${(pose.scaleY * 100f).safeRoundToInt(100)}×${(pose.scaleZ * 100f).safeRoundToInt(100)}%"
         }
     Surface(
         color = Color(0xE81C2026),
@@ -2243,9 +2246,9 @@ private fun ScaleToolPanel(
         ).coerceAtLeast(sliderMin + 10f)
     val scaleSummary =
         if (pose.isUniformScale) {
-            "${(pose.scaleX * 100f).roundToInt()}%"
+            "${(pose.scaleX * 100f).safeRoundToInt(100)}%"
         } else {
-            "${(pose.scaleX * 100f).roundToInt()}% × ${(pose.scaleY * 100f).roundToInt()}% × ${(pose.scaleZ * 100f).roundToInt()}%"
+            "${(pose.scaleX * 100f).safeRoundToInt(100)}% × ${(pose.scaleY * 100f).safeRoundToInt(100)}% × ${(pose.scaleZ * 100f).safeRoundToInt(100)}%"
         }
 
     Column(
@@ -2301,7 +2304,7 @@ private fun ScaleToolPanel(
             Slider(
                 value = currentPct.coerceIn(sliderMin, sliderMax),
                 onValueChange = { rawPct ->
-                    val snapped = rawPct.roundToInt().toFloat().coerceAtLeast(Pose.MIN_SCALE * 100f)
+                    val snapped = rawPct.safeRoundToInt(100).toFloat().coerceAtLeast(Pose.MIN_SCALE * 100f)
                     if (pose.isUniformScale) {
                         onUniformScale(snapped / 100f)
                     } else if (currentPct > 1e-3f) {
@@ -2505,7 +2508,9 @@ private fun AxisDimensionField(
     }
 }
 
-private fun Float.format1(): String = String.format(java.util.Locale.US, "%.1f", this)
+private fun Float.safeRoundToInt(fallback: Int = 0): Int = if (isFinite()) roundToInt() else fallback
+
+private fun Float.format1(): String = String.format(java.util.Locale.US, "%.1f", if (isFinite()) this else 0f)
 
 /** One of the six faces of the authored bounding box, marked when it is the one on the plate. */
 @Composable

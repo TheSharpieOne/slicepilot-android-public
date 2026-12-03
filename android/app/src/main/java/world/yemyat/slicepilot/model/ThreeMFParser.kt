@@ -100,6 +100,22 @@ object ThreeMFParser {
         }
     }
 
+    /**
+     * Strip an optional UTF-8 BOM (EF BB BF) from a buffered XML stream; Android's KXmlParser
+     * rejects leading BOM bytes when given an InputStream with null encoding.
+     */
+    private fun stripUtf8Bom(ins: InputStream): BufferedInputStream {
+        val bis = if (ins is BufferedInputStream) ins else BufferedInputStream(ins)
+        bis.mark(3)
+        val b0 = bis.read()
+        val b1 = bis.read()
+        val b2 = bis.read()
+        if (b0 != 0xEF || b1 != 0xBB || b2 != 0xBF) {
+            bis.reset()
+        }
+        return bis
+    }
+
     /** Parse [path] once per file; every part of a model resolves through this cache. */
     private fun modelAt(
         zip: ZipFile,
@@ -111,10 +127,26 @@ object ThreeMFParser {
         val entry = findEntry(zip, norm) ?: return null
         return try {
             zip.getInputStream(entry).use { ins ->
-                parseModelXml(BufferedInputStream(ins), norm).also { cache[norm] = it }
+                parseModelXml(stripUtf8Bom(ins), norm).also { cache[norm] = it }
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun parseRootModelOrThrow(
+        zip: ZipFile,
+        cache: MutableMap<String, ModelFile>,
+        rootEntry: ZipEntry,
+        rootPath: String,
+    ): ModelFile {
+        cache[rootPath]?.let { return it }
+        return try {
+            zip.getInputStream(rootEntry).use { ins ->
+                parseModelXml(stripUtf8Bom(ins), rootPath).also { cache[rootPath] = it }
+            }
+        } catch (e: Exception) {
+            throw RuntimeException("Failed to parse root model $rootPath: ${e.message}", e)
         }
     }
 
@@ -285,16 +317,22 @@ object ThreeMFParser {
         var maxX = -Float.MAX_VALUE
         var maxY = -Float.MAX_VALUE
         var maxZ = -Float.MAX_VALUE
+        var anyFinite = false
         for (i in 0 until positions.size step 3) {
             val x = positions[i]
             val y = positions[i + 1]
             val z = positions[i + 2]
+            if (!x.isFinite() || !y.isFinite() || !z.isFinite()) continue
             if (x < minX) minX = x
             if (y < minY) minY = y
             if (z < minZ) minZ = z
             if (x > maxX) maxX = x
             if (y > maxY) maxY = y
             if (z > maxZ) maxZ = z
+            anyFinite = true
+        }
+        if (!anyFinite) {
+            return RawPart(name, positions, indices, 0f, 0f, 0f, 0f, 0f, 0f)
         }
         return RawPart(name, positions, indices, minX, minY, minZ, maxX, maxY, maxZ)
     }
@@ -306,9 +344,7 @@ object ThreeMFParser {
                     ?: throw RuntimeException("No 3MF model part found in ${file.name}")
             val rootPath = normalizePath(rootEntry.name)
             val cache = HashMap<String, ModelFile>()
-            val rootModel =
-                modelAt(zip, cache, rootPath)
-                    ?: throw RuntimeException("Failed to parse root model $rootPath")
+            val rootModel = parseRootModelOrThrow(zip, cache, rootEntry, rootPath)
             val specs = collectParts(zip, cache, rootPath, rootModel)
             if (specs.isEmpty()) throw RuntimeException("3MF contains no vertices in ${file.name}")
 
@@ -421,7 +457,7 @@ object ThreeMFParser {
             try {
                 zip.getInputStream(rels).use { ins ->
                     val p = newPullParser()
-                    p.setInput(ins, null)
+                    p.setInput(stripUtf8Bom(ins), null)
                     var t = p.eventType
                     while (t != XmlPullParser.END_DOCUMENT) {
                         if (t == XmlPullParser.START_TAG && localName(p) == "relationship") {
@@ -511,9 +547,12 @@ object ThreeMFParser {
 
                         "vertex" -> {
                             if (currentId != -1) {
-                                val x = (getAttr(p, "x")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
-                                val y = (getAttr(p, "y")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
-                                val z = (getAttr(p, "z")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
+                                val rawX = (getAttr(p, "x")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
+                                val rawY = (getAttr(p, "y")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
+                                val rawZ = (getAttr(p, "z")?.let { FastFloatParser.parseOrNull(it) } ?: 0f) * unitFactor
+                                val x = if (rawX.isFinite()) rawX else 0f
+                                val y = if (rawY.isFinite()) rawY else 0f
+                                val z = if (rawZ.isFinite()) rawZ else 0f
                                 val o = objects[currentId]
                                 o?.verts?.add(x)
                                 o?.verts?.add(y)
@@ -588,7 +627,7 @@ object ThreeMFParser {
             while (i < n && s[i] > ' ') i++
             if (i > start) {
                 val v = FastFloatParser.parseOrNaN(s, start, i)
-                if (!v.isNaN()) r[count++] = v
+                if (v.isFinite()) r[count++] = v
             }
         }
         if (count < 12) return null

@@ -676,7 +676,16 @@ class ElegooCloudClient(
         withContext(Dispatchers.IO) {
             if (!auth.tokenUsable()) auth.refreshTokens()
             try {
-                var json = getRaw(gateway + deviceApi + "/device/list/agora-token?source=slicer", authed = true)
+                var json =
+                    try {
+                        getRaw(gateway + deviceApi + "/device/list/agora-token?source=slicer", authed = true)
+                    } catch (e: Exception) {
+                        if (auth.isAuthFailure(e.message.orEmpty()) && auth.refreshTokens()) {
+                            getRaw(gateway + deviceApi + "/device/list/agora-token?source=slicer", authed = true)
+                        } else {
+                            throw e
+                        }
+                    }
                 if (!isSuccess(json) && auth.refreshTokens()) {
                     json = getRaw(gateway + deviceApi + "/device/list/agora-token?source=slicer", authed = true)
                 }

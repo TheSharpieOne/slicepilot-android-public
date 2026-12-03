@@ -73,6 +73,8 @@ class LanPrintMonitorMoonraker : PrintMonitor {
     @Volatile private var currentApiKey: String = ""
     @Volatile private var hw: HardwareMapping = HardwareMapping()
     @Volatile private var resolvedCameraUrl: String? = null
+    @Volatile private var resolvedCameraFallbackUrls: List<String> = emptyList()
+    @Volatile private var resolvedCameraSnapshotUrl: String? = null
     @Volatile private var webcamService: String = ""
     @Volatile private var webcamSource: String = "default_fallback"
     @Volatile private var webcamCount: Int = -1
@@ -97,6 +99,10 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         return "http://$cleanHost:8080/stream"
     }
 
+    override fun cameraFallbackUrls(ip: String): List<String> = resolvedCameraFallbackUrls
+
+    override fun cameraSnapshotUrl(ip: String): String? = resolvedCameraSnapshotUrl
+
     override fun cameraDiagnostics(): Map<String, Any> =
         buildMap {
             put("webcam_source", webcamSource)
@@ -114,6 +120,8 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             currentPort = parsedPort ?: configuredPort
             currentApiKey = accessCode.trim()
             resolvedCameraUrl = null
+            resolvedCameraFallbackUrls = emptyList()
+            resolvedCameraSnapshotUrl = null
             metadataFilename = ""
             metadataLayers = 0
             metadataDurationSec = 0
@@ -169,7 +177,18 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     if (running) Log.d(TAG, "Moonraker ws failure ($host:$port): ${t.message}")
                     if (running && connected) {
                         connected = false
-                        EventNotifier.trackError("lan_moonraker_ws_lost", t, mapOf("ip" to host, "port" to port))
+                        val isRoutineDrop =
+                            t is java.io.EOFException ||
+                                t is java.net.SocketException ||
+                                t is java.net.SocketTimeoutException
+                        if (isRoutineDrop) {
+                            EventNotifier.trackEvent(
+                                "lan_moonraker_ws_reconnecting",
+                                mapOf("ip" to host, "port" to port, "reason" to t.javaClass.simpleName),
+                            )
+                        } else {
+                            EventNotifier.trackError("lan_moonraker_ws_lost", t, mapOf("ip" to host, "port" to port))
+                        }
                         scheduleReconnect()
                     }
                 }
@@ -279,23 +298,40 @@ class LanPrintMonitorMoonraker : PrintMonitor {
 
             "webcams" -> {
                 val cams = result.optJSONArray("webcams")
-                val picked = selectPreferredWebcam(cams)
+                val picked = selectPreferredWebcamSelection(cams)
                 webcamCount = cams?.length() ?: 0
                 if (picked != null) {
-                    val (rawUrl, service) = picked
-                    resolvedCameraUrl = resolveWebcamUrl(currentHost, currentPort, rawUrl)
-                    webcamService = service
+                    val primaryResolved = resolveWebcamUrl(currentHost, currentPort, picked.streamUrl)
+                    val mjpegCandidates =
+                        if (isMjpegService(picked.service)) {
+                            listOf(primaryResolved)
+                        } else {
+                            // Non-MJPEG webcams (e.g. crowsnest/camera-streamer `webrtc-camerastreamer`
+                            // at `/webcam/webrtc`, which returns text/html) typically also serve MJPEG
+                            // on sibling `/stream` or `/?action=stream`, and provide `snapshot_url`.
+                            deriveMjpegSiblingUrls(primaryResolved) + primaryResolved
+                        }
+                    resolvedCameraUrl = mjpegCandidates.first()
+                    resolvedCameraFallbackUrls = mjpegCandidates.drop(1).distinct()
+                    resolvedCameraSnapshotUrl =
+                        picked.snapshotUrl
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { resolveWebcamUrl(currentHost, currentPort, it) }
+                    webcamService = picked.service
                     webcamSource = "moonraker_list"
                     EventNotifier.trackEvent(
                         "moonraker_webcam_discovered",
                         mapOf(
                             "count" to webcamCount,
-                            "service" to service,
-                            "mjpeg_compatible" to isMjpegService(service),
+                            "service" to picked.service,
+                            "mjpeg_compatible" to isMjpegService(picked.service),
+                            "has_snapshot" to (resolvedCameraSnapshotUrl != null),
                             "endpoint" to CameraStream.sanitizeEndpoint(resolvedCameraUrl.orEmpty()),
                         ),
                     )
                 } else {
+                    resolvedCameraFallbackUrls = emptyList()
+                    resolvedCameraSnapshotUrl = null
                     webcamService = ""
                     webcamSource = if (webcamCount == 0) "none_configured" else "disabled_or_missing_url"
                     EventNotifier.trackEvent(
@@ -525,24 +561,61 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             return s.isBlank() || s.contains("mjpeg") || s.contains("uv4l") || s.contains("ipstream")
         }
 
+        data class WebcamSelection(
+            val streamUrl: String,
+            val service: String,
+            val snapshotUrl: String? = null,
+        )
+
+        /**
+         * Pick the best enabled webcam from Moonraker's `server.webcams.list` array,
+         * preferring MJPEG-compatible streams over WebRTC/HLS when multiple are configured,
+         * and retaining `snapshot_url` for single-frame JPEG fallback when only WebRTC/HLS exists.
+         */
+        fun selectPreferredWebcamSelection(cams: JSONArray?): WebcamSelection? {
+            if (cams == null) return null
+            var fallback: WebcamSelection? = null
+            for (i in 0 until cams.length()) {
+                val cam = cams.optJSONObject(i) ?: continue
+                if (!cam.optBoolean("enabled", true)) continue
+                val raw = cam.optString("stream_url", "").trim()
+                val snapshot = cam.optString("snapshot_url", "").trim().takeIf { it.isNotBlank() }
+                if (raw.isBlank() && snapshot == null) continue
+                val service = cam.optString("service", "").trim()
+                val selection = WebcamSelection(raw.ifBlank { snapshot!! }, service, snapshot)
+                if (raw.isNotBlank() && isMjpegService(service)) return selection
+                if (fallback == null || (fallback.snapshotUrl == null && snapshot != null)) {
+                    fallback = selection
+                }
+            }
+            return fallback
+        }
+
         /**
          * Pick the best enabled webcam from Moonraker's `server.webcams.list` array,
          * preferring MJPEG-compatible streams over WebRTC/HLS when multiple are configured.
          * Returns `(rawStreamUrl, service)` or null if none are enabled with a stream URL.
          */
-        fun selectPreferredWebcam(cams: JSONArray?): Pair<String, String>? {
-            if (cams == null) return null
-            var fallback: Pair<String, String>? = null
-            for (i in 0 until cams.length()) {
-                val cam = cams.optJSONObject(i) ?: continue
-                if (!cam.optBoolean("enabled", true)) continue
-                val raw = cam.optString("stream_url", "").trim()
-                if (raw.isBlank()) continue
-                val service = cam.optString("service", "").trim()
-                if (isMjpegService(service)) return raw to service
-                if (fallback == null) fallback = raw to service
+        fun selectPreferredWebcam(cams: JSONArray?): Pair<String, String>? =
+            selectPreferredWebcamSelection(cams)?.let { it.streamUrl to it.service }
+
+        /**
+         * Derive sibling MJPEG stream URLs for non-MJPEG webcams like crowsnest/camera-streamer
+         * (`http://host/webcam/webrtc` → `http://host/webcam/stream` and `http://host/webcam/?action=stream`).
+         */
+        fun deriveMjpegSiblingUrls(resolvedUrl: String): List<String> {
+            val clean = resolvedUrl.trim().trimEnd('/')
+            val lower = clean.lowercase()
+            val out = LinkedHashSet<String>()
+            for (suffix in listOf("/webrtc", "/hls", "/stream.m3u8")) {
+                if (lower.endsWith(suffix)) {
+                    val base = clean.substring(0, clean.length - suffix.length)
+                    out.add("$base/stream")
+                    out.add("$base/?action=stream")
+                    break
+                }
             }
-            return fallback
+            return out.toList()
         }
 
         /** Resolve a Moonraker webcam `stream_url` (which COSMOS sets to `:8080/stream`) to a full HTTP URL. */

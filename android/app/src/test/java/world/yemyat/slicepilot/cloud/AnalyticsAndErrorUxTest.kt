@@ -34,4 +34,25 @@ class AnalyticsAndErrorUxTest {
         assertEquals("printables", modelProviderIdFor("https://example.com/file.3mf", "Printables"))
         assertEquals("unknown", modelProviderIdFor("https://example.com/file.3mf", null))
     }
+
+    @Test
+    fun cloudPrintMapsPrinterStateErrorCodes() {
+        val busy = CloudPrintManager.friendlyErrorCode(1009)
+        assertTrue(busy.contains("busy", ignoreCase = true))
+        assertTrue(CloudPrintManager.isNonRetryablePrinterError(busy))
+
+        val invalidState = CloudPrintManager.friendlyErrorCode(1010)
+        assertTrue(invalidState.contains("state", ignoreCase = true))
+        assertTrue(CloudPrintManager.isNonRetryablePrinterError(invalidState))
+
+        assertEquals("printer error code 9999", CloudPrintManager.friendlyErrorCode(9999))
+    }
+
+    @Test
+    fun cc1StartPrintAckMapsKnownCodes() {
+        assertTrue(LanPrintMonitorCC1.friendlyStartPrintAck(1).contains("busy", ignoreCase = true))
+        assertTrue(LanPrintMonitorCC1.friendlyStartPrintAck(2).contains("wasn't found", ignoreCase = true))
+        assertTrue(LanPrintMonitorCC1.friendlyStartPrintAck(3).contains("verification", ignoreCase = true))
+        assertTrue(LanPrintMonitorCC1.friendlyStartPrintAck(null).contains("respond", ignoreCase = true))
+    }
 }

@@ -358,7 +358,7 @@ class SliceForegroundService : Service() {
         val partPoseRows = intent.getFloatArrayExtra(EXTRA_PART_POSE_ROWS)
         val partPoseCount = intent.getIntExtra(EXTRA_PART_POSE_COUNT, 0)
 
-        if (_state.value.isRunning && _state.value.jobId != jobId) {
+        if (NativeLib.nativeIsRunning() || (_state.value.isRunning && _state.value.jobId != jobId)) {
             NativeLib.nativeCancel()
         }
 
@@ -385,6 +385,19 @@ class SliceForegroundService : Service() {
         sliceJob?.cancel()
         sliceJob =
             scope.launch {
+                // `start()` synchronously overwrites `_state.jobId` before `onStartCommand` runs,
+                // and `nativeCancel()` stops the previous worker asynchronously. Wait briefly for
+                // the prior native slice thread to unwind so `nativeSliceWithOverrides` never fails
+                // with "A slice is already running".
+                if (NativeLib.nativeIsRunning()) {
+                    NativeLib.nativeCancel()
+                    var waited = 0
+                    while (NativeLib.nativeIsRunning() && waited < 30) {
+                        delay(100)
+                        waited++
+                    }
+                    if (_state.value.jobId != jobId) return@launch
+                }
                 NativeLib.nativeSetModelTransform(
                     transform.rotX,
                     transform.rotY,

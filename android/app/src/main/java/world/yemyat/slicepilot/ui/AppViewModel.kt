@@ -911,13 +911,26 @@ class AppViewModel(
             viewModelScope.launch {
                 // RTM publishes are fire-and-forget; resend until the status stream confirms,
                 // so one tap is enough (mirrors LanPrintMonitor.resendUntilConfirmed).
+                var lastErr: String? = null
+                var confirmed = false
                 for (attempt in 1..3) {
                     val r = cloudPrint.control(cp, method)
                     if (r is CloudResult.Err) {
-                        android.util.Log.w("AppViewModel", "cloud print control $method failed: ${r.message}")
-                        EventNotifier.trackError("print_control_failed", null, mapOf("method" to method, "message" to r.message))
+                        lastErr = r.message
+                        android.util.Log.w("AppViewModel", "cloud print control $method failed (attempt $attempt): ${r.message}")
+                        if (world.yemyat.slicepilot.cloud.CloudPrintManager.isNonRetryablePrinterError(r.message)) {
+                            // Printer explicitly rejected the command for its current state (e.g. code 1010).
+                            // Check briefly whether the desired state was already reached, then stop retrying.
+                            confirmed = mqtt.printStatuses.value[cp.id]?.let { confirm(it.state) } == true
+                            if (!confirmed) {
+                                _cloudMessage.value = r.message
+                            }
+                            break
+                        }
+                    } else {
+                        lastErr = null
                     }
-                    val confirmed =
+                    confirmed =
                         withTimeoutOrNull(8_000) {
                             mqtt.printStatuses
                                 .map { it[cp.id] }
@@ -926,6 +939,13 @@ class AppViewModel(
                         } ?: false
                     if (confirmed) break
                     android.util.Log.i("AppViewModel", "cloud control $method unconfirmed (attempt $attempt), resending")
+                }
+                if (!confirmed && lastErr != null) {
+                    EventNotifier.trackError(
+                        "print_control_failed",
+                        null,
+                        mapOf("method" to method, "message" to lastErr),
+                    )
                 }
             }
     }
@@ -1899,15 +1919,30 @@ class AppViewModel(
                     var reportedFirstFrame = false
                     var lastOutcome: world.yemyat.slicepilot.cloud.CameraStream.StreamOutcome? = null
                     var lastUrl = ""
+                    var candidateIndex = 0
+                    var snapshotTried = false
 
                     while (isActive && gen == cameraGen && _cameraOn.value) {
                         val startedAt = System.currentTimeMillis()
-                        val url = monitor.cameraStreamUrl(ip)
+                        val candidates =
+                            buildList {
+                                add(monitor.cameraStreamUrl(ip))
+                                addAll(monitor.cameraFallbackUrls(ip))
+                            }.distinct()
+                        val snapshotUrl = monitor.cameraSnapshotUrl(ip)
+                        val useSnapshot = candidateIndex >= candidates.size && snapshotUrl != null && !snapshotTried
+                        val url = if (useSnapshot) snapshotUrl!! else candidates[candidateIndex.coerceAtMost(candidates.lastIndex)]
+                        if (useSnapshot) snapshotTried = true
                         lastUrl = url
                         totalAttempts++
                         var attemptOutcome: world.yemyat.slicepilot.cloud.CameraStream.StreamOutcome? = null
-                        world.yemyat.slicepilot.cloud.CameraStream
-                            .frames(url) { attemptOutcome = it }
+                        val frameFlow =
+                            if (useSnapshot) {
+                                world.yemyat.slicepilot.cloud.CameraStream.snapshotFrames(url) { attemptOutcome = it }
+                            } else {
+                                world.yemyat.slicepilot.cloud.CameraStream.frames(url) { attemptOutcome = it }
+                            }
+                        frameFlow
                             .collect { frame ->
                                 _cameraFrame.value = frame
                                 totalFrames++
@@ -1918,6 +1953,7 @@ class AppViewModel(
                                         buildMap {
                                             put("protocol", protocol.name)
                                             put("model", sp.model)
+                                            put("mode", if (useSnapshot) "snapshot" else "mjpeg")
                                             put("endpoint", world.yemyat.slicepilot.cloud.CameraStream.sanitizeEndpoint(url))
                                             put("first_frame_ms", System.currentTimeMillis() - sessionStartedAt)
                                             put("attempts", totalAttempts)
@@ -1934,14 +1970,21 @@ class AppViewModel(
                         if (!isActive || gen != cameraGen || !_cameraOn.value) break
 
                         val reason = attemptOutcome?.reason
-                        // Don't burn all 5 retries on clearly permanent mismatches (e.g. HTML/WebRTC or 404).
-                        val maxAttempts =
-                            when {
-                                reason?.isLikelyPermanent == true -> 2
-                                reason == world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.HTTP_ERROR &&
-                                    (attemptOutcome?.httpCode in listOf(401, 403, 404)) -> 2
-                                else -> 5
+                        val isPermanentUrlMismatch =
+                            reason?.isLikelyPermanent == true ||
+                                (reason == world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.HTTP_ERROR &&
+                                    attemptOutcome?.httpCode in listOf(401, 403, 404))
+                        // On a permanent URL mismatch (e.g. HTML WebRTC page or 404), advance immediately
+                        // to the next sibling MJPEG candidate or snapshot URL instead of retrying the bad URL.
+                        if (!useSnapshot && isPermanentUrlMismatch) {
+                            candidateIndex++
+                            if (candidateIndex < candidates.size || (snapshotUrl != null && !snapshotTried)) {
+                                attempt = 0
+                                continue
                             }
+                        }
+                        // Don't burn all 5 retries on clearly permanent mismatches (e.g. HTML/WebRTC or 404).
+                        val maxAttempts = if (isPermanentUrlMismatch) 2 else 5
                         attempt = if (System.currentTimeMillis() - startedAt > 3000) 0 else attempt + 1
                         if (attempt >= maxAttempts) break
                         if (monitor.cameraNeedsArm && attempt % 2 == 0) monitor.setCamera(true)
@@ -1968,7 +2011,9 @@ class AppViewModel(
                                 put("message", out?.errorMessage.orEmpty().take(200))
                                 putAll(monitor.cameraDiagnostics())
                             }
-                        EventNotifier.trackError(errorName, out?.throwable, props)
+                        // Group under CameraStreamFailedException via null throwable so routine
+                        // LAN ConnectException doesn't splinter into a separate Crashlytics issue.
+                        EventNotifier.trackError(errorName, null, props)
                         _cameraError.value =
                             when (out?.reason) {
                                 world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.UNEXPECTED_CONTENT_TYPE ->
@@ -1998,9 +2043,42 @@ class AppViewModel(
         val gen = ++cameraGen
         cameraJob =
             viewModelScope.launch {
-                val credResult = cloud.getAgoraCredential()
-                val cred = (credResult as? CloudResult.Ok)?.value
+                // On ON_RESUME, checkSession() / tryAutoLogin() launch right alongside
+                // onAppForegrounded(). Wait for them to refresh or evict the session before
+                // requesting Agora tokens so we don't fire a doomed call that answers "账号未登录".
+                checkSessionJob?.takeIf { it.isActive }?.join()
+                autoLoginJob?.takeIf { it.isActive }?.join()
                 if (!isActive || gen != cameraGen || !_cameraOn.value) return@launch
+                if (!cloud.auth.isLoggedIn) {
+                    _cameraOn.value = false
+                    return@launch
+                }
+
+                var credResult = cloud.getAgoraCredential()
+                if (credResult is CloudResult.Err && cloud.auth.isAuthFailure(credResult.message)) {
+                    // Session was evicted (e.g. Elegoo single-login limit: "账号未登录").
+                    // Try silent re-login once if saved credentials exist; otherwise sign out cleanly.
+                    if (savedCloudEmail.isNotBlank() && savedCloudPassword.isNotBlank()) {
+                        tryAutoLogin()
+                        autoLoginJob?.takeIf { it.isActive }?.join()
+                        if (!isActive || gen != cameraGen || !_cameraOn.value) return@launch
+                        if (cloud.auth.isLoggedIn) {
+                            credResult = cloud.getAgoraCredential()
+                        }
+                    }
+                }
+                if (!isActive || gen != cameraGen || !_cameraOn.value) return@launch
+                if (credResult is CloudResult.Err && cloud.auth.isAuthFailure(credResult.message)) {
+                    EventNotifier.trackEvent(
+                        "cloud_session_expired",
+                        mapOf("source" to "camera", "message" to credResult.message),
+                    )
+                    _cameraOn.value = false
+                    handleCloudSessionEvicted(wasLoggedIn = true)
+                    return@launch
+                }
+
+                val cred = (credResult as? CloudResult.Ok)?.value
                 val rtcToken = cred?.rtcToken
                 val rtcUid = cred?.rtcUserId
                 if (cred == null || rtcToken.isNullOrBlank() || rtcUid == null) {
@@ -3827,7 +3905,7 @@ class AppViewModel(
                     "parse ${file.name}: ${android.os.SystemClock.elapsedRealtime() - t0}ms " +
                         "tris=${m.indices.size / 3} verts=${m.positions.size / 3}",
                 )
-                if (m.positions.isEmpty() || !m.maxX.isFinite() || m.maxX < m.minX) {
+                if (m.positions.isEmpty() || !m.hasFiniteBounds) {
                     reportUnsupportedFormat(file.name)
                 } else {
                     EventNotifier.trackEvent(
@@ -4887,6 +4965,10 @@ class AppViewModel(
                     }
                 }
             }
+    }
+
+    fun showMessage(message: String) {
+        _cloudMessage.value = message
     }
 
     fun checkSession() {

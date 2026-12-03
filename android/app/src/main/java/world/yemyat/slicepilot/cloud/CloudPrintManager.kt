@@ -93,7 +93,9 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
         p.ok = code == 0
         if (!p.ok) {
             p.error = result?.optString("error_msg", "").orEmpty()
-            if (p.error.isBlank()) p.error = json.optString("message", "printer error code $code")
+            if (p.error.isBlank()) {
+                p.error = json.optString("message", "").ifBlank { friendlyErrorCode(code) }
+            }
         }
         p.latch.countDown()
     }
@@ -527,6 +529,23 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
         private val AGORA_APP_ID = BuildConfig.AGORA_APP_ID
         private const val TAG = "CloudPrint"
         private const val CRED_TTL_MS = 5 * 60_000L
+
+        internal fun friendlyErrorCode(code: Int): String =
+            when (code) {
+                1009 -> "Printer is busy — finish or stop the current job first (code 1009)"
+                1010 -> "Command isn't available in the printer's current state (code 1010)"
+                else -> "printer error code $code"
+            }
+
+        /**
+         * True when the printer explicitly rejected a command due to its current state (e.g.
+         * busy / invalid state) rather than a transient RTM transport failure; resending the same
+         * command immediately will only trigger the same rejection again.
+         */
+        internal fun isNonRetryablePrinterError(message: String): Boolean {
+            val m = message.lowercase()
+            return m.contains("code 1009") || m.contains("code 1010")
+        }
 
         internal fun buildSlotMapJson(slots: List<PrintSlot>): org.json.JSONArray =
             org.json.JSONArray().apply {

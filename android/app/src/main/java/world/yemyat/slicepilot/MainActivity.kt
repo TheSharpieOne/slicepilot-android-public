@@ -282,7 +282,16 @@ class MainActivity : ComponentActivity() {
                     vm.requestLoadModel(f.absolutePath)
                 } catch (e: Exception) {
                     android.util.Log.e("MainActivity", "Failed to load model from uri: $uri", e)
-                    EventNotifier.trackError("model_load_failed", e, mapOf("uri" to uri.toString()))
+                    if (isExternalUriAccessError(e)) {
+                        EventNotifier.trackEvent(
+                            "model_import_access_denied",
+                            mapOf("uri_authority" to uri.authority.orEmpty(), "error" to e.javaClass.simpleName),
+                        )
+                        vm.showMessage("Couldn't open that file — the source app denied access or it was moved")
+                    } else {
+                        EventNotifier.trackError("model_load_failed", e, mapOf("uri" to uri.toString()))
+                        vm.showMessage("Couldn't open that file")
+                    }
                 }
             }.start()
         }
@@ -377,7 +386,16 @@ class MainActivity : ComponentActivity() {
                             vm.onModelPicked(f.absolutePath)
                         } catch (e: Exception) {
                             android.util.Log.e("MainActivity", "Failed to import model: $uri", e)
-                            EventNotifier.trackError("model_import_failed", e, mapOf("uri" to uri.toString()))
+                            if (isExternalUriAccessError(e)) {
+                                EventNotifier.trackEvent(
+                                    "model_import_access_denied",
+                                    mapOf("uri_authority" to uri.authority.orEmpty(), "error" to e.javaClass.simpleName),
+                                )
+                                snackbarHostState.showSnackbar("Couldn't read that file — permission denied or file was moved")
+                            } else {
+                                EventNotifier.trackError("model_import_failed", e, mapOf("uri" to uri.toString()))
+                                snackbarHostState.showSnackbar("Couldn't import that file")
+                            }
                         }
                     }
                 }
@@ -785,35 +803,82 @@ class MainActivity : ComponentActivity() {
         return safe.ifBlank { "model" }
     }
 
+    private fun isExternalUriAccessError(e: Throwable): Boolean =
+        e is SecurityException || e is java.io.FileNotFoundException
+
     private fun copyToCache(
         context: Context,
         uri: Uri,
     ): File {
-        val rawName = queryName(context, uri) ?: uri.lastPathSegment ?: "model"
+        val rawName = runCatching { queryName(context, uri) }.getOrNull() ?: uri.lastPathSegment ?: "model"
         val safeName = sanitizeName(rawName)
         val temp = File(context.cacheDir, "temp_${System.currentTimeMillis()}_$safeName")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            temp.outputStream().use { input.copyTo(it) }
-        } ?: throw IllegalStateException("Cannot open $uri")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                temp.outputStream().use { input.copyTo(it) }
+            } ?: throw java.io.FileNotFoundException("Cannot open $uri")
 
-        val isZip = ModelParser.isZip(temp)
-
-        val cleanBase = safeName.substringBeforeLast('.').ifBlank { "model" }
-        val finalName =
-            if (isZip || safeName.endsWith(".3mf", ignoreCase = true)) {
-                if (safeName.endsWith(".3mf", ignoreCase = true)) safeName else "$cleanBase.3mf"
-            } else {
-                if (safeName.endsWith(".stl", ignoreCase = true)) safeName else "$cleanBase.stl"
+            val isZip = ModelParser.isZip(temp)
+            // A plain ZIP archive wrapping an .stl or .3mf (common from downloads/file managers)
+            // is not itself a 3MF package unless it contains a .model entry. Extract the first
+            // inner model so ThreeMFParser isn't handed a non-3MF zip renamed to .3mf.
+            if (isZip) {
+                extractWrappedModelIfNeeded(temp, context.cacheDir)?.let { extracted ->
+                    temp.delete()
+                    return extracted
+                }
             }
 
-        val out = File(context.cacheDir, finalName)
-        if (out.exists()) out.delete()
-        if (!temp.renameTo(out)) {
-            temp.copyTo(out, overwrite = true)
-            temp.delete()
+            val cleanBase = safeName.substringBeforeLast('.').ifBlank { "model" }
+            val finalName =
+                if (isZip || safeName.endsWith(".3mf", ignoreCase = true)) {
+                    if (safeName.endsWith(".3mf", ignoreCase = true)) safeName else "$cleanBase.3mf"
+                } else {
+                    if (safeName.endsWith(".stl", ignoreCase = true)) safeName else "$cleanBase.stl"
+                }
+
+            val out = File(context.cacheDir, finalName)
+            if (out.exists()) out.delete()
+            if (!temp.renameTo(out)) {
+                temp.copyTo(out, overwrite = true)
+                temp.delete()
+            }
+            return out
+        } catch (e: Exception) {
+            runCatching { temp.delete() }
+            throw e
         }
-        return out
     }
+
+    /**
+     * If [zipFile] is a plain ZIP archive (no `.model` entry) that contains a `.3mf` or `.stl`
+     * file inside, extract that inner model into [cacheDir] and return it; otherwise return null.
+     */
+    private fun extractWrappedModelIfNeeded(
+        zipFile: File,
+        cacheDir: File,
+    ): File? =
+        try {
+            java.util.zip.ZipFile(zipFile).use { zip ->
+                val entries = zip.entries().asSequence().filter { !it.isDirectory }.toList()
+                if (entries.any { it.name.endsWith(".model", ignoreCase = true) }) {
+                    return null
+                }
+                val inner =
+                    entries.firstOrNull { it.name.endsWith(".3mf", ignoreCase = true) && !it.name.contains("__MACOSX") }
+                        ?: entries.firstOrNull { it.name.endsWith(".stl", ignoreCase = true) && !it.name.contains("__MACOSX") }
+                        ?: return null
+                val outName = sanitizeName(inner.name)
+                val out = File(cacheDir, outName)
+                if (out.exists()) out.delete()
+                zip.getInputStream(inner).use { input ->
+                    out.outputStream().use { input.copyTo(it) }
+                }
+                out
+            }
+        } catch (_: Exception) {
+            null
+        }
 
     private fun queryName(
         context: Context,

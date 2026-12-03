@@ -294,4 +294,95 @@ class ThreeMFParserTest {
             println("  -> Parsed ${f.name}: verts=${mesh.positions.size / 3}, tris=${mesh.indices.size / 3}")
         }
     }
+
+    @Test
+    fun binaryStlSkipsNanAndInfiniteTriangles() {
+        val f = File.createTempFile("nan_stl", ".stl")
+        try {
+            val buf = java.nio.ByteBuffer.allocate(84 + 2 * 50).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            buf.position(80)
+            buf.putInt(2)
+            // Triangle 0: contains NaN coordinate (must be skipped)
+            buf.putFloat(0f).putFloat(0f).putFloat(1f)
+            buf.putFloat(0f).putFloat(Float.NaN).putFloat(0f)
+            buf.putFloat(10f).putFloat(0f).putFloat(0f)
+            buf.putFloat(0f).putFloat(10f).putFloat(0f)
+            buf.putShort(0)
+            // Triangle 1: valid triangle
+            buf.putFloat(0f).putFloat(0f).putFloat(1f)
+            buf.putFloat(0f).putFloat(0f).putFloat(0f)
+            buf.putFloat(12f).putFloat(0f).putFloat(0f)
+            buf.putFloat(0f).putFloat(15f).putFloat(0f)
+            buf.putShort(0)
+            f.writeBytes(buf.array())
+
+            val mesh = StlParser.parse(f)
+            assertTrue(mesh.hasFiniteBounds)
+            assertEquals(1, mesh.indices.size / 3)
+            assertEquals(0f, mesh.minX, 1e-4f)
+            assertEquals(12f, mesh.maxX, 1e-4f)
+            assertEquals(0f, mesh.minY, 1e-4f)
+            assertEquals(15f, mesh.maxY, 1e-4f)
+        } finally {
+            f.delete()
+        }
+    }
+
+    @Test
+    fun meshHasFiniteBoundsChecksAllAxesAndSpanOverflow() {
+        val badY = MeshData(floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0f, 1f), intArrayOf(0), 0f, Float.NaN, 0f, 10f, 10f, 10f)
+        org.junit.Assert.assertFalse(badY.hasFiniteBounds)
+
+        val overflowSpan = MeshData(
+            floatArrayOf(0f, 0f, 0f),
+            floatArrayOf(0f, 0f, 1f),
+            intArrayOf(0),
+            -Float.MAX_VALUE,
+            0f,
+            0f,
+            Float.MAX_VALUE,
+            10f,
+            10f,
+        )
+        org.junit.Assert.assertFalse(overflowSpan.hasFiniteBounds)
+    }
+
+    @Test
+    fun threeMfParsesUtf8BomModelXml() {
+        val f = File.createTempFile("bom_model", ".3mf")
+        try {
+            val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+            val xml = """<?xml version="1.0" encoding="UTF-8"?>
+                <model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+                  <resources>
+                    <object id="1" type="model">
+                      <mesh>
+                        <vertices>
+                          <vertex x="0" y="0" z="0"/>
+                          <vertex x="10" y="0" z="0"/>
+                          <vertex x="0" y="10" z="0"/>
+                        </vertices>
+                        <triangles>
+                          <triangle v1="0" v2="1" v3="2"/>
+                        </triangles>
+                      </mesh>
+                    </object>
+                  </resources>
+                  <build><item objectid="1"/></build>
+                </model>
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            java.util.zip.ZipOutputStream(f.outputStream()).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("3D/3dmodel.model"))
+                zos.write(bom)
+                zos.write(xml)
+                zos.closeEntry()
+            }
+            val mesh = ThreeMFParser.parse(f)
+            assertTrue(mesh.hasFiniteBounds)
+            assertEquals(1, mesh.indices.size / 3)
+            assertEquals(10f, mesh.maxX, 1e-4f)
+        } finally {
+            f.delete()
+        }
+    }
 }

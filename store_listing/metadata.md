@@ -1,5 +1,6 @@
 # Play Store listing
 
+**v1.12.2 (62) went to production at 100 % on 2026-12-03** (Play edit `00509817589758205609`, `inAppUpdatePriority: 3` flexible; bundle sha1 `c5902d32cdb34e4a9a85eb2a7dad6592d777e556`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes the v1.12.1 NaN-bounds STL crash in `PrintSetupScreen`/`preview_parse.cpp`/`MeshData`/`ModelTransform`, cloud camera `ON_RESUME` auth race, Moonraker `webrtc-camerastreamer` MJPEG/snapshot fallback, CC1 LAN WebSocket auto-reconnect + structured Ack handling, CC2 `1009`/`1010` error mapping & control retry stop, 3MF UTF-8 BOM parsing, ZIP model import extraction, and `SliceForegroundService` back-to-back cancel wait).
 **v1.12.1 (61) went to production at 100 % on 2026-12-01** (Play edit `04576429223277992720`, `inAppUpdatePriority: 3` flexible; internal upload edit `02592490841189412895`, bundle sha1 `c49f35694322cea3adc2906bc2b9297378188f40`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; surfaces Scale, Rotate, Mirror, Move, and Face directly below the Print setup 3D preview with active transform badges and a labeled "Edit 3D" button, plus v1.12.0 model resizing and bed leveling).
 **v1.12.0 (60) is on the internal track since 2026-12-01** (Play edit `10825845352202344987`, bundle sha1 `54369da999c786b90b7347f0a9a325c5fa8ddba9`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds uniform & per-axis model/part resizing with Fit to plate plus pre-print Bed leveling for Centauri Carbon 1 & 2, standalone COSMOS/Moonraker Level bed calibration, and live "Leveling bed…" status).
 **v1.11.6 (59) went to production at 100 % on 2026-11-30** (Play edit `14009907584442401822`, `inAppUpdatePriority: 5` urgent; internal upload edit `11559352700179018431`, bundle sha1 `5e02566b4e5c20cda8387a57fa54b815ce67382e`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes all 4 active v1.11.5 fatal crash classes + Scudo ANR — zero-regex `FastFloatParser` replacing `String.toFloatOrNull()` in `GcodePreviewParser`/3MF/STL/OBJ parsers and `GcodeThumbnail`, mutex-guarded `slice_jni.cpp` status callback + safe TBB JNI detach, and serialized `AgoraLifecycle` + `rtm-sdk-lite` for RTC/RTM).
@@ -78,6 +79,12 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 - Open STL/3MF files directly from your Files app
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
+
+## What's new (1.12.2)
+• Fixed a crash when opening STL files with corrupted or non-finite coordinates
+• Improved cloud camera startup after returning to the app and added snapshot/MJPEG fallback for Moonraker WebRTC webcams
+• Added auto-reconnect for Centauri Carbon LAN monitoring and clearer feedback for printer busy/state errors
+• Improved 3MF UTF-8 BOM parsing, ZIP model import, and back-to-back slicing stability
 
 ## What's new (1.12.1)
 • Direct Scale, Rotate, Mirror, Move, and Face shortcuts right below the 3D preview on Print setup, plus a labeled "Edit 3D" button and live transform badges (e.g. "Scale · 150%")

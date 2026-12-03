@@ -206,6 +206,12 @@ interface PrintMonitor {
     /** MJPEG stream endpoint for [CameraStream]. */
     fun cameraStreamUrl(ip: String): String = "http://$ip:8080/?action=stream"
 
+    /** Additional MJPEG URLs to try if [cameraStreamUrl] fails permanently (e.g. WebRTC → MJPEG sibling). */
+    fun cameraFallbackUrls(ip: String): List<String> = emptyList()
+
+    /** Single-frame JPEG snapshot endpoint for snapshot-polling fallback when no MJPEG stream works. */
+    fun cameraSnapshotUrl(ip: String): String? = null
+
     /** Extra camera diagnostic fields (e.g. Moonraker webcam service/source) for telemetry. */
     fun cameraDiagnostics(): Map<String, Any> = emptyMap()
 

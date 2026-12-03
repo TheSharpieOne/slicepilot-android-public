@@ -355,11 +355,14 @@ data class ModelTransform(
         halfY: Float,
         halfZ: Float,
     ): FloatArray {
+        val hx = if (halfX.isFinite() && halfX >= 0f) halfX else 0f
+        val hy = if (halfY.isFinite() && halfY >= 0f) halfY else 0f
+        val hz = if (halfZ.isFinite() && halfZ >= 0f) halfZ else 0f
         val m = matrix3()
         return floatArrayOf(
-            abs(m[0]) * halfX + abs(m[1]) * halfY + abs(m[2]) * halfZ,
-            abs(m[3]) * halfX + abs(m[4]) * halfY + abs(m[5]) * halfZ,
-            abs(m[6]) * halfX + abs(m[7]) * halfY + abs(m[8]) * halfZ,
+            abs(m[0]) * hx + abs(m[1]) * hy + abs(m[2]) * hz,
+            abs(m[3]) * hx + abs(m[4]) * hy + abs(m[5]) * hz,
+            abs(m[6]) * hx + abs(m[7]) * hy + abs(m[8]) * hz,
         )
     }
 
@@ -429,6 +432,7 @@ data class ModelTransform(
 
         /** 400° → 40°, -90° → 270°. The slicer and the preview both take angles mod 360. */
         fun normalizeAngle(deg: Float): Float {
+            if (!deg.isFinite()) return 0f
             val a = deg % 360f
             return if (a < 0f) a + 360f else a
         }

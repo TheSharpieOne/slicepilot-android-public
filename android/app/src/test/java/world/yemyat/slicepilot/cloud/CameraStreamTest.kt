@@ -187,4 +187,45 @@ class CameraStreamTest {
             CrashlyticsEventTracker.exceptionFor("lan_moonraker_ws_lost").javaClass.simpleName,
         )
     }
+
+    @Test
+    fun moonrakerWebRtcDerivesMjpegSiblingsAndRetainsSnapshotUrl() {
+        val webrtcCams = JSONArray(
+            """
+            [
+                {
+                    "name":"cam1",
+                    "enabled":true,
+                    "service":"webrtc-camerastreamer",
+                    "stream_url":"/webcam/webrtc",
+                    "snapshot_url":"/webcam/snapshot"
+                }
+            ]
+            """.trimIndent(),
+        )
+        val sel = LanPrintMonitorMoonraker.selectPreferredWebcamSelection(webrtcCams)
+        assertEquals("/webcam/webrtc", sel?.streamUrl)
+        assertEquals("webrtc-camerastreamer", sel?.service)
+        assertEquals("/webcam/snapshot", sel?.snapshotUrl)
+
+        val siblings = LanPrintMonitorMoonraker.deriveMjpegSiblingUrls("http://192.168.0.145/webcam/webrtc")
+        assertEquals(
+            listOf("http://192.168.0.145/webcam/stream", "http://192.168.0.145/webcam/?action=stream"),
+            siblings,
+        )
+    }
+
+    @Test
+    fun snapshotFramesReportsUnexpectedContentTypeOnHtml() = runBlocking {
+        StubCameraServer(
+            statusCode = 200,
+            contentType = "text/html",
+            body = "<html>hi!</html>".toByteArray(StandardCharsets.UTF_8),
+        ).use { server ->
+            var outcome: CameraStream.StreamOutcome? = null
+            CameraStream.snapshotFrames("http://127.0.0.1:${server.port}/webcam/snapshot") { outcome = it }.collect()
+            assertEquals(CameraStream.StreamFailureReason.UNEXPECTED_CONTENT_TYPE, outcome?.reason)
+            assertEquals(200, outcome?.httpCode)
+        }
+    }
 }

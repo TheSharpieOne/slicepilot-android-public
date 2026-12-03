@@ -130,15 +130,23 @@ std::string file_stem(const std::string &path) {
 }
 
 // Axis-aligned bounds (min xyz, max xyz) of a position array.
+// Ignores non-finite coordinates so a malformed vertex can never poison the box with NaN.
 std::array<float, 6> bbox_of(const std::vector<float> &pos) {
     if (pos.size() < 3) return {};
-    std::array<float, 6> b{pos[0], pos[1], pos[2], pos[0], pos[1], pos[2]};
-    for (size_t i = 3; i + 2 < pos.size(); i += 3)
-        for (int k = 0; k < 3; ++k) {
-            const float v = pos[i + k];
-            if (v < b[k]) b[k] = v;
-            if (v > b[3 + k]) b[3 + k] = v;
-        }
+    std::array<float, 6> b{FLT_MAX, FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX};
+    bool any = false;
+    for (size_t i = 0; i + 2 < pos.size(); i += 3) {
+        const float x = pos[i], y = pos[i + 1], z = pos[i + 2];
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+        if (x < b[0]) b[0] = x;
+        if (y < b[1]) b[1] = y;
+        if (z < b[2]) b[2] = z;
+        if (x > b[3]) b[3] = x;
+        if (y > b[4]) b[4] = y;
+        if (z > b[5]) b[5] = z;
+        any = true;
+    }
+    if (!any) return {};
     return b;
 }
 
@@ -228,7 +236,7 @@ void grid_cluster(std::vector<float> &pos, std::vector<int> &idx, int target,
             bool ok = true;
             for (int k = 0; k < 3 && ok; ++k) {
                 const float *p = &pos[(size_t) idx[t + k] * 3];
-                if (std::isnan(p[0])) { ok = false; break; }
+                if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) { ok = false; break; }
                 const int ix = std::min((int) std::floor((p[0] - mn[0]) / s), 4095);
                 const int iy = std::min((int) std::floor((p[1] - mn[1]) / s), 4095);
                 const int iz = std::min((int) std::floor((p[2] - mn[2]) / s), 4095);
@@ -351,6 +359,14 @@ bool parse_stl(const std::string &path, int target, Preview &out, std::string &e
             if ((i / 128) % stride) continue;
             if ((i & 0xFFFF) == 0) prog(5 + (int)(80.0 * i / n));
             const float *frec = (const float *) rec;
+            bool finite = true;
+            for (int j = 3; j < 12; ++j) {
+                if (!std::isfinite(frec[j]) || std::fabs(frec[j]) > 1e9f) {
+                    finite = false;
+                    break;
+                }
+            }
+            if (!finite) continue;
             for (int k = 0; k < 3; ++k) {
                 raw.push_back(frec[3 + k * 3]);
                 raw.push_back(frec[4 + k * 3]);
@@ -379,12 +395,21 @@ bool parse_stl(const std::string &path, int target, Preview &out, std::string &e
                 cur_n += 3;
                 if (cur_n == 9) {
                     if ((facet_idx / 128) % stride == 0) {
-                        const size_t base = raw.size() / 3;
-                        for (int k = 0; k < 9; ++k) raw.push_back(cur[k]);
-                        idx.push_back((int) base);
-                        idx.push_back((int) (base + 1));
-                        idx.push_back((int) (base + 2));
-                        if (raw.size() / 3 >= 1000000 * 3) break;
+                        bool finite = true;
+                        for (int k = 0; k < 9; ++k) {
+                            if (!std::isfinite(cur[k]) || std::fabs(cur[k]) > 1e9f) {
+                                finite = false;
+                                break;
+                            }
+                        }
+                        if (finite) {
+                            const size_t base = raw.size() / 3;
+                            for (int k = 0; k < 9; ++k) raw.push_back(cur[k]);
+                            idx.push_back((int) base);
+                            idx.push_back((int) (base + 1));
+                            idx.push_back((int) (base + 2));
+                            if (raw.size() / 3 >= 1000000 * 3) break;
+                        }
                     }
                     ++facet_idx;
                     cur_n = 0;

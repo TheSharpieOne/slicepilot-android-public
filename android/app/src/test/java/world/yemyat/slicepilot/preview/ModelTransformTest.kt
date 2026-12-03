@@ -144,4 +144,21 @@ class ModelTransformTest {
         assertEquals(1f, fromLegacy.scaleZ, 0f)
         assertTrue(fromLegacy.mirrorY)
     }
+
+    @Test
+    fun extentsAndNormalizeHandleNonFiniteInputsWithoutNan() {
+        val identity = ModelTransform()
+        val infExt = identity.extents(10f, Float.POSITIVE_INFINITY, Float.NaN)
+        assertTrue(infExt.all { it.isFinite() })
+        assertEquals(10f, infExt[0], 1e-4f)
+        assertEquals(0f, infExt[1], 1e-4f)
+        assertEquals(0f, infExt[2], 1e-4f)
+
+        val dims = identity.dimensionsMm(Float.NaN, Float.POSITIVE_INFINITY, 5f)
+        assertTrue(dims.all { it.isFinite() })
+        assertEquals(10f, dims[2], 1e-4f)
+
+        assertEquals(0f, ModelTransform.normalizeAngle(Float.NaN), 0f)
+        assertEquals(0f, ModelTransform.normalizeAngle(Float.POSITIVE_INFINITY), 0f)
+    }
 }

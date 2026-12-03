@@ -193,22 +193,38 @@ class LanPrintManager {
         )
         onStatus("Starting print…")
         val params = buildCc1StartPrintParams(gcode.name, slots, bedLeveling)
-        val ok = LanPrintMonitorCC1.oneShotCommand(
+        var res = LanPrintMonitorCC1.oneShotCommandDetailed(
             printer.ip, printer.serial, LanPrintMonitorCC1.CMD_START_PRINT, params,
         )
-        return if (ok) {
+        // CC1 firmware occasionally needs a beat to flush/index a freshly uploaded file before
+        // accepting CMD_START_PRINT (Ack 2 = file not found); retry once after a short pause.
+        if (!res.ok && res.ack == 2) {
+            delay(600)
+            res = LanPrintMonitorCC1.oneShotCommandDetailed(
+                printer.ip, printer.serial, LanPrintMonitorCC1.CMD_START_PRINT, params,
+            )
+        }
+        return if (res.ok) {
             EventNotifier.trackEvent(
                 "lan_cc1_print_started",
                 mapOf("printer" to printer.name, "ip" to printer.ip, "file" to gcode.name),
             )
             CloudResult.Ok(Unit)
         } else {
+            val friendly = LanPrintMonitorCC1.friendlyStartPrintAck(res.ack)
             EventNotifier.trackError(
                 "lan_cc1_start_print_failed",
                 null,
-                mapOf("printer" to printer.name, "ip" to printer.ip),
+                mapOf(
+                    "printer" to printer.name,
+                    "ip" to printer.ip,
+                    "file" to gcode.name,
+                    "ack" to (res.ack ?: -1),
+                    "reason" to res.reason,
+                    "message" to friendly,
+                ),
             )
-            CloudResult.Err("The printer rejected the print command")
+            CloudResult.Err(friendly)
         }
     }
 

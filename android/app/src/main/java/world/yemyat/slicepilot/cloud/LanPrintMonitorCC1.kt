@@ -50,7 +50,9 @@ class LanPrintMonitorCC1 : PrintMonitor {
     private var ws: WebSocket? = null
     private var pollJob: Job? = null
     private var controlRetryJob: Job? = null
+    private var reconnectJob: Job? = null
     @Volatile private var running = false
+    @Volatile private var currentIp = ""
     private var mainboardId = ""
 
     // Canvas/AMS filament (Cmd 324 GET_CANVAS_STATUS; the SDK enables it for
@@ -78,55 +80,11 @@ class LanPrintMonitorCC1 : PrintMonitor {
     override suspend fun start(ip: String, serial: String, accessCode: String): Boolean =
         withContext(Dispatchers.IO) {
             running = true
+            currentIp = ip
             mainboardId = serial
-            val opened = CompletableDeferred<Boolean>()
-            var connected = false
-            val request = Request.Builder().url("ws://$ip:$CC1_WS_PORT/websocket").build()
-            ws = http.newWebSocket(request, object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    Log.i(TAG, "CC1 ws connected to $ip")
-                    connected = true
-                    EventNotifier.trackEvent("lan_cc1_monitor_connected", mapOf("ip" to ip))
-                    opened.complete(true)
-                    // Subscribe to status pushes and keep one-shot polls as a fallback:
-                    // pushes go silent on some firmware states (idle, paused, …).
-                    sendCmd(CMD_SUBSCRIBE, JSONObject().put("TimePeriod", 1000))
-                    // Force an Attributes push (paused/errored states never auto-push):
-                    // its FirmwareVersion gates the Canvas query (Cmd 324 needs FW > 1.1).
-                    sendCmd(CMD_GET_ATTRIBUTES, JSONObject())
-                    pollJob?.cancel()
-                    pollJob = scope.launch {
-                        var tick = 0
-                        while (isActive) {
-                            sendCmd(CMD_GET_STATUS, JSONObject())
-                            // Canvas/filament rarely changes; refresh every ~30 s.
-                            if (canvasSupported && tick % 10 == 0) queryCanvas()
-                            tick++
-                            delay(3000)
-                        }
-                    }
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    handleFrame(text)
-                }
-
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    webSocket.close(1000, null)
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (!opened.isCompleted) opened.complete(false)
-                    if (running) Log.d(TAG, "CC1 ws failure: ${t.message}")
-                    // A lost connection after a successful connect: mid-session drop
-                    // (firmware daemon crash / Wi-Fi) — worth reporting.
-                    if (running && connected) {
-                        connected = false
-                        EventNotifier.trackError("lan_cc1_ws_lost", t, mapOf("ip" to ip))
-                    }
-                }
-            })
-            val ok = withTimeoutOrNull(8_000) { opened.await() } ?: false
+            reconnectJob?.cancel()
+            reconnectJob = null
+            val ok = connectOnce(ip)
             if (!ok) {
                 EventNotifier.trackError(
                     "lan_cc1_monitor_connect_failed",
@@ -137,6 +95,98 @@ class LanPrintMonitorCC1 : PrintMonitor {
             }
             ok
         }
+
+    private suspend fun connectOnce(ip: String): Boolean {
+        val opened = CompletableDeferred<Boolean>()
+        var connected = false
+        try {
+            ws?.close(1000, null)
+        } catch (_: Exception) {}
+        val request = Request.Builder().url("ws://$ip:$CC1_WS_PORT/websocket").build()
+        ws = http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.i(TAG, "CC1 ws connected to $ip")
+                connected = true
+                EventNotifier.trackEvent("lan_cc1_monitor_connected", mapOf("ip" to ip))
+                opened.complete(true)
+                // Subscribe to status pushes and keep one-shot polls as a fallback:
+                // pushes go silent on some firmware states (idle, paused, …).
+                sendCmd(CMD_SUBSCRIBE, JSONObject().put("TimePeriod", 1000))
+                // Force an Attributes push (paused/errored states never auto-push):
+                // its FirmwareVersion gates the Canvas query (Cmd 324 needs FW > 1.1).
+                sendCmd(CMD_GET_ATTRIBUTES, JSONObject())
+                pollJob?.cancel()
+                pollJob = scope.launch {
+                    var tick = 0
+                    while (isActive) {
+                        sendCmd(CMD_GET_STATUS, JSONObject())
+                        // Canvas/filament rarely changes; refresh every ~30 s.
+                        if (canvasSupported && tick % 10 == 0) queryCanvas()
+                        tick++
+                        delay(3000)
+                    }
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleFrame(text)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (running && connected) {
+                    connected = false
+                    pollJob?.cancel()
+                    scheduleReconnect()
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (!opened.isCompleted) opened.complete(false)
+                if (running) Log.d(TAG, "CC1 ws failure: ${t.message}")
+                if (running && connected) {
+                    connected = false
+                    pollJob?.cancel()
+                    // CC1 stock firmware routinely closes idle WebSockets (~60 s) with EOFException.
+                    // Auto-reconnect seamlessly and only report unexpected non-transient failures.
+                    val isRoutineDrop =
+                        t is java.io.EOFException ||
+                            t is java.net.SocketException ||
+                            t is java.net.SocketTimeoutException
+                    if (isRoutineDrop) {
+                        EventNotifier.trackEvent(
+                            "lan_cc1_ws_reconnecting",
+                            mapOf("ip" to ip, "reason" to t.javaClass.simpleName),
+                        )
+                    } else {
+                        EventNotifier.trackError("lan_cc1_ws_lost", t, mapOf("ip" to ip))
+                    }
+                    scheduleReconnect()
+                }
+            }
+        })
+        return withTimeoutOrNull(8_000) { opened.await() } ?: false
+    }
+
+    private fun scheduleReconnect() {
+        if (!running || reconnectJob?.isActive == true) return
+        val ip = currentIp
+        if (ip.isBlank()) return
+        reconnectJob = scope.launch(Dispatchers.IO) {
+            val backoffs = longArrayOf(2000, 4000, 8000, 12000)
+            var attempt = 0
+            while (isActive && running) {
+                delay(backoffs[minOf(attempt, backoffs.lastIndex)])
+                if (!running) break
+                val ok = connectOnce(ip)
+                if (ok) break
+                attempt++
+            }
+        }
+    }
 
     private fun handleFrame(text: String) {
         val json = try { JSONObject(text) } catch (_: Exception) { return }
@@ -298,8 +348,10 @@ class LanPrintMonitorCC1 : PrintMonitor {
         autoResumeEnd = false
         pollJob?.cancel()
         controlRetryJob?.cancel()
+        reconnectJob?.cancel()
         pollJob = null
         controlRetryJob = null
+        reconnectJob = null
         try { ws?.close(1000, null) } catch (_: Exception) {}
         ws = null
         _status.value = null
@@ -321,19 +373,36 @@ class LanPrintMonitorCC1 : PrintMonitor {
         private fun requestId(): String =
             java.util.UUID.randomUUID().toString().replace("-", "").take(16)
 
+        data class OneShotResult(
+            val ok: Boolean,
+            val ack: Int? = null,
+            val reason: String = "",
+        )
+
+        internal fun friendlyStartPrintAck(ack: Int?): String =
+            when (ack) {
+                1 -> "Printer is busy — finish or stop the current job first (Ack 1)"
+                2 -> "Uploaded file wasn't found on the printer (Ack 2)"
+                3 -> "Printer file verification failed — please slice and try again (Ack 3)"
+                4 -> "Printer rejected the print command — check the printer screen (Ack 4)"
+                null -> "The printer didn't respond to the start command"
+                else -> "The printer rejected the print command (Ack $ack)"
+            }
+
         /**
-         * Open a short-lived SDCP WebSocket, send one command and wait for its Ack
+         * Open a short-lived SDCP WebSocket, send one command and wait for its matching Ack
          * (used for START_PRINT after upload, where no monitor is running yet).
          */
-        suspend fun oneShotCommand(
+        suspend fun oneShotCommandDetailed(
             ip: String,
             mainboard: String,
             cmd: Int,
             data: JSONObject,
             timeoutMs: Long = 12_000,
-        ): Boolean = withContext(Dispatchers.IO) {
+        ): OneShotResult = withContext(Dispatchers.IO) {
             val client = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).build()
-            val ack = CompletableDeferred<Boolean>()
+            val ack = CompletableDeferred<OneShotResult>()
+            val reqId = requestId()
             val listener = object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     val msg = JSONObject()
@@ -344,7 +413,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
                             JSONObject()
                                 .put("Cmd", cmd)
                                 .put("Data", data)
-                                .put("RequestID", requestId())
+                                .put("RequestID", reqId)
                                 .put("MainboardID", mainboard)
                                 .put("TimeStamp", System.currentTimeMillis())
                                 .put("From", 1),
@@ -355,22 +424,55 @@ class LanPrintMonitorCC1 : PrintMonitor {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val json = try { JSONObject(text) } catch (_: Exception) { return }
                     if (!json.optString("Topic").contains("/response/")) return
-                    val inner = json.optJSONObject("Data")?.optJSONObject("Data") ?: return
-                    if (inner.has("Ack") && !ack.isCompleted) ack.complete(inner.optInt("Ack") == 0)
+                    val outerData = json.optJSONObject("Data") ?: return
+                    val respCmd = outerData.optInt("Cmd", -1)
+                    val respReqId = outerData.optString("RequestID", "")
+                    if (respReqId.isNotEmpty() && respReqId != reqId && respCmd != cmd) return
+                    if (respCmd != -1 && respCmd != cmd) return
+                    val inner = outerData.optJSONObject("Data") ?: return
+                    if (inner.has("Ack") && !ack.isCompleted) {
+                        val code = inner.optInt("Ack", -1)
+                        ack.complete(
+                            OneShotResult(
+                                ok = code == 0,
+                                ack = code,
+                                reason = if (code == 0) "ok" else "ack_$code",
+                            ),
+                        )
+                    }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (!ack.isCompleted) ack.complete(false)
+                    if (!ack.isCompleted) {
+                        ack.complete(
+                            OneShotResult(
+                                ok = false,
+                                ack = null,
+                                reason = "${t.javaClass.simpleName}: ${t.message.orEmpty()}",
+                            ),
+                        )
+                    }
                 }
             }
             val webSocket = client.newWebSocket(
                 Request.Builder().url("ws://$ip:$CC1_WS_PORT/websocket").build(),
                 listener,
             )
-            val ok = withTimeoutOrNull(timeoutMs) { ack.await() } ?: false
+            val result =
+                withTimeoutOrNull(timeoutMs) { ack.await() }
+                    ?: OneShotResult(ok = false, ack = null, reason = "timeout")
             try { webSocket.close(1000, null) } catch (_: Exception) {}
-            ok
+            result
         }
+
+        /** Backwards-compatible boolean wrapper around [oneShotCommandDetailed]. */
+        suspend fun oneShotCommand(
+            ip: String,
+            mainboard: String,
+            cmd: Int,
+            data: JSONObject,
+            timeoutMs: Long = 12_000,
+        ): Boolean = oneShotCommandDetailed(ip, mainboard, cmd, data, timeoutMs).ok
 
         /**
          * Cmd 324 response: same canvas schema as the CC2's method 2005

@@ -3,6 +3,7 @@ package world.yemyat.slicepilot.model
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -32,6 +33,15 @@ class MeshData(
     val centerX get() = (minX + maxX) / 2f
     val centerY get() = (minY + maxY) / 2f
     val centerZ get() = (minZ + maxZ) / 2f
+
+    /** True when every bounding coordinate and span is finite and non-inverted. */
+    val hasFiniteBounds: Boolean
+        get() =
+            minX.isFinite() && maxX.isFinite() &&
+                minY.isFinite() && maxY.isFinite() &&
+                minZ.isFinite() && maxZ.isFinite() &&
+                maxX >= minX && maxY >= minY && maxZ >= minZ &&
+                (maxX - minX).isFinite() && (maxY - minY).isFinite() && (maxZ - minZ).isFinite()
 
     /** Always at least one part, so callers never branch on "is this a multi-part mesh". */
     val partsForRendering: List<MeshPart>
@@ -111,9 +121,9 @@ object StlParser {
             val rec = ByteArray(50)
             for (i in 0 until triCount) {
                 readFully(ins, rec)
-                val nx = leFloat(rec, 0)
-                val ny = leFloat(rec, 4)
-                val nz = leFloat(rec, 8)
+                val nx = sanitizeNormal(leFloat(rec, 0))
+                val ny = sanitizeNormal(leFloat(rec, 4))
+                val nz = sanitizeNormal(leFloat(rec, 8))
                 val x0 = leFloat(rec, 12)
                 val y0 = leFloat(rec, 16)
                 val z0 = leFloat(rec, 20)
@@ -123,6 +133,12 @@ object StlParser {
                 val x2 = leFloat(rec, 36)
                 val y2 = leFloat(rec, 40)
                 val z2 = leFloat(rec, 44)
+                if (!isValidCoord(x0) || !isValidCoord(y0) || !isValidCoord(z0) ||
+                    !isValidCoord(x1) || !isValidCoord(y1) || !isValidCoord(z1) ||
+                    !isValidCoord(x2) || !isValidCoord(y2) || !isValidCoord(z2)
+                ) {
+                    continue
+                }
                 if (seen!!.add(triKeyLong(x0, y0, z0, x1, y1, z1, x2, y2, z2))) {
                     faceNormals[f] = nx
                     faceNormals[f + 1] = ny
@@ -159,6 +175,9 @@ object StlParser {
                 }
             }
             seen = null
+            if (p == 0) {
+                return MeshData(FloatArray(0), FloatArray(0), IntArray(0), 0f, 0f, 0f, 0f, 0f, 0f)
+            }
             val fnArr = if (f == faceNormals.size) faceNormals else faceNormals.copyOf(f)
             val vertMap = LongIntMap(p / 3 * 2)
             val wpos = FloatArray(p)
@@ -290,6 +309,12 @@ object StlParser {
         return arrayOf(a, b, c).sorted().joinToString("|")
     }
 
+    private const val MAX_VALID_COORD = 1e9f
+
+    private fun isValidCoord(v: Float): Boolean = v.isFinite() && abs(v) <= MAX_VALID_COORD
+
+    private fun sanitizeNormal(v: Float): Float = if (v.isFinite()) v else 0f
+
     private fun r(v: Float): Long = Math.round((v * 1000).toDouble())
 
     private fun parseAscii(text: String): MeshData {
@@ -323,10 +348,11 @@ object StlParser {
                     cur.add(p[2])
                     cur.add(p[3])
                     if (cur.size == 9) {
-                        if (seen.add(triKey(cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7], cur[8]))) {
-                            faceNormals.add(nx)
-                            faceNormals.add(ny)
-                            faceNormals.add(nz)
+                        val allValid = (0 until 9).all { isValidCoord(cur[it]) }
+                        if (allValid && seen.add(triKey(cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], cur[6], cur[7], cur[8]))) {
+                            faceNormals.add(sanitizeNormal(nx))
+                            faceNormals.add(sanitizeNormal(ny))
+                            faceNormals.add(sanitizeNormal(nz))
                             for (k in 0 until 9) positions.add(cur[k])
                             for (k in 0 until 3) {
                                 val x = cur[k * 3]
@@ -345,6 +371,9 @@ object StlParser {
                 }
             }
         }
+        if (positions.isEmpty()) {
+            return MeshData(FloatArray(0), FloatArray(0), IntArray(0), 0f, 0f, 0f, 0f, 0f, 0f)
+        }
         val indices = IntArray(positions.size / 3) { it }
         val normals = smoothNormals(positions.toFloatArray(), indices, faceNormals.toFloatArray())
         return MeshData(positions.toFloatArray(), normals, indices, minX, minY, minZ, maxX, maxY, maxZ)
@@ -361,7 +390,7 @@ object StlParser {
             while (i < n && this[i] > ' ') i++
             if (i > start) {
                 val v = FastFloatParser.parseOrNaN(this, start, i)
-                out[count++] = if (v.isNaN()) 0f else v
+                out[count++] = if (v.isFinite()) v else 0f
             }
         }
         return out

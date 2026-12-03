@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -250,6 +251,131 @@ object CameraStream {
             report(reason, "${e.javaClass.simpleName}: ${e.message.orEmpty()}", e)
         } finally {
             try { conn.disconnect() } catch (_: Exception) {}
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * Poll a single-frame JPEG snapshot endpoint (e.g. Moonraker's `snapshot_url`) when the
+     * printer only advertises a non-MJPEG stream such as `webrtc-camerastreamer` or HLS.
+     */
+    fun snapshotFrames(
+        url: String,
+        intervalMs: Long = 500L,
+        onFinished: (StreamOutcome) -> Unit = {},
+    ): Flow<Bitmap> = flow {
+        val startedAt = System.currentTimeMillis()
+        var httpCode: Int? = null
+        var contentType: String? = null
+        var framesDecoded = 0
+        var decodeFailures = 0
+        var bytesRead = 0L
+        var firstFrameMs: Long? = null
+        var consecutiveErrors = 0
+        var finishedReported = false
+
+        fun report(reason: StreamFailureReason, errorMessage: String? = null, throwable: Throwable? = null) {
+            if (finishedReported) return
+            finishedReported = true
+            onFinished(
+                StreamOutcome(
+                    url = url,
+                    httpCode = httpCode,
+                    contentType = contentType,
+                    framesDecoded = framesDecoded,
+                    decodeFailures = decodeFailures,
+                    bytesRead = bytesRead,
+                    durationMs = System.currentTimeMillis() - startedAt,
+                    firstFrameMs = firstFrameMs,
+                    reason = reason,
+                    errorMessage = errorMessage,
+                    throwable = throwable,
+                ),
+            )
+        }
+
+        try {
+            while (true) {
+                val frameStarted = System.currentTimeMillis()
+                val conn = try {
+                    URL(url).openConnection() as HttpURLConnection
+                } catch (e: Exception) {
+                    report(StreamFailureReason.IO_ERROR, "Invalid snapshot URL: ${e.message}", e)
+                    return@flow
+                }
+                conn.connectTimeout = 5000
+                conn.readTimeout = 8000
+                conn.useCaches = false
+                var connected = false
+                try {
+                    conn.connect()
+                    connected = true
+                    httpCode = conn.responseCode
+                    contentType = conn.contentType
+                    if (httpCode !in 200..299) {
+                        report(StreamFailureReason.HTTP_ERROR, "HTTP $httpCode")
+                        return@flow
+                    }
+                    if (!isLikelyImageContentType(contentType)) {
+                        report(StreamFailureReason.UNEXPECTED_CONTENT_TYPE, "Unsupported Content-Type: $contentType")
+                        return@flow
+                    }
+                    val bytes = conn.inputStream.use { ins ->
+                        val out = ByteArrayOutputStream(64 * 1024)
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            if (out.size() + n > MAX_FRAME_BYTES) break
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                    bytesRead += bytes.size
+                    val bmp = try {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (bmp != null) {
+                        consecutiveErrors = 0
+                        if (firstFrameMs == null) firstFrameMs = System.currentTimeMillis() - startedAt
+                        framesDecoded++
+                        emit(bmp)
+                    } else {
+                        decodeFailures++
+                        consecutiveErrors++
+                        if (consecutiveErrors >= 3) {
+                            report(StreamFailureReason.DECODE_FAILED, "Failed to decode snapshot JPEG")
+                            return@flow
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    report(StreamFailureReason.CANCELLED)
+                    throw e
+                } catch (e: java.io.IOException) {
+                    consecutiveErrors++
+                    if (framesDecoded == 0 || consecutiveErrors >= 3) {
+                        val reason = when {
+                            framesDecoded > 0 -> StreamFailureReason.STREAM_DROPPED
+                            e is ConnectException -> StreamFailureReason.CONNECTION_REFUSED
+                            e is UnknownHostException || e is NoRouteToHostException -> StreamFailureReason.HOST_UNREACHABLE
+                            e is SocketTimeoutException ->
+                                if (connected) StreamFailureReason.READ_TIMEOUT else StreamFailureReason.CONNECT_TIMEOUT
+                            else -> StreamFailureReason.IO_ERROR
+                        }
+                        report(reason, "${e.javaClass.simpleName}: ${e.message.orEmpty()}", e)
+                        return@flow
+                    }
+                } finally {
+                    try { conn.disconnect() } catch (_: Exception) {}
+                }
+                val elapsed = System.currentTimeMillis() - frameStarted
+                val waitMs = (intervalMs - elapsed).coerceAtLeast(50L)
+                delay(waitMs)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            report(StreamFailureReason.CANCELLED)
+            throw e
         }
     }.flowOn(Dispatchers.IO)
 }
