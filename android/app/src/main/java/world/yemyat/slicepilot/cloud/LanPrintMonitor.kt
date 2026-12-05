@@ -4,17 +4,21 @@ import android.util.Log
 import com.hivemq.client.mqtt.MqttClient
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient
 import com.hivemq.client.mqtt.mqtt3.message.auth.Mqtt3SimpleAuth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -233,6 +237,14 @@ class LanPrintMonitor : PrintMonitor {
     private var pollJob: Job? = null
     private var reconnectJob: Job? = null
 
+    /**
+     * Serialises [start] and reconnects. Callers cancel a pending start and launch a new one
+     * (opening the Printer tab while the launch probe is still connecting), but a cancelled
+     * start keeps running until its next suspension point, so without this two of them build
+     * a connection at the same time and trample each other's [client] / [clientId].
+     */
+    private val connectMutex = Mutex()
+
     private var clientId = ""
     private var requestId = ""
     private var serial = ""
@@ -260,17 +272,22 @@ class LanPrintMonitor : PrintMonitor {
         accessCode: String,
     ): Boolean =
         withContext(Dispatchers.IO) {
-            shutdown()
-            if (ip.isBlank() || serialNumber.isBlank()) return@withContext false
-            lastIp = ip
-            serial = serialNumber
-            lastAccessCode = accessCode
-            _status.value = PrintStatus(state = PrintJobState.CONNECTING)
-            val ok = connectAndRegister(ip, serialNumber, accessCode)
-            if (!ok) {
+            connectMutex.withLock {
+                // A start that was cancelled while it waited for the previous one must not
+                // tear down the state of the start that replaced it.
+                ensureActive()
                 shutdown()
+                if (ip.isBlank() || serialNumber.isBlank()) return@withLock false
+                lastIp = ip
+                serial = serialNumber
+                lastAccessCode = accessCode
+                _status.value = PrintStatus(state = PrintJobState.CONNECTING)
+                val ok = connectAndRegister(ip, serialNumber, accessCode)
+                if (!ok) {
+                    shutdown()
+                }
+                ok
             }
-            ok
         }
 
     private suspend fun connectAndRegister(
@@ -287,10 +304,15 @@ class LanPrintMonitor : PrintMonitor {
         client = null
 
         val token = accessCode.ifBlank { LanPrintManager.CC2_DEFAULT_TOKEN }
-        clientId = "1_PC_" + (100000..999999).random()
-        requestId = clientId + "_req"
+        val thisClientId = "1_PC_" + (100000..999999).random()
+        val thisRequestId = thisClientId + "_req"
+        clientId = thisClientId
+        requestId = thisRequestId
 
         val registrations = ConcurrentLinkedQueue<String>()
+        // The connection this call owns. Cleanup below must only ever touch this one, never
+        // whatever [client] points at by then.
+        var mine: Mqtt3AsyncClient? = null
         return try {
             val auth =
                 Mqtt3SimpleAuth
@@ -298,7 +320,6 @@ class LanPrintMonitor : PrintMonitor {
                     .username(LanPrintManager.DEFAULT_MQTT_USER)
                     .password(token.toByteArray(Charsets.UTF_8))
                     .build()
-            val thisClientId = clientId
             val c =
                 MqttClient
                     .builder()
@@ -313,6 +334,7 @@ class LanPrintMonitor : PrintMonitor {
                             if (running) scheduleReconnect()
                         }
                     }.buildAsync()
+            mine = c
             client = c
 
             c
@@ -325,13 +347,13 @@ class LanPrintMonitor : PrintMonitor {
 
             c
                 .subscribeWith()
-                .topicFilter("elegoo/$serialNumber/$clientId/api_response")
+                .topicFilter("elegoo/$serialNumber/$thisClientId/api_response")
                 .callback { pub -> handlePayload(String(pub.payloadAsBytes, Charsets.UTF_8)) }
                 .send()
                 .get(5, TimeUnit.SECONDS)
             c
                 .subscribeWith()
-                .topicFilter("elegoo/$serialNumber/$requestId/register_response")
+                .topicFilter("elegoo/$serialNumber/$thisRequestId/register_response")
                 .callback { pub -> registrations.add(String(pub.payloadAsBytes, Charsets.UTF_8)) }
                 .send()
                 .get(5, TimeUnit.SECONDS)
@@ -345,9 +367,10 @@ class LanPrintMonitor : PrintMonitor {
             publish(
                 "elegoo/$serialNumber/api_register",
                 JSONObject()
-                    .put("client_id", clientId)
-                    .put("request_id", requestId)
+                    .put("client_id", thisClientId)
+                    .put("request_id", thisRequestId)
                     .toString(),
+                via = c,
             )
 
             val regDeadline = System.currentTimeMillis() + 5000
@@ -391,10 +414,13 @@ class LanPrintMonitor : PrintMonitor {
         } catch (e: Exception) {
             Log.d(TAG, "monitor connect failed for $ip: ${e.message}")
             try {
-                client?.disconnect()
+                mine?.disconnect()
             } catch (_: Exception) {
             }
-            client = null
+            if (client === mine) client = null
+            // Cancellation is not a failed connection: let it propagate instead of reporting
+            // `false`, which made the caller shut the monitor down a second time.
+            if (e is CancellationException) throw e
             false
         }
     }
@@ -414,7 +440,13 @@ class LanPrintMonitor : PrintMonitor {
                     delay(waitMs)
                     if (!isActive || !running) break
                     Log.i(TAG, "reconnecting LAN monitor to $ip (attempt ${attempt + 1})")
-                    if (connectAndRegister(ip, sn, code)) {
+                    val reconnected =
+                        connectMutex.withLock {
+                            // A start() that ran while this waited owns the connection now.
+                            if (!isActive || !running) return@launch
+                            connectAndRegister(ip, sn, code)
+                        }
+                    if (reconnected) {
                         Log.i(TAG, "LAN monitor reconnected to $ip")
                         break
                     }
@@ -600,8 +632,9 @@ class LanPrintMonitor : PrintMonitor {
     private fun publish(
         topic: String,
         payload: String,
+        via: Mqtt3AsyncClient? = client,
     ) {
-        val c = client ?: return
+        val c = via ?: return
         try {
             c
                 .publishWith()
