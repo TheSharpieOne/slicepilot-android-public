@@ -62,6 +62,7 @@ import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.SegmentedControl
 import world.yemyat.slicepilot.ui.theme.SwatchDot
 import world.yemyat.slicepilot.ui.theme.filamentColor
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class PrinterBrand(
     val id: String,
@@ -84,9 +85,9 @@ fun ConnectSheet(
     onAddPrinter: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val printers by vm.printers.collectAsState()
-    val filaments by vm.filaments.collectAsState()
-    val selectedPrinter by vm.selectedPrinterState.collectAsState()
+    val printers by vm.printers.collectAsStateWithLifecycle()
+    val filaments by vm.filaments.collectAsStateWithLifecycle()
+    val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
 
     var selectedBrand by rememberSaveable {
         mutableStateOf(supportedPrinterBrands.first().id)
@@ -260,8 +261,8 @@ private fun LocalNetworkSection(
     filaments: Map<String, world.yemyat.slicepilot.cloud.FilamentInfo>,
 ) {
     val ctx = LocalContext.current
-    val scanning by vm.lanScanning.collectAsState()
-    val lanPrinters by vm.lanPrinters.collectAsState()
+    val scanning by vm.lanScanning.collectAsStateWithLifecycle()
+    val lanPrinters by vm.lanPrinters.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         if (lanPrinters.isEmpty()) {
@@ -448,8 +449,8 @@ private fun LocalNetworkSection(
 
 @Composable
 private fun MoonrakerManualConnectCard(vm: AppViewModel) {
-    val connecting by vm.moonrakerConnecting.collectAsState()
-    val error by vm.moonrakerConnectError.collectAsState()
+    val connecting by vm.moonrakerConnecting.collectAsStateWithLifecycle()
+    val error by vm.moonrakerConnectError.collectAsStateWithLifecycle()
     var hostInput by rememberSaveable { mutableStateOf("") }
     var apiKeyInput by rememberSaveable { mutableStateOf("") }
     var showApiKey by rememberSaveable { mutableStateOf(false) }
@@ -538,7 +539,7 @@ private fun CloudSection(
     selectedPrinter: ConnectedPrinter?,
     onAddPrinter: () -> Unit = {},
 ) {
-    val demoMode by vm.demoModeState.collectAsState()
+    val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
     if (!vm.cloudLoggedIn) {
         var loginMethod by rememberSaveable { mutableIntStateOf(0) }
         var email by rememberSaveable { mutableStateOf(vm.savedCloudEmail) }

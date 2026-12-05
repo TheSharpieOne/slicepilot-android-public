@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +65,7 @@ import world.yemyat.slicepilot.ui.theme.MossGreen
 import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.SegmentedControl
 import world.yemyat.slicepilot.ui.theme.SettingsRow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * The Printer tab — the machine's home screen: identity, live job, live camera and
@@ -88,11 +90,11 @@ fun PrinterScreen(
     vm: AppViewModel,
     onOpenConnect: () -> Unit,
 ) {
-    val selectedPrinter by vm.selectedPrinterState.collectAsState()
-    val availablePrinters by vm.availablePrinters.collectAsState()
-    val status by vm.printStatus.collectAsState()
-    val demoMode by vm.demoModeState.collectAsState()
-    val selectedNozzle by vm.selectedNozzle.collectAsState()
+    val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
+    val availablePrinters by vm.availablePrinters.collectAsStateWithLifecycle()
+    val status by vm.printStatus.collectAsStateWithLifecycle()
+    val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
+    val selectedNozzle by vm.selectedNozzle.collectAsStateWithLifecycle()
     var controlsOpen by remember { mutableStateOf(false) }
 
     val printer = selectedPrinter
@@ -113,7 +115,7 @@ fun PrinterScreen(
     }
 
     val nozzleSizes = remember(printer?.model) { vm.nozzleSizesFor(printer?.model ?: "") }
-    val filaments by vm.filaments.collectAsState()
+    val filaments by vm.filaments.collectAsStateWithLifecycle()
     val filament =
         remember(printer, filaments) {
             printer?.let { p ->
@@ -432,9 +434,10 @@ private fun LiveCameraCard(
     vm: AppViewModel,
     demoMode: Boolean,
 ) {
-    val photos by vm.photos.collectAsState()
-    val cameraOn by vm.cameraOn.collectAsState()
-    val cameraError by vm.cameraError.collectAsState()
+    val photos by vm.photos.collectAsStateWithLifecycle()
+    val status by vm.printStatus.collectAsStateWithLifecycle()
+    val cameraOn by vm.cameraOn.collectAsStateWithLifecycle()
+    val cameraError by vm.cameraError.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshPhotos() }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -503,6 +506,24 @@ private fun LiveCameraCard(
                             modifier = Modifier.size(22.dp),
                         )
                     }
+                }
+            } else if (status?.cameraConnected == false) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.VideocamOff,
+                        null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "No camera detected on this printer",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             } else if (cameraError != null) {
                 Column(

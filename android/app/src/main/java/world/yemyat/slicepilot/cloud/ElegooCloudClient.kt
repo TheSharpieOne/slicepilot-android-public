@@ -41,7 +41,7 @@ sealed class CloudResult<out T> {
 
 class ElegooCloudClient(
     context: Context,
-    val auth: CloudAuthClient = CloudAuthClient(context),
+    val auth: CloudAuthClient = CloudAuthClient(context.applicationContext ?: context),
 ) {
     private val gateway: String
         get() =

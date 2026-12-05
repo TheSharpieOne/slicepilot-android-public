@@ -393,4 +393,30 @@ class LanPrintMonitorTest {
         val paused = LanPrintMonitor.mergePrintStatus(printing, packet)
         assertEquals(PrintJobState.PAUSED, paused.state)
     }
+
+    @Test
+    fun mergePrintStatusParsesAndRetainsCameraConnectedFlag() {
+        val noCam =
+            LanPrintMonitor.mergePrintStatus(
+                PrintStatus(),
+                JSONObject("""{"external_device": {"camera": false, "u_disk": false}}"""),
+            )
+        assertEquals(false, noCam.cameraConnected)
+
+        // Delta without external_device retains the previously reported cameraConnected state.
+        val delta =
+            LanPrintMonitor.mergePrintStatus(
+                noCam,
+                JSONObject("""{"heater_bed": {"temperature": 60.0}}"""),
+            )
+        assertEquals(false, delta.cameraConnected)
+
+        // Top-level camera_connected (numeric or boolean) updates the flag when attached.
+        val attached =
+            LanPrintMonitor.mergePrintStatus(
+                delta,
+                JSONObject("""{"camera_connected": 1}"""),
+            )
+        assertEquals(true, attached.cameraConnected)
+    }
 }

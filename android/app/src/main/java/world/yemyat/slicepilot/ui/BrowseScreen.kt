@@ -99,6 +99,7 @@ import world.yemyat.slicepilot.ui.theme.Space
 import world.yemyat.slicepilot.ui.theme.brandPrimaryGradient
 import java.net.HttpURLConnection
 import java.net.URL
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,9 +108,9 @@ fun ModelFindFeed(
     onSeeMore: (ModelSource) -> Unit,
     layoutSpec: FeedLayoutSpec = feedLayoutSpecFor(400),
 ) {
-    val st by browser.state.collectAsState()
+    val st by browser.state.collectAsStateWithLifecycle()
     // Listings the user kept ("My models") — cards show a filled star badge.
-    val favEntries by browser.favorites.entries.collectAsState()
+    val favEntries by browser.favorites.entries.collectAsStateWithLifecycle()
     val favListings =
         remember(favEntries) {
             favEntries
@@ -483,7 +484,7 @@ fun ModelDetailHost(
     browser: ModelBrowser,
     onModelDownloaded: () -> Unit = {},
 ): Boolean {
-    val st by browser.state.collectAsState()
+    val st by browser.state.collectAsStateWithLifecycle()
     val detail = st.detail
     val active = detail != null || st.loadingDetail
     BackHandler(enabled = active) { browser.closeDetail() }
@@ -494,8 +495,8 @@ fun ModelDetailHost(
         return true
     }
     if (detail != null) {
-        val favEntries by browser.favorites.entries.collectAsState()
-        val cloudMessage by vm.cloudMessage.collectAsState()
+        val favEntries by browser.favorites.entries.collectAsStateWithLifecycle()
+        val cloudMessage by vm.cloudMessage.collectAsStateWithLifecycle()
         val nexprintSignedIn = remember(cloudMessage, vm.cloudLoggedIn) { vm.cloudLoggedIn }
         val context = LocalContext.current
         var customizing by rememberSaveable(detail.listing.source, detail.listing.id) { mutableStateOf(false) }

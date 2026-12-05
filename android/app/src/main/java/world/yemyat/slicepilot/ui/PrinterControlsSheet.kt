@@ -57,6 +57,7 @@ import world.yemyat.slicepilot.ui.theme.ButtonRole
 import world.yemyat.slicepilot.ui.theme.ButtonSize
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Radius
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Everything that can be set on the machine, in one sheet: the job actions, the case
@@ -73,7 +74,7 @@ fun PrinterControlsSheet(
     vm: AppViewModel,
     onDismiss: () -> Unit,
 ) {
-    val status by vm.printStatus.collectAsState()
+    val status by vm.printStatus.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     ModalBottomSheet(

@@ -38,7 +38,8 @@ class MakerworldCustomizer(
     private val prefs: SharedPreferences,
     private val cacheDir: File,
 ) {
-    private val token: String get() = prefs.getString("bambu_token", "").orEmpty()
+    private val token: String
+        get() = world.yemyat.slicepilot.cloud.auth.SecureTokenStore.getString(prefs, "bambu_token").orEmpty()
 
     /** Active Bambu access token for MakerWorld cookie/bridge SSO (empty when signed out). */
     val accessToken: String get() = token
@@ -65,7 +66,10 @@ class MakerworldCustomizer(
         return JSONObject()
             .put("token", token)
             .put("accessToken", token)
-            .put("refreshToken", prefs.getString("bambu_refresh_token", "").orEmpty())
+            .put(
+                "refreshToken",
+                world.yemyat.slicepilot.cloud.auth.SecureTokenStore.getString(prefs, "bambu_refresh_token").orEmpty(),
+            )
             .put("expiresIn", 7200)
             .put("refreshExpiresIn", 2592000)
             .put("uidStr", uid)

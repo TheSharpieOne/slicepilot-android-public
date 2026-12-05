@@ -39,7 +39,7 @@ import org.json.JSONObject
  */
 class LanPrintMonitorCC1 : PrintMonitor {
 
-    private val http = OkHttpClient.Builder()
+    private val http = SharedHttpClient.base.newBuilder()
         .pingInterval(20, TimeUnit.SECONDS)
         .connectTimeout(6, TimeUnit.SECONDS)
         .build()
@@ -358,6 +358,11 @@ class LanPrintMonitorCC1 : PrintMonitor {
     }
 
     companion object {
+        private val oneShotHttp: OkHttpClient by lazy {
+            SharedHttpClient.base.newBuilder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .build()
+        }
         const val TAG = "Cc1Monitor"
         const val CC1_WS_PORT = 3030
         const val CMD_GET_STATUS = 0
@@ -400,7 +405,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
             data: JSONObject,
             timeoutMs: Long = 12_000,
         ): OneShotResult = withContext(Dispatchers.IO) {
-            val client = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).build()
+            val client = oneShotHttp
             val ack = CompletableDeferred<OneShotResult>()
             val reqId = requestId()
             val listener = object : WebSocketListener() {
@@ -529,7 +534,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
             mainboard: String,
             timeoutMs: Long = 10_000,
         ): FilamentInfo? = withContext(Dispatchers.IO) {
-            val client = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).build()
+            val client = oneShotHttp
             val done = CompletableDeferred<FilamentInfo?>()
             var webSocket: WebSocket? = null
             fun sendCmd(cmd: Int) {

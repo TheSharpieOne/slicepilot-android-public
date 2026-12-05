@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +75,7 @@ import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.SegmentedControl
 import java.io.File
 import java.util.Date
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * The Files tab: everything the app keeps on this device, in three shelves —
@@ -92,10 +94,10 @@ fun LibraryScreen(
     favorites: FavoritesStore,
     onFindModels: () -> Unit,
 ) {
-    val tab by vm.libraryTab.collectAsState()
-    val entries by favorites.entries.collectAsState()
-    val gcodes by vm.gcodeHistory.entries.collectAsState()
-    val photos by vm.photos.collectAsState()
+    val tab by vm.libraryTab.collectAsStateWithLifecycle()
+    val entries by favorites.entries.collectAsStateWithLifecycle()
+    val gcodes by vm.gcodeHistory.entries.collectAsStateWithLifecycle()
+    val photos by vm.photos.collectAsStateWithLifecycle()
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
@@ -319,6 +321,7 @@ private fun FileRow(
     detail: String,
     onClick: () -> Unit,
     onDelete: () -> Unit,
+    onShare: (() -> Unit)? = null,
     detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
     leading: @Composable () -> Unit,
@@ -359,6 +362,15 @@ private fun FileRow(
                 color = detailColor,
             )
         }
+        if (onShare != null) {
+            BrandIconButton(
+                icon = Icons.Filled.Share,
+                contentDescription = "Share G-code",
+                onClick = onShare,
+                size = 42.dp,
+                role = ButtonRole.Tonal,
+            )
+        }
         // Destructive rather than a plain grey circle: the row's own tap opens the
         // file, so the second tap has to say out loud that it deletes.
         BrandIconButton(
@@ -383,7 +395,7 @@ private fun SlicedGcode(
     compact: Boolean = true,
     onFindModels: () -> Unit,
 ) {
-    val history by vm.gcodeHistory.entries.collectAsState()
+    val history by vm.gcodeHistory.entries.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf<GcodeHistoryEntry?>(null) }
 
     val pending = confirmDelete
@@ -429,6 +441,7 @@ private fun SlicedGcode(
                 GcodeRow(
                     entry = entry,
                     onOpen = { vm.openGcodeFromHistory(entry) },
+                    onShare = { vm.shareGcodeFromHistory(entry) },
                     onDelete = { confirmDelete = entry },
                 )
             }
@@ -442,6 +455,7 @@ private fun SlicedGcode(
                 GcodeRow(
                     entry = entry,
                     onOpen = { vm.openGcodeFromHistory(entry) },
+                    onShare = { vm.shareGcodeFromHistory(entry) },
                     onDelete = { confirmDelete = entry },
                 )
             }
@@ -459,6 +473,7 @@ private fun SlicedGcode(
 private fun GcodeRow(
     entry: GcodeHistoryEntry,
     onOpen: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val missing = !File(entry.gcodePath).exists()
@@ -478,6 +493,7 @@ private fun GcodeRow(
             },
         enabled = !missing,
         onClick = onOpen,
+        onShare = if (!missing) onShare else null,
         onDelete = onDelete,
         leading = { FileTile(entry.thumbPath, Icons.Filled.Print) },
     )
@@ -539,7 +555,7 @@ private fun CameraPhotos(
     vm: AppViewModel,
     compact: Boolean = true,
 ) {
-    val photos by vm.photos.collectAsState()
+    val photos by vm.photos.collectAsStateWithLifecycle()
 
     if (photos.isEmpty()) {
         EmptyShelf(

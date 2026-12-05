@@ -1,5 +1,8 @@
 # Play Store listing
 
+**v1.13.2 (65) went to production at 100 % on 2026-12-05** (Play edit `03108897664952337977`, `inAppUpdatePriority: 3` flexible; internal upload edit `13010586077968586457`, bundle sha1 `091cef43f165be815a63060ca7fe1031846fdef7`, AGP 9.0.1, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes the v1.13.1 AGP 9.0 strict R8 full-mode startup crash where `firebase-components-18.0.0`'s consumer rule omitted `{ <init>(); }` on `ComponentRegistrar`, adds explicit `<init>()` keep rules for `ComponentRegistrar` & `VersionedParcelable`, hardens `TrackingBootstrap.ensure()` with `runCatching`, extends `verifyReleaseDexKeeps` to guard `CrashlyticsRegistrar` & `BarcodeRegistrar`, and verifies release APK startup + Crashlytics init on `pixel_tablet_api36` emulator).
+**v1.13.1 (64) is on the internal track since 2026-12-05** (Play edit `05095249582350996634`, bundle sha1 `0f42286a42ac76800ae9f0e692507c2687da1e10`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds one-tap "Next plate" continuation after multi-plate 3MF prints finish, tight visible-plate 3D preview & slicing camera framing for multi-plate 3MF files, AGP 9.0.1 / Gradle 9.1.0 / built-in Kotlin 2.2.10 R8 optimization upgrade, and `androidx.activity:1.13.0` Android 15+ `EdgeToEdgeApi35` + theme-synced edge-to-edge on top of v1.13.0).
+**v1.13.0 (63) is on the internal track since 2026-12-04** (Play edit `03494883788273464593`, bundle sha1 `d780e2bc9c2d2876ddc0c6bb859ad9f71f91aaa1`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds multi-plate 3MF plate picker, Auto-orient / lay flat solver, custom saved slicer presets in Advanced Settings, FileProvider G-code sharing on Preview & G-code shelf, AndroidKeyStore AES-256-GCM token encryption + backup/TLS rules, ViewModel/coroutine/OkHttp lifecycle fixes, Gradle 8.11/AGP 8.9/Kotlin 2.1/Compose BOM 2025.04 upgrade, automated JNI/DEX/16 KB ELF release guards, and androidTest smoke suite).
 **v1.12.2 (62) went to production at 100 % on 2026-12-03** (Play edit `00509817589758205609`, `inAppUpdatePriority: 3` flexible; bundle sha1 `c5902d32cdb34e4a9a85eb2a7dad6592d777e556`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; fixes the v1.12.1 NaN-bounds STL crash in `PrintSetupScreen`/`preview_parse.cpp`/`MeshData`/`ModelTransform`, cloud camera `ON_RESUME` auth race, Moonraker `webrtc-camerastreamer` MJPEG/snapshot fallback, CC1 LAN WebSocket auto-reconnect + structured Ack handling, CC2 `1009`/`1010` error mapping & control retry stop, 3MF UTF-8 BOM parsing, ZIP model import extraction, and `SliceForegroundService` back-to-back cancel wait).
 **v1.12.1 (61) went to production at 100 % on 2026-12-01** (Play edit `04576429223277992720`, `inAppUpdatePriority: 3` flexible; internal upload edit `02592490841189412895`, bundle sha1 `c49f35694322cea3adc2906bc2b9297378188f40`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; surfaces Scale, Rotate, Mirror, Move, and Face directly below the Print setup 3D preview with active transform badges and a labeled "Edit 3D" button, plus v1.12.0 model resizing and bed leveling).
 **v1.12.0 (60) is on the internal track since 2026-12-01** (Play edit `10825845352202344987`, bundle sha1 `54369da999c786b90b7347f0a9a325c5fa8ddba9`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds uniform & per-axis model/part resizing with Fit to plate plus pre-print Bed leveling for Centauri Carbon 1 & 2, standalone COSMOS/Moonraker Level bed calibration, and live "Leveling bed…" status).
@@ -79,6 +82,25 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 - Open STL/3MF files directly from your Files app
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
+
+## What's new (1.13.2)
+• Multi-plate 3MF printing: pick plates on Print setup, zoom-fit each plate cleanly in 3D preview, and jump straight to the next plate in one tap after a print finishes
+• Auto-orient (best flat base) in the 3D Face tool & custom saved slicer presets in Advanced settings
+• Share sliced G-code directly from Preview and the Files → G-code shelf
+• Upgraded Android 15+ edge-to-edge support, R8 optimization, and hardware-backed credential security
+
+## What's new (1.13.1)
+• Multi-plate 3MF printing: pick plates on Print setup, zoom-fit each plate cleanly in 3D preview, and jump straight to the next plate in one tap after a print finishes
+• Auto-orient (best flat base) in the 3D Face tool & custom saved slicer presets in Advanced settings
+• Share sliced G-code directly from Preview and the Files → G-code shelf
+• Upgraded Android 15+ edge-to-edge support, R8 optimization, and hardware-backed credential security
+
+## What's new (1.13.0)
+• Multi-plate 3MF picker: switch build plates on Print setup and slice one plate at a time
+• Auto-orient (best flat base): lay models or parts flat in one tap in the 3D Face tool
+• Custom saved slicer presets: save and reuse print overrides in Advanced settings
+• Share sliced G-code directly from G-code preview and the Files → G-code shelf
+• Hardware-backed credential encryption, smarter camera detection, and stability improvements
 
 ## What's new (1.12.2)
 • Fixed a crash when opening STL files with corrupted or non-finite coordinates

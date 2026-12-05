@@ -27,6 +27,7 @@ import world.yemyat.slicepilot.ui.theme.ButtonSize
 import world.yemyat.slicepilot.ui.theme.DetailRow
 import world.yemyat.slicepilot.ui.theme.SettingsRow
 import world.yemyat.slicepilot.ui.theme.Space
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * The slice step: what was picked, and the only place the slicer's own settings live.
@@ -41,13 +42,13 @@ import world.yemyat.slicepilot.ui.theme.Space
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SliceScreen(vm: AppViewModel) {
-    val config by vm.config.collectAsState()
-    val mesh by vm.mesh.collectAsState()
-    val quality by vm.setupQuality.collectAsState()
-    val plate by vm.setupPlate.collectAsState()
-    val material by vm.setupMaterial.collectAsState()
-    val printer by vm.selectedPrinterState.collectAsState()
-    val nozzle by vm.selectedNozzle.collectAsState()
+    val config by vm.config.collectAsStateWithLifecycle()
+    val mesh by vm.mesh.collectAsStateWithLifecycle()
+    val quality by vm.setupQuality.collectAsStateWithLifecycle()
+    val plate by vm.setupPlate.collectAsStateWithLifecycle()
+    val material by vm.setupMaterial.collectAsStateWithLifecycle()
+    val printer by vm.selectedPrinterState.collectAsStateWithLifecycle()
+    val nozzle by vm.selectedNozzle.collectAsStateWithLifecycle()
     var showAdvanced by remember { mutableStateOf(false) }
 
     val multiAssignments = remember(config.printer) { vm.activeMultiColourAssignments() }

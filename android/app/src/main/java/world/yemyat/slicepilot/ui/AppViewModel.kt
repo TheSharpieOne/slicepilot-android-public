@@ -37,9 +37,15 @@ import world.yemyat.slicepilot.model.GcodePreviewParser
 import world.yemyat.slicepilot.model.MeshData
 import world.yemyat.slicepilot.model.MeshDecimator
 import world.yemyat.slicepilot.model.ModelParser
+import world.yemyat.slicepilot.model.NextPlateAction
+import world.yemyat.slicepilot.model.NextPlateStore
 import world.yemyat.slicepilot.model.ProjectPrintSettings
 import world.yemyat.slicepilot.model.ProjectSettingsReader
 import world.yemyat.slicepilot.model.StlParser
+import world.yemyat.slicepilot.model.ThreeMFPlate
+import world.yemyat.slicepilot.model.ThreeMFPlateReader
+import world.yemyat.slicepilot.repo.CustomSlicePreset
+import world.yemyat.slicepilot.repo.CustomSlicePresetStore
 import world.yemyat.slicepilot.repo.GcodeHistoryEntry
 import world.yemyat.slicepilot.repo.GcodeHistoryStore
 import world.yemyat.slicepilot.tracking.EventNotifier
@@ -51,234 +57,11 @@ private const val DEMO_PRINTER_ID = "DEMO-CC2-001"
 private const val DEMO_MODEL_ASSET = "demo/test_cube.stl"
 private const val DEMO_MODEL_FILE = "test_cube.stl"
 
-data class SliceConfig(
-    val printer: String? = null,
-    val process: String? = null,
-    val filament: String? = null,
-    val filamentColor: String? = null,
-    val filamentTrayId: Int? = null,
-    val filamentCanvasId: Int? = null,
-    val supportEnabled: Boolean = false,
-    val supportStyle: String = "grid",
-    val supportFilament: String? = null,
-    /** Multi-material (Canvas / dual-nozzle): support material filament preset + Canvas spool. */
-    val supportFilamentPreset: String? = null,
-    val supportFilamentColor: String? = null,
-    val supportFilamentTrayId: Int? = null,
-    val supportFilamentCanvasId: Int? = null,
-    /** When true (default), use the support spool only on support interfaces to cut swaps & waste. */
-    val supportInterfaceOnly: Boolean = true,
-    val layerHeight: Float? = null,
-    val wallLoops: Int? = null,
-    val topShellLayers: Int? = null,
-    val bottomShellLayers: Int? = null,
-    val infillDensity: Int? = null,
-    val infillPattern: String? = null,
-    val adhesion: String = "auto",
-    val brimWidth: Int? = null,
-    val seamPosition: String = "aligned",
-    val ironing: Boolean = false,
-    val supportOnPlateOnly: Boolean = false,
-    val supportThresholdAngle: Int? = null,
-    val supportZDistance: Float? = null,
-    val wallSpeed: Int? = null,
-    val infillSpeed: Int? = null,
-    val travelSpeed: Int? = null,
-)
-
-internal fun resolveSupportMachineProfile(
-    profile: String,
-    model: String,
-    availablePresets: Collection<String>,
-): String {
-    val isCC2 =
-        model.contains("Carbon 2", true) || model.contains("CC2", true) ||
-            profile.contains("Carbon 2", true)
-    if (isCC2) {
-        val single = profile.replace(Regex("(\\d\\.\\d)(\\+\\d\\.\\d|C) nozzle"), "$1 nozzle")
-        return if (single in availablePresets) single else profile
-    }
-    val m = Regex("(\\d\\.\\d) nozzle").find(profile) ?: return profile
-    val target = profile.replace(m.value, "${m.groupValues[1]}C nozzle")
-    return if (target in availablePresets) target else profile
-}
-
-internal fun buildSupportFilamentOverrides(interfaceOnly: Boolean): String =
-    buildString {
-        if (interfaceOnly) {
-            appendLine("support_filament=0")
-            appendLine("support_interface_filament=2")
-        } else {
-            appendLine("support_filament=2")
-            appendLine("support_interface_filament=2")
-        }
-        // Prime tower stabilizes nozzle pressure after material swaps; let the printer profile
-        // govern `purge_in_prime_tower` (0 on CC2, which flushes via M6211 into the waste chute).
-        appendLine("enable_prime_tower=1")
-    }
-
-/**
- * INI overrides for the Adhesion setting.
- *
- * libslic3r defaults `brim_type` to `auto_brim`, which ignores `brim_width=0` and still
- * generates a brim for tall or small-footprint parts (`Print.hpp::has_brim` / `Brim.cpp`).
- * Every non-auto mode therefore sets `brim_type` explicitly, and `"skirt"` also sets
- * `skirt_loops` because the Elegoo base presets default `skirt_loops=0`.
- */
-internal fun buildAdhesionOverrides(
-    adhesion: String,
-    brimWidth: Int?,
-): String =
-    buildString {
-        when (adhesion) {
-            "none" -> {
-                appendLine("brim_type=no_brim")
-                appendLine("brim_width=0")
-                appendLine("raft_layers=0")
-                appendLine("skirt_loops=0")
-                appendLine("skirt_height=0")
-            }
-
-            "skirt" -> {
-                appendLine("brim_type=no_brim")
-                appendLine("brim_width=0")
-                appendLine("raft_layers=0")
-                appendLine("skirt_loops=2")
-                appendLine("skirt_height=2")
-            }
-
-            "brim" -> {
-                appendLine("brim_type=outer_only")
-                appendLine("brim_width=${brimWidth ?: 5}")
-                appendLine("raft_layers=0")
-                appendLine("skirt_loops=0")
-                appendLine("skirt_height=0")
-            }
-
-            "raft" -> {
-                appendLine("brim_type=no_brim")
-                appendLine("brim_width=0")
-                appendLine("raft_layers=2")
-                appendLine("skirt_loops=0")
-                appendLine("skirt_height=0")
-            }
-        }
-    }
-
-data class MaterialOption(
-    val label: String,
-    val profile: String,
-    val colorHex: String?,
-    val trayId: Int? = null,
-    val canvasId: Int? = null,
-) {
-    val key: String
-        get() =
-            if (trayId != null) {
-                "$profile|tray:$trayId|canvas:$canvasId"
-            } else {
-                "$profile|" + (colorHex ?: "")
-            }
-}
-
-data class ConnectedPrinter(
-    val id: String,
-    val name: String,
-    val model: String,
-    val online: Boolean = true,
-    val isLocal: Boolean = false,
-    val ip: String? = null,
-    val serial: String? = null,
-    val cloudPrinter: CloudPrinter? = null,
-    val lanPrinter: world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter? = null,
-)
-
-fun CloudPrinter.toConnectedPrinter(): ConnectedPrinter =
-    ConnectedPrinter(
-        id = this.id,
-        name = this.name,
-        model = this.model,
-        online = this.online,
-        isLocal = false,
-        cloudPrinter = this,
-    )
-
-fun world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter.toConnectedPrinter(): ConnectedPrinter =
-    ConnectedPrinter(
-        id = this.serial.ifBlank { this.ip },
-        name = this.name.ifBlank { this.model.ifBlank { "Centauri Carbon 2" } },
-        model = this.model.ifBlank { "Centauri Carbon 2" },
-        online = true,
-        isLocal = true,
-        ip = this.ip,
-        serial = this.serial,
-        lanPrinter = this,
-    )
-
-sealed class Screen {
-    data object Home : Screen()
-
-    data object Library : Screen()
-
-    data object Printer : Screen()
-
-    data object PrintSetup : Screen()
-
-    data object Slice : Screen()
-
-    data object Slicing : Screen()
-
-    data object Preview : Screen()
-
-    data object Printing : Screen()
-
-    data object DeviceStatus : Screen()
-
-    data object CameraFull : Screen()
-}
-
-/** Explicit, R8-safe screen name for GA4 `screen_view` reporting. */
-val Screen.analyticsName: String
-    get() =
-        when (this) {
-            Screen.Home -> "Home"
-            Screen.Library -> "Files"
-            Screen.Printer -> "Printer"
-            Screen.PrintSetup -> "PrintSetup"
-            Screen.Slice -> "Slice"
-            Screen.Slicing -> "Slicing"
-            Screen.Preview -> "Preview"
-            Screen.Printing -> "Printing"
-            Screen.DeviceStatus -> "DeviceStatus"
-            Screen.CameraFull -> "CameraFull"
-        }
-
-/** What a screen is called when another screen offers to go back to it. */
-val Screen.backLabel: String
-    get() =
-        when (this) {
-            Screen.Library -> "Files"
-            Screen.Printer -> "Printer"
-            Screen.PrintSetup -> "print setup"
-            Screen.Slice -> "slice"
-            Screen.Home -> "home"
-            else -> "back"
-        }
-
-/** The Files tab's two shelves: models the app kept, and pictures it took. */
-enum class LibraryTab(
-    val label: String,
-) {
-    MODELS("Models"),
-    GCODE("G-code"),
-    PHOTOS("Photos"),
-}
-
 class AppViewModel(
     private val cloud: ElegooCloudClient,
     private val cacheDir: File,
     private val prefs: android.content.SharedPreferences,
-    private val context: Context,
+    context: Context,
     private val initialOpenPreviewGcodePath: String? = null,
     private val initialOpenPreviewModelPath: String? = null,
     private val initialOpenPrintMonitor: Boolean = false,
@@ -286,11 +69,33 @@ class AppViewModel(
     /** Print control tapped on the notification when no ViewModel was alive to receive it. */
     private val initialPrintAction: String? = null,
 ) : ViewModel() {
+    /** Always pin to applicationContext so ViewModel never leaks a destroyed Activity. */
+    private val context: Context = context.applicationContext ?: context
     private val _screen = MutableStateFlow<Screen>(Screen.Home)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
 
     /** Every g-code the app has sliced, so a slice outlives the model it was cut from. */
     val gcodeHistory = GcodeHistoryStore(context)
+
+    /** User-saved named slicer setting presets (Advanced Settings). */
+    private val customPresetStore = CustomSlicePresetStore(prefs)
+    val customPresets: StateFlow<List<CustomSlicePreset>> = customPresetStore.presets
+
+    fun saveCustomPreset(name: String): CustomSlicePreset? {
+        val saved = customPresetStore.save(name, _config.value) ?: return null
+        EventNotifier.trackEvent("custom_preset_saved", mapOf("count" to customPresets.value.size.toString()))
+        return saved
+    }
+
+    fun applyCustomPreset(preset: CustomSlicePreset) {
+        updateConfig(preset.applyTo(_config.value))
+        EventNotifier.trackEvent("custom_preset_applied", mapOf("name" to preset.name))
+    }
+
+    fun deleteCustomPreset(preset: CustomSlicePreset) {
+        customPresetStore.delete(preset.id)
+        EventNotifier.trackEvent("custom_preset_deleted")
+    }
 
     /**
      * Draw the previews the g-code shelf is missing, off the main thread: parsing a g-code
@@ -532,7 +337,65 @@ class AppViewModel(
     private val _selectedPart = MutableStateFlow(0)
     val selectedPart: StateFlow<Int> = _selectedPart.asStateFlow()
 
-    /** Lay every piece out on a plateW×plateH plate, preserving any user rotation/mirror/scale. */
+    /** Plates defined in a multi-plate `.3mf` (empty for STL or single-plate 3MF). */
+    private val _modelPlates = MutableStateFlow<List<ThreeMFPlate>>(emptyList())
+    val modelPlates: StateFlow<List<ThreeMFPlate>> = _modelPlates.asStateFlow()
+
+    /** Active 0-based index into [modelPlates], or null when showing all parts across plates. */
+    private val _selectedPlateIndex = MutableStateFlow<Int?>(null)
+    val selectedPlateIndex: StateFlow<Int?> = _selectedPlateIndex.asStateFlow()
+
+    /** Next unprinted plate of a multi-plate `.3mf`, shown on the Print Finished / Device Status screen. */
+    private val _nextPlateAfterPrint = MutableStateFlow(NextPlateStore.restore(prefs))
+    val nextPlateAfterPrint: StateFlow<NextPlateAction?> = _nextPlateAfterPrint.asStateFlow()
+
+    /** Plate index requested when reopening a multi-plate `.3mf` from [openNextPlateAfterPrint]. */
+    @Volatile
+    private var pendingInitialPlateIndex: Int? = null
+
+    /**
+     * Switch which plate of a multi-plate `.3mf` is active on the build plate.
+     * Passing `null` includes every part across all plates.
+     */
+    fun selectModelPlate(
+        plateIndex: Int?,
+        plateW: Float,
+        plateH: Float,
+    ) {
+        val mesh = _mesh.value ?: return
+        val plates = _modelPlates.value
+        if (plates.size < 2 || mesh.parts.size < 2) return
+        if (plateIndex == null) {
+            _selectedPlateIndex.value = null
+            _partsSkipped.value = emptySet()
+            _selectedPart.value = 0
+            arrangeParts(plateW, plateH)
+            EventNotifier.trackEvent("model_plate_selected", mapOf("plate" to "all", "plates" to plates.size.toString()))
+            return
+        }
+        val plate = plates.getOrNull(plateIndex) ?: return
+        _selectedPlateIndex.value = plateIndex
+        _partsSkipped.value = mesh.parts.indices.filterTo(HashSet()) { it !in plate.partIndices }
+        _selectedPart.value = plate.partIndices.minOrNull() ?: 0
+        _partPoses.value =
+            world.yemyat.slicepilot.model.PartPlacement.centerPartsOnPlate(
+                parts = mesh.parts,
+                includedIndices = plate.partIndices,
+                plateW = plateW,
+                plateH = plateH,
+                currentPoses = _partPoses.value?.takeIf { it.size == mesh.parts.size },
+            )
+        EventNotifier.trackEvent(
+            "model_plate_selected",
+            mapOf(
+                "plate" to plate.id.toString(),
+                "parts" to plate.partIndices.size.toString(),
+                "plates" to plates.size.toString(),
+            ),
+        )
+    }
+
+    /** Lay active pieces out on a plateW×plateH plate, preserving any user rotation/mirror/scale. */
     fun arrangeParts(
         plateW: Float,
         plateH: Float,
@@ -540,8 +403,14 @@ class AppViewModel(
         val mesh = _mesh.value ?: return
         if (mesh.parts.size < 2) return
         val existing = _partPoses.value?.takeIf { it.size == mesh.parts.size }
+        val active = mesh.parts.indices.filterTo(HashSet()) { it !in _partsSkipped.value }
         _partPoses.value =
-            if (existing != null) {
+            if (active.isNotEmpty() && active.size < mesh.parts.size) {
+                world.yemyat.slicepilot.model.PartPlacement
+                    .packedSubsetPoses(mesh.parts, active, plateW, plateH, currentPoses = existing)
+                    ?: world.yemyat.slicepilot.model.PartPlacement
+                        .centerPartsOnPlate(mesh.parts, active, plateW, plateH, currentPoses = existing)
+            } else if (existing != null) {
                 world.yemyat.slicepilot.model.PartPlacement
                     .packedPoses(mesh.parts, plateW, plateH, currentPoses = existing)
                     ?: world.yemyat.slicepilot.model.PartPlacement
@@ -588,11 +457,17 @@ class AppViewModel(
         _selectedPart.value = index
     }
 
-    /** Drop the per-piece layout, e.g. when a different model is selected. */
+    /** Drop the per-piece layout while preserving any multi-plate definitions for the current file. */
     fun clearPartPoses() {
         _partPoses.value = null
         _partsSkipped.value = emptySet()
         _selectedPart.value = 0
+        _selectedPlateIndex.value = null
+    }
+
+    private fun clearModelPlates() {
+        _modelPlates.value = emptyList()
+        _selectedPlateIndex.value = null
     }
 
     /**
@@ -1101,6 +976,9 @@ class AppViewModel(
             .putInt("print_session_port", port)
             .putString("print_session_cloud_id", sp.cloudPrinter?.id ?: sp.id)
             .apply()
+        val nextPlate = NextPlateStore.computeNext(modelPath, _modelPlates.value, _selectedPlateIndex.value)
+        _nextPlateAfterPrint.value = nextPlate
+        NextPlateStore.save(prefs, nextPlate)
     }
 
     /**
@@ -1211,8 +1089,10 @@ class AppViewModel(
             }
         if (monitorRunning) {
             // Monitor already live (kept alive from a previous open): the status flow
-            // emits nothing new, so start the camera right here.
-            if (autoCameraPending && _printStatus.value?.live == true && !_cameraOn.value) {
+            // emits nothing new, so start the camera right here unless the printer reports
+            // no camera attached (e.g. open-frame Centauri 2 without the optional camera kit).
+            val st = _printStatus.value
+            if (autoCameraPending && st?.live == true && st.cameraConnected != false && !_cameraOn.value) {
                 autoCameraPending = false
                 startCamera()
             }
@@ -1492,6 +1372,63 @@ class AppViewModel(
         }
         EventNotifier.trackEvent("gcode_history_deleted", mapOf("model" to entry.modelName))
     }
+
+    /** Shares a sliced `.gcode` file to other apps (USB/SD managers, messaging, OctoApp, etc.). */
+    fun shareGcodeFile(
+        file: File,
+        displayName: String? = null,
+        source: String = "preview",
+    ): Boolean {
+        val name = world.yemyat.slicepilot.repo.GcodeShareHelper.suggestedFileName(displayName ?: file.name)
+        if (!world.yemyat.slicepilot.repo.GcodeShareHelper.isShareableFile(file, cacheDir, context.filesDir)) {
+            _cloudMessage.value = "G-code file is no longer available"
+            return false
+        }
+        val uri =
+            try {
+                androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file,
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("AppViewModel", "Could not build FileProvider URI for $name", e)
+                _cloudMessage.value = "Couldn't share G-code"
+                return false
+            }
+        return try {
+            val chooser =
+                world.yemyat.slicepilot.repo.GcodeShareHelper
+                    .buildShareChooserIntent(uri, name)
+            context.startActivity(chooser)
+            EventNotifier.trackEvent(
+                "gcode_shared",
+                mapOf("source" to source, "size_kb" to (file.length() / 1024L).toString()),
+            )
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("AppViewModel", "Could not open G-code share sheet", e)
+            _cloudMessage.value = "No app available to share G-code"
+            false
+        }
+    }
+
+    /** Waits for any in-flight slice archival to settle, then opens the Android share sheet for the active G-code. */
+    fun shareCurrentGcode() {
+        viewModelScope.launch {
+            awaitSliceFinalized()
+            val path = gcodePath
+            if (path.isNullOrBlank()) {
+                _cloudMessage.value = "No sliced G-code to share"
+                return@launch
+            }
+            shareGcodeFile(File(path), suggestedGcodeName, source = "preview")
+        }
+    }
+
+    /** Shares a previously sliced G-code directly from the Files → G-code shelf. */
+    fun shareGcodeFromHistory(entry: GcodeHistoryEntry): Boolean =
+        shareGcodeFile(File(entry.gcodePath), entry.modelName, source = "history")
 
     /**
      * Load the gallery, newest first. The app's own folder is the source of truth;
@@ -1856,7 +1793,11 @@ class AppViewModel(
                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         return try {
-            context.startActivity(android.content.Intent.createChooser(send, photo.name))
+            val chooser =
+                android.content.Intent.createChooser(send, photo.name).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            context.startActivity(chooser)
             EventNotifier.trackEvent("camera_photo_shared", mapOf("name" to photo.name))
             true
         } catch (e: Exception) {
@@ -1886,11 +1827,25 @@ class AppViewModel(
         val ip = sp.ip ?: sp.lanPrinter?.ip
         if (sp.isLocal) {
             if (ip.isNullOrBlank()) return
-            _cameraError.value = null
-            _cameraOn.value = true
             val protocol =
                 sp.lanPrinter?.protocol
                     ?: world.yemyat.slicepilot.cloud.PrinterProtocol.fromString(null, sp.model)
+            if (_printStatus.value?.cameraConnected == false) {
+                _cameraError.value = "No camera detected on this printer"
+                EventNotifier.trackEvent(
+                    "camera_unavailable",
+                    mapOf(
+                        "printer" to sp.name,
+                        "model" to sp.model,
+                        "transport" to "lan",
+                        "protocol" to protocol.name,
+                        "reason" to "NO_CAMERA_CONNECTED",
+                    ),
+                )
+                return
+            }
+            _cameraError.value = null
+            _cameraOn.value = true
             EventNotifier.trackEvent(
                 "printer_camera_on",
                 mapOf(
@@ -2011,9 +1966,15 @@ class AppViewModel(
                                 put("message", out?.errorMessage.orEmpty().take(200))
                                 putAll(monitor.cameraDiagnostics())
                             }
-                        // Group under CameraStreamFailedException via null throwable so routine
-                        // LAN ConnectException doesn't splinter into a separate Crashlytics issue.
-                        EventNotifier.trackError(errorName, null, props)
+                        // Routine LAN reachability failures (printer has no camera service on :8080,
+                        // offline, or connect timeout) are printer/network conditions rather than app
+                        // bugs — record them in analytics without reopening Crashlytics non-fatals.
+                        if (out?.reason?.isExpectedNetworkUnreachable == true) {
+                            EventNotifier.trackEvent(errorName, props)
+                        } else {
+                            // Group format/HTTP/decode/drop bugs under CameraStreamFailedException.
+                            EventNotifier.trackError(errorName, null, props)
+                        }
                         _cameraError.value =
                             when (out?.reason) {
                                 world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.UNEXPECTED_CONTENT_TYPE ->
@@ -2029,6 +1990,19 @@ class AppViewModel(
                     }
                 }
         } else {
+            if (_printStatus.value?.cameraConnected == false) {
+                _cameraError.value = "No camera detected on this printer"
+                EventNotifier.trackEvent(
+                    "camera_unavailable",
+                    mapOf(
+                        "printer" to sp.name,
+                        "model" to sp.model,
+                        "transport" to "cloud",
+                        "reason" to "NO_CAMERA_CONNECTED",
+                    ),
+                )
+                return
+            }
             _cameraError.value = null
             startCloudCamera(sp)
         }
@@ -2279,6 +2253,7 @@ class AppViewModel(
         viewModelScope.launch {
             _printStatus.collect { st ->
                 if (autoCameraPending && st?.live == true &&
+                    st.cameraConnected != false &&
                     (
                         _screen.value == Screen.DeviceStatus || _screen.value == Screen.Printing ||
                             _screen.value == Screen.Printer || _screen.value == Screen.CameraFull
@@ -2699,8 +2674,63 @@ class AppViewModel(
         _modelError.value = null
         _cloudMessage.value = null
         _pendingModelPath.value = null
+        _nextPlateAfterPrint.value = null
+        NextPlateStore.clear(prefs)
         clearModel()
         _screen.value = Screen.Home
+    }
+
+    /**
+     * Jumps directly from a finished plate of a multi-plate `.3mf` to Print setup with the
+     * next plate selected and centered on the build plate (works both in-memory and after
+     * process death during a long print).
+     */
+    fun openNextPlateAfterPrint() {
+        val next = _nextPlateAfterPrint.value ?: return
+        _nextPlateAfterPrint.value = null
+        NextPlateStore.clear(prefs)
+
+        printRetryGcodeAfterCode = null
+        printSimJob?.cancel()
+        printSimJob = null
+        _printSim.value = PrintSimState()
+        stopCamera()
+        val state = _printStatus.value?.state
+        if (state == null || state.isTerminal) stopPrintMonitoring()
+        _modelError.value = null
+        _cloudMessage.value = null
+        _pendingModelPath.value = null
+
+        EventNotifier.trackEvent(
+            "print_next_plate_opened",
+            mapOf(
+                "plate_index" to (next.nextPlateIndex + 1).toString(),
+                "total_plates" to next.totalPlates.toString(),
+            ),
+        )
+
+        val currentMesh = _mesh.value
+        val currentPlates = _modelPlates.value
+        if (modelPath == next.modelPath && currentMesh != null && next.nextPlateIndex in currentPlates.indices) {
+            val targetPlate = currentPlates[next.nextPlateIndex]
+            _selectedPlateIndex.value = next.nextPlateIndex
+            _partsSkipped.value = currentMesh.parts.indices.filterTo(HashSet()) { it !in targetPlate.partIndices }
+            _selectedPart.value = targetPlate.partIndices.minOrNull() ?: 0
+            _partPoses.value = null
+            _gcodePreview.value = null
+            _gcodeStats.value = null
+            gcodePath = null
+            openPrintSetup()
+            return
+        }
+
+        if (File(next.modelPath).isFile) {
+            pendingInitialPlateIndex = next.nextPlateIndex
+            onModelPicked(next.modelPath)
+        } else {
+            _cloudMessage.value = "Original 3MF file is no longer cached — open it again to print ${next.nextPlateName}"
+            _screen.value = Screen.Home
+        }
     }
 
     private val mqtt =
@@ -2950,7 +2980,7 @@ class AppViewModel(
 
     /** Stored code for [printer], blank when the printer uses the default (123456). */
     fun storedAccessCode(p: world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter): String =
-        prefs.getString(accessCodeKey(p), "").orEmpty()
+        world.yemyat.slicepilot.cloud.auth.SecureTokenStore.getString(prefs, accessCodeKey(p)).orEmpty()
 
     /** Ask for the code of the currently selected local printer (card button). */
     fun requestAccessCodeEntry() {
@@ -2980,7 +3010,7 @@ class AppViewModel(
     ) {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return
-        prefs.edit().putString(accessCodeKey(printer), trimmed).apply()
+        world.yemyat.slicepilot.cloud.auth.SecureTokenStore.putString(prefs, accessCodeKey(printer), trimmed)
         _accessCodePrompt.value = null
         _cloudMessage.value = "Access code saved"
         EventNotifier.trackEvent(
@@ -3873,6 +3903,7 @@ class AppViewModel(
         resetModelTransform()
         _modelError.value = null
         _modelFilamentInfo.value = null
+        clearModelPlates()
         _amsSlotOverrides.value = emptyMap()
         _multiColourEnabled.value = amsCapablePrinter()
         _screen.value = Screen.Home
@@ -3918,6 +3949,28 @@ class AppViewModel(
                             "triangles" to (m.indices.size / 3),
                         ),
                     )
+                    val plates =
+                        if (ext == "3mf" && m.parts.size > 1) {
+                            withContext(Dispatchers.Default) { ThreeMFPlateReader.read(file, m.parts.size) }
+                        } else {
+                            emptyList()
+                        }
+                    _modelPlates.value = plates
+                    if (plates.size > 1) {
+                        val initialIdx = pendingInitialPlateIndex?.takeIf { it in plates.indices } ?: 0
+                        pendingInitialPlateIndex = null
+                        val activePlate = plates[initialIdx]
+                        _selectedPlateIndex.value = initialIdx
+                        _partsSkipped.value = m.parts.indices.filterTo(HashSet()) { it !in activePlate.partIndices }
+                        _selectedPart.value = activePlate.partIndices.minOrNull() ?: 0
+                        EventNotifier.trackEvent(
+                            "model_multi_plate_detected",
+                            mapOf("plates" to plates.size.toString(), "parts" to m.parts.size.toString()),
+                        )
+                    } else {
+                        pendingInitialPlateIndex = null
+                        _selectedPlateIndex.value = null
+                    }
                     _mesh.value = m
                     val settings = withContext(Dispatchers.Default) { ProjectSettingsReader.read(file) }
                     applyProjectPrintSettings(settings)
@@ -3999,6 +4052,7 @@ class AppViewModel(
         modelPath = null
         _mesh.value = null
         _modelFilamentInfo.value = null
+        clearModelPlates()
         _amsSlotOverrides.value = emptyMap()
         _gcodePreview.value = null
         _gcodeStats.value = null

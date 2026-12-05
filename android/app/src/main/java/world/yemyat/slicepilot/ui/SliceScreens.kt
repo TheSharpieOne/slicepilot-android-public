@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,19 +39,20 @@ import world.yemyat.slicepilot.preview.ModelPreviewView
 import world.yemyat.slicepilot.ui.components.SharedAndroidView
 import world.yemyat.slicepilot.ui.theme.*
 import kotlin.math.max
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun SlicingScreen(vm: AppViewModel) {
-    val progress by vm.sliceProgress.collectAsState()
-    val status by vm.sliceStatus.collectAsState()
+    val progress by vm.sliceProgress.collectAsStateWithLifecycle()
+    val status by vm.sliceStatus.collectAsStateWithLifecycle()
     var showCancelConfirm by remember { mutableStateOf(false) }
     // Intercept the system back gesture/button while slicing: ask first.
     androidx.activity.compose.BackHandler(enabled = !showCancelConfirm) { showCancelConfirm = true }
-    val mesh by vm.mesh.collectAsState()
-    val modelTransform by vm.modelTransform.collectAsState()
-    val partPoses by vm.partPoses.collectAsState()
-    val partsSkipped by vm.partsSkipped.collectAsState()
-    val selectedPart by vm.selectedPart.collectAsState()
+    val mesh by vm.mesh.collectAsStateWithLifecycle()
+    val modelTransform by vm.modelTransform.collectAsStateWithLifecycle()
+    val partPoses by vm.partPoses.collectAsStateWithLifecycle()
+    val partsSkipped by vm.partsSkipped.collectAsStateWithLifecycle()
+    val selectedPart by vm.selectedPart.collectAsStateWithLifecycle()
     val reveal by animateFloatAsState(
         targetValue = progress,
         animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
@@ -63,7 +65,7 @@ fun SlicingScreen(vm: AppViewModel) {
         stalled = true
     }
     val context = LocalContext.current
-    val config by vm.config.collectAsState()
+    val config by vm.config.collectAsStateWithLifecycle()
     val bedHalf =
         remember(config.printer) {
             val v = printVolumeForProfile(context, config.printer ?: "") ?: Triple(256f, 256f, 256f)
@@ -237,13 +239,14 @@ fun SlicePreviewScreen(
     vm: AppViewModel,
     preview: GcodePreview,
     onSaveGcode: () -> Unit,
+    onShareGcode: () -> Unit,
     onPrint: () -> Unit,
 ) {
     var layerCount by remember(preview) { mutableFloatStateOf(preview.layers.size.toFloat()) }
     var fullscreen by remember { mutableStateOf(false) }
-    val stats by vm.gcodeStats.collectAsState()
-    val bedLeveling by vm.bedLeveling.collectAsState()
-    val selectedPrinter by vm.selectedPrinterState.collectAsState()
+    val stats by vm.gcodeStats.collectAsStateWithLifecycle()
+    val bedLeveling by vm.bedLeveling.collectAsStateWithLifecycle()
+    val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
     val isMoonrakerPrinter =
         selectedPrinter?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER
     val total = preview.layers.size
@@ -251,7 +254,7 @@ fun SlicePreviewScreen(
     // coerceIn, so the drawable ceiling never drops below 1.
     val maxLayer = total.coerceAtLeast(1)
     val context = LocalContext.current
-    val config by vm.config.collectAsState()
+    val config by vm.config.collectAsStateWithLifecycle()
     val bedHalf =
         remember(config.printer, preview) {
             val v = printVolumeForProfile(context, config.printer ?: "")
@@ -450,7 +453,10 @@ fun SlicePreviewScreen(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             BrandButton(
                                 text = "Save G-code",
                                 onClick = onSaveGcode,
@@ -458,6 +464,13 @@ fun SlicePreviewScreen(
                                 icon = { Icon(Icons.Filled.Save, null) },
                                 modifier = Modifier.weight(1f),
                                 height = ButtonSize.Large,
+                            )
+                            BrandIconButton(
+                                icon = Icons.Filled.Share,
+                                contentDescription = "Share G-code",
+                                onClick = onShareGcode,
+                                size = ButtonSize.Large,
+                                role = ButtonRole.Secondary,
                             )
                             BrandButton(
                                 text = "Print",
@@ -496,7 +509,7 @@ fun FullscreenViewer(
     vm: AppViewModel,
     onClose: () -> Unit,
 ) {
-    val mesh by vm.mesh.collectAsState()
+    val mesh by vm.mesh.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         mesh?.let { ModelPreviewCanvas(mesh = it) }
         FilledIconButton(

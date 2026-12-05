@@ -25,7 +25,7 @@ class CloudAuthClient(
     context: Context,
 ) {
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("elegoo_cloud", Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences("elegoo_cloud", Context.MODE_PRIVATE)
 
     var region: String
         get() = prefs.getString("region", "global") ?: "global"
@@ -57,16 +57,16 @@ class CloudAuthClient(
     val isLoggedIn: Boolean get() = !accessToken.isNullOrBlank()
 
     var sessionCookie: String?
-        get() = prefs.getString("session_cookie", null)
-        set(v) = prefs.edit().putString("session_cookie", v).apply()
+        get() = SecureTokenStore.getString(prefs, "session_cookie")
+        set(v) = SecureTokenStore.putString(prefs, "session_cookie", v)
 
     var accessToken: String?
-        get() = prefs.getString("access_token", null)
-        private set(v) = prefs.edit().putString("access_token", v).apply()
+        get() = SecureTokenStore.getString(prefs, "access_token")
+        private set(v) = SecureTokenStore.putString(prefs, "access_token", v)
 
     var refreshToken: String?
-        get() = prefs.getString("refresh_token", null)
-        private set(v) = prefs.edit().putString("refresh_token", v).apply()
+        get() = SecureTokenStore.getString(prefs, "refresh_token")
+        private set(v) = SecureTokenStore.putString(prefs, "refresh_token", v)
 
     var userId: String
         get() = prefs.getString("user_id", "") ?: ""

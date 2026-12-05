@@ -52,7 +52,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         val lightIsRgbOnly: Boolean = false,
     )
 
-    private val http = OkHttpClient.Builder()
+    private val http = SharedHttpClient.base.newBuilder()
         .pingInterval(20, TimeUnit.SECONDS)
         .connectTimeout(6, TimeUnit.SECONDS)
         .build()

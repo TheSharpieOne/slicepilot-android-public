@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Data extraction rules for Android 12+ (API 31+).
+  Exclude credential/token SharedPreferences and WebView auth storage from both
+  cloud backup and device-to-device transfer (Keystore keys are non-exportable anyway).
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="elegoo_cloud.xml" />
+        <exclude domain="sharedpref" path="slicer_prefs.xml" />
+        <exclude domain="root" path="app_webview" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="elegoo_cloud.xml" />
+        <exclude domain="sharedpref" path="slicer_prefs.xml" />
+        <exclude domain="root" path="app_webview" />
+    </device-transfer>
+</data-extraction-rules>

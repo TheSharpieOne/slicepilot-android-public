@@ -284,11 +284,18 @@ class ModelPreviewView(
         scene.revealMaxZ = 2f * extZ
         scene.revealFraction = 0f
         scene.plate = PreviewGeometry.plate(bedHalfX, bedHalfY, -0.5f, bedHalfX, bedHalfY)
+        val activePoses = posesForMesh(mesh)
+        val framingRadius =
+            if (activePoses != null) {
+                PartPlacement.visiblePartsRadius(mesh, activePoses, partsSkipped)
+            } else {
+                mesh.maxRadius
+            }
         camera.frame(
-            bedHalfX + this.transform.offsetX,
-            bedHalfY + this.transform.offsetY,
+            bedHalfX + (if (activePoses != null) 0f else this.transform.offsetX),
+            bedHalfY + (if (activePoses != null) 0f else this.transform.offsetY),
             extZ,
-            max(mesh.maxRadius * 1.15f, 20f),
+            max(framingRadius * 1.15f, 20f),
         )
         publishCamera()
     }
@@ -381,6 +388,13 @@ class ModelPreviewView(
     /** "Put this face on the plate" — the six faces of the authored bounding box. */
     fun setFaceDown(face: ModelTransform.Face): Boolean = tryApply(transform.forFace(face))
 
+    /** Apply an absolute Euler orientation (used by Auto-orient / lay flat). */
+    fun setOrientation(
+        rotX: Float,
+        rotY: Float,
+        rotZ: Float = transform.rotZ,
+    ): Boolean = tryApply(transform.copy(rotX = rotX, rotY = rotY, rotZ = rotZ).normalized())
+
     /** Uniformly scale the whole model (1.0 = 100%). */
     fun scaleModel(factor: Float): Boolean = tryApplyResize(transform.scaled(factor))
 
@@ -441,10 +455,25 @@ class ModelPreviewView(
         skipped: Set<Int> = emptySet(),
         selected: Int = -1,
     ) {
+        val hadPoses = partPoses != null
+        val skippedChanged = partsSkipped != skipped
         partPoses = poses
         partsSkipped = skipped
         selectedPart = selected
         rebuildPartDraws()
+        val mesh = baseMesh
+        if (mesh != null && poses != null && scene.plate != null && (!camera.userZoomed || !hadPoses || skippedChanged)) {
+            val (centerZ, fitRadius) =
+                PartPlacement.visiblePlateFraming(mesh, poses, skipped, plateHalfX, plateHalfY)
+            val prevTheta = camera.theta
+            val prevPhi = camera.phi
+            camera.frame(plateCenterX, plateCenterY, centerZ, fitRadius)
+            if (hadPoses) {
+                camera.theta = prevTheta
+                camera.phi = prevPhi
+            }
+            publishCamera()
+        }
     }
 
     fun partPoses(): List<ModelTransform>? = partPoses

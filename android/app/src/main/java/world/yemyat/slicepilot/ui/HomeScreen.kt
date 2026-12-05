@@ -37,6 +37,7 @@ import world.yemyat.slicepilot.repo.ModelBrowser
 import world.yemyat.slicepilot.repo.ModelSource
 import world.yemyat.slicepilot.ui.components.SharedAndroidView
 import world.yemyat.slicepilot.ui.theme.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Home: the state of the current project (printer, loaded model, live print) on
@@ -55,16 +56,16 @@ fun HomeScreen(
     browser: ModelBrowser,
     showLocalModelFab: Boolean = true,
 ) {
-    val modelLoading by vm.modelLoading.collectAsState()
-    val modelError by vm.modelError.collectAsState()
+    val modelLoading by vm.modelLoading.collectAsStateWithLifecycle()
+    val modelError by vm.modelError.collectAsStateWithLifecycle()
     val mErr = modelError
-    val progress by vm.modelLoadProgress.collectAsState()
-    val printStatus by vm.printStatus.collectAsState()
-    val selectedPrinter by vm.selectedPrinterState.collectAsState()
+    val progress by vm.modelLoadProgress.collectAsStateWithLifecycle()
+    val printStatus by vm.printStatus.collectAsStateWithLifecycle()
+    val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
     val modelPath = vm.modelPath
     val hasModel = modelPath != null
     val printerReady = selectedPrinter != null
-    val demoMode by vm.demoModeState.collectAsState()
+    val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
     // A print that still needs this model: its own banner owns the screen, so the model row
     // stops offering to replace or discard it. State alone is not enough - an idle printer that
     // answers status probes is not printing - hence live + PrintJobState.isInProgress.

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Network security policy:
+  - Base config permits cleartext ONLY because LAN/COSMOS/Moonraker printers run plain HTTP/WS
+    on user-entered private/Tailscale IPs and .local hostnames (and MakerWorld Google sign-in
+    uses an ephemeral http://127.0.0.1:<port> loopback listener), which Android <domain-config>
+    cannot express via CIDR or wildcard patterns.
+  - All known public cloud, model-browser, camera-signaling, and telemetry domains explicitly
+    forbid cleartext traffic so TLS/HTTPS is enforced by the platform.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">elegoo.com</domain>
+        <domain includeSubdomains="true">makerworld.com</domain>
+        <domain includeSubdomains="true">bambulab.com</domain>
+        <domain includeSubdomains="true">printables.com</domain>
+        <domain includeSubdomains="true">thingiverse.com</domain>
+        <domain includeSubdomains="true">nexprint.com</domain>
+        <domain includeSubdomains="true">slicepilot.eu</domain>
+        <domain includeSubdomains="true">agora.io</domain>
+        <domain includeSubdomains="true">sd-rtn.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">firebaseio.com</domain>
+        <domain includeSubdomains="true">crashlytics.com</domain>
+    </domain-config>
+</network-security-config>

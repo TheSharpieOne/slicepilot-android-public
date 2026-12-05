@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoAwesomeMosaic
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
@@ -89,24 +91,25 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrintSetupScreen(vm: AppViewModel) {
-    val material by vm.setupMaterial.collectAsState()
-    val quality by vm.setupQuality.collectAsState()
-    val plate by vm.setupPlate.collectAsState()
-    val selectedNozzle by vm.selectedNozzle.collectAsState()
-    val mesh by vm.mesh.collectAsState()
-    val modelLoading by vm.modelLoading.collectAsState()
-    val modelError by vm.modelError.collectAsState()
-    val config by vm.config.collectAsState()
-    val printer by vm.selectedPrinterState.collectAsState()
-    val filaments by vm.filaments.collectAsState()
-    val modelFilamentInfo by vm.modelFilamentInfo.collectAsState()
-    val multiColourEnabled by vm.multiColourEnabled.collectAsState()
-    val amsSlotOverrides by vm.amsSlotOverrides.collectAsState()
-    val bedLeveling by vm.bedLeveling.collectAsState()
+    val material by vm.setupMaterial.collectAsStateWithLifecycle()
+    val quality by vm.setupQuality.collectAsStateWithLifecycle()
+    val plate by vm.setupPlate.collectAsStateWithLifecycle()
+    val selectedNozzle by vm.selectedNozzle.collectAsStateWithLifecycle()
+    val mesh by vm.mesh.collectAsStateWithLifecycle()
+    val modelLoading by vm.modelLoading.collectAsStateWithLifecycle()
+    val modelError by vm.modelError.collectAsStateWithLifecycle()
+    val config by vm.config.collectAsStateWithLifecycle()
+    val printer by vm.selectedPrinterState.collectAsStateWithLifecycle()
+    val filaments by vm.filaments.collectAsStateWithLifecycle()
+    val modelFilamentInfo by vm.modelFilamentInfo.collectAsStateWithLifecycle()
+    val multiColourEnabled by vm.multiColourEnabled.collectAsStateWithLifecycle()
+    val amsSlotOverrides by vm.amsSlotOverrides.collectAsStateWithLifecycle()
+    val bedLeveling by vm.bedLeveling.collectAsStateWithLifecycle()
     val materials = remember(printer, filaments, config.printer) { vm.printSetupMaterials() }
     val amsCapable = remember(printer, filaments, config.printer) { vm.amsCapablePrinter() }
     val reportedTrays = remember(printer, filaments) { vm.reportedPrinterTrays() }
@@ -118,7 +121,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
     val model = vm.modelPath?.let { java.io.File(it).name }
     // Which machine to slice for and which slicer preset to use: the two rows Home's
     // "Configure print" sheet owned before that sheet folded into this page.
-    val setupProcess by vm.setupProcess.collectAsState()
+    val setupProcess by vm.setupProcess.collectAsStateWithLifecycle()
     val printerOptions = remember(printer, config.printer) { vm.setupPrinterOptions() }
     val processOptions = remember(config.printer) { vm.setupProcessOptions() }
     val process = setupProcess ?: vm.printSetupProcess(quality, processOptions)
@@ -132,10 +135,12 @@ fun PrintSetupScreen(vm: AppViewModel) {
     val plateColor = vm.plateColorHex(plate)
     val context = androidx.compose.ui.platform.LocalContext.current
     val volume = remember(config.printer) { printVolumeForProfile(context, config.printer ?: "") ?: Triple(256f, 256f, 256f) }
-    val poses by vm.partPoses.collectAsState()
-    val skipped by vm.partsSkipped.collectAsState()
-    val selectedPart by vm.selectedPart.collectAsState()
-    val modelTransform by vm.modelTransform.collectAsState()
+    val poses by vm.partPoses.collectAsStateWithLifecycle()
+    val skipped by vm.partsSkipped.collectAsStateWithLifecycle()
+    val selectedPart by vm.selectedPart.collectAsStateWithLifecycle()
+    val modelPlates by vm.modelPlates.collectAsStateWithLifecycle()
+    val selectedPlateIndex by vm.selectedPlateIndex.collectAsStateWithLifecycle()
+    val modelTransform by vm.modelTransform.collectAsStateWithLifecycle()
     // What the plate has to hold, in mm. A laid-out multi-part file is measured as the pieces
     // it actually puts down: the file's own box is usually far wider than the packed layout
     // (re-arranging exists precisely because of that), and pieces left off the plate must not
@@ -216,10 +221,13 @@ fun PrintSetupScreen(vm: AppViewModel) {
                     volume.second / 2f,
                     volume.third,
                 )
-                // A file the parser split into pieces gets its layout worked out up front, so the
-                // plate shows what the slicer will get; a single-piece file keeps using the
-                // whole-model transform below.
-                if (it.parts.size > 1) vm.arrangeParts(volume.first, volume.second)
+                // Multi-plate 3MFs center the active plate's parts onto the bed and skip other
+                // plates; single-plate multi-part files lay all pieces out up front.
+                if (vm.modelPlates.value.size > 1) {
+                    vm.selectModelPlate(vm.selectedPlateIndex.value ?: 0, volume.first, volume.second)
+                } else if (it.parts.size > 1) {
+                    vm.arrangeParts(volume.first, volume.second)
+                }
                 previewController.setPartPoses(vm.partPoses.value, vm.partsSkipped.value, vm.selectedPart.value)
                 val initialMulti = vm.activeMultiColourAssignments()
                 if (initialMulti.size > 1) {
@@ -361,7 +369,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else if (mesh == null && modelLoading) {
-                    val progress = vm.modelLoadProgress.collectAsState().value
+                    val progress = vm.modelLoadProgress.collectAsStateWithLifecycle().value
                     Box(
                         modifier =
                             if (fillHeight) {
@@ -413,6 +421,13 @@ fun PrintSetupScreen(vm: AppViewModel) {
                                 "Max ${volume.first.toInt()}\u00d7${volume.second.toInt()}\u00d7${volume.third.toInt()} mm",
                         actionLabel = "Fit to plate",
                         onAction = { vm.fitModelToPlate(volume.first, volume.second, volume.third) },
+                    )
+                }
+                if (modelPlates.size > 1) {
+                    InlinePlatePickerStrip(
+                        plates = modelPlates,
+                        selectedPlateIndex = selectedPlateIndex,
+                        onSelectPlate = { idx -> vm.selectModelPlate(idx, volume.first, volume.second) },
                     )
                 }
                 // Multi-part models stay paired with the 3D plate right above them: a compact
@@ -882,6 +897,58 @@ private fun QuickTransformStrip(
  * Compact multi-part controls right beneath the 3D build plate so users can tap parts and watch
  * the gold highlight / skip state update live on the plate without scrolling past a wall of rows.
  */
+@Composable
+private fun InlinePlatePickerStrip(
+    plates: List<world.yemyat.slicepilot.model.ThreeMFPlate>,
+    selectedPlateIndex: Int?,
+    onSelectPlate: (Int?) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        HorizontalDivider(color = LanternGold.copy(alpha = 0.18f))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BrandSectionLabel("Model plates")
+            Text(
+                "· ${plates.size} plates",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            plates.forEachIndexed { idx, plate ->
+                val active = selectedPlateIndex == idx
+                FilterChip(
+                    selected = active,
+                    onClick = { onSelectPlate(idx) },
+                    label = {
+                        Text(
+                            "${plate.name} (${plate.partIndices.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 12.sp,
+                        )
+                    },
+                )
+            }
+            FilterChip(
+                selected = selectedPlateIndex == null,
+                onClick = { onSelectPlate(null) },
+                label = { Text("All", fontSize = 12.sp) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun InlinePartsStrip(
     names: List<String>,
@@ -1552,12 +1619,12 @@ private fun PrintSetupFullscreen(
     // of this sheet kept its own mx/my/mz booleans, so a change the renderer refused
     // still lit the chip up, and the angles had no place on screen at all — which is how
     // a model could end up saved as rot=(270, 720, 630) with nobody able to see it.
-    val mesh by vm.mesh.collectAsState()
-    val allPoses by vm.partPoses.collectAsState()
-    val skipped by vm.partsSkipped.collectAsState()
-    val selected by vm.selectedPart.collectAsState()
-    val wholeModelTransform by vm.modelTransform.collectAsState()
-    val darkTheme by vm.themeDark.collectAsState()
+    val mesh by vm.mesh.collectAsStateWithLifecycle()
+    val allPoses by vm.partPoses.collectAsStateWithLifecycle()
+    val skipped by vm.partsSkipped.collectAsStateWithLifecycle()
+    val selected by vm.selectedPart.collectAsStateWithLifecycle()
+    val wholeModelTransform by vm.modelTransform.collectAsStateWithLifecycle()
+    val darkTheme by vm.themeDark.collectAsStateWithLifecycle()
     val parts = mesh?.partsForRendering.orEmpty()
 
     /**
@@ -2031,7 +2098,7 @@ private fun PrintSetupFullscreen(
 
                 when (activeTool) {
                     FullscreenTool.FACE -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2058,6 +2125,60 @@ private fun PrintSetupFullscreen(
                                 }
                                 FaceChip(Face.RIGHT, pose, Modifier.weight(1f)) {
                                     applyPose({ it.forFace(Face.RIGHT) }) { controller.setFaceDown(Face.RIGHT) }
+                                }
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(LanternGold.copy(alpha = 0.20f))
+                                        .border(1.dp, LanternGold.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            val m = mesh ?: return@clickable
+                                            val result =
+                                                world.yemyat.slicepilot.preview.AutoOrientSolver.solve(
+                                                    mesh = m,
+                                                    partIndex = if (partPose != null) selected else null,
+                                                    currentTransform = pose,
+                                                )
+                                            if (result != null) {
+                                                applyPose(
+                                                    onPart = {
+                                                        it.copy(
+                                                            rotX = result.rotX,
+                                                            rotY = result.rotY,
+                                                            rotZ = result.rotZ,
+                                                        ).normalized()
+                                                    },
+                                                    onModel = {
+                                                        controller.setOrientation(
+                                                            result.rotX,
+                                                            result.rotY,
+                                                            result.rotZ,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }.padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.AutoAwesome,
+                                        contentDescription = "Auto-orient flat base",
+                                        tint = LanternGold,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        "Auto-orient (best flat base)",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
                                 }
                             }
                         }

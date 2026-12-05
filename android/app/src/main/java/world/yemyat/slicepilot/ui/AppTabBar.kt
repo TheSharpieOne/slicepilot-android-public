@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import world.yemyat.slicepilot.ui.theme.LanternGold
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * The app's top-level destinations. Every other [Screen] is a task flow (print
@@ -65,7 +66,7 @@ fun AppTabBar(
     vm: AppViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val screen by vm.screen.collectAsState()
+    val screen by vm.screen.collectAsStateWithLifecycle()
     val selected = AppTab.forScreen(screen) ?: return
     val barColors =
         NavigationBarItemDefaults.colors(
@@ -105,7 +106,7 @@ fun AppNavigationRail(
     onPickLocalFile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val screen by vm.screen.collectAsState()
+    val screen by vm.screen.collectAsStateWithLifecycle()
     val selected = AppTab.forScreen(screen) ?: return
     val railColors =
         NavigationRailItemDefaults.colors(

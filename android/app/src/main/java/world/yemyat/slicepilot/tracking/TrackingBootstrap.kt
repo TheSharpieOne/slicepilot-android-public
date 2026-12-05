@@ -41,9 +41,9 @@ object TrackingBootstrap {
                 FirebaseAnalytics.getInstance(appContext).setAnalyticsCollectionEnabled(analyticsEnabled)
             }
             if (analyticsEnabled) {
-                EventNotifier.registerTracker(FirebaseEventTracker(appContext))
+                runCatching { EventNotifier.registerTracker(FirebaseEventTracker(appContext)) }
             }
-            EventNotifier.registerTracker(CrashlyticsEventTracker(appContext))
+            runCatching { EventNotifier.registerTracker(CrashlyticsEventTracker(appContext)) }
             initialized = true
         }
     }

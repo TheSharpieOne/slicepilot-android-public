@@ -32,7 +32,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import kotlinx.coroutines.CoroutineScope
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,16 +89,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        NativeLib.init(this)
-        TrackingBootstrap.ensure(this)
+        val appContext = applicationContext
+        NativeLib.init(appContext)
+        TrackingBootstrap.ensure(appContext)
         EventNotifier.trackEvent("app_opened")
-        cloud = ElegooCloudClient(this)
+        cloud = ElegooCloudClient(appContext)
         val openPreview = intent?.getBooleanExtra("open_preview", false) == true
         // Any print-related notification tap lands on the device status screen.
         // A swipe-killed task discards the tap's extras, so a live print session
         // itself routes there too (covers the icon tap during printing as well).
         val openPrint = intent?.getBooleanExtra("open_print_monitor", false) == true
-        val prefs = getSharedPreferences("slicer_prefs", Context.MODE_PRIVATE)
+        val prefs = appContext.getSharedPreferences("slicer_prefs", Context.MODE_PRIVATE)
         inAppUpdate =
             InAppUpdateCoordinator(
                 context = this,
@@ -108,24 +112,31 @@ class MainActivity : ComponentActivity() {
                 prefs.getBoolean("pending_device_status", false).also {
                     if (it) prefs.edit().remove("pending_device_status").apply()
                 }
-        vm =
-            AppViewModel(
-                cloud = cloud,
-                cacheDir = cacheDir,
-                prefs = getSharedPreferences("slicer_prefs", Context.MODE_PRIVATE),
-                context = this,
-                initialOpenPreviewGcodePath = if (openPreview) intent?.getStringExtra("gcode_path") else null,
-                initialOpenPreviewModelPath = if (openPreview) intent?.getStringExtra("model_path") else null,
-                initialOpenPrintMonitor = openPrint,
-                initialOpenDeviceStatus = openStatus,
-                initialPrintAction = intent?.getStringExtra(PrintForegroundService.EXTRA_PRINT_ACTION),
-            )
-        if (intent?.let { handleAuthLink(it) } != true) {
-            handleIncomingModel(intent)
+        val factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    AppViewModel(
+                        cloud = cloud,
+                        cacheDir = appContext.cacheDir,
+                        prefs = prefs,
+                        context = appContext,
+                        initialOpenPreviewGcodePath = if (openPreview) intent?.getStringExtra("gcode_path") else null,
+                        initialOpenPreviewModelPath = if (openPreview) intent?.getStringExtra("model_path") else null,
+                        initialOpenPrintMonitor = openPrint,
+                        initialOpenDeviceStatus = openStatus,
+                        initialPrintAction = intent?.getStringExtra(PrintForegroundService.EXTRA_PRINT_ACTION),
+                    ) as T
+            }
+        vm = ViewModelProvider(this, factory)[AppViewModel::class.java]
+        if (savedInstanceState == null) {
+            if (intent?.let { handleAuthLink(it) } != true) {
+                handleIncomingModel(intent)
+            }
+            maybeRunHeadlessSlice()
         }
-        maybeRunHeadlessSlice()
         setContent {
-            val darkTheme by vm.themeDark.collectAsState()
+            val darkTheme by vm.themeDark.collectAsStateWithLifecycle()
             ElegooSlicerTheme(darkTheme = darkTheme) {
                 Surface(
                     Modifier.fillMaxSize(),
@@ -187,9 +198,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleAuthLink(intent: android.content.Intent): Boolean {
         val data = intent.data ?: return false
+        val queryKeys = runCatching { data.queryParameterNames.joinToString() }.getOrDefault("")
         android.util.Log.i(
             "AuthCallback",
-            "intent scheme=${intent.scheme} data=$data extras=${intent.extras?.keySet()?.joinToString()}",
+            "intent scheme=${data.scheme} host=${data.host} path=${data.path} queryKeys=[$queryKeys] extras=${intent.extras?.keySet()?.joinToString()}",
         )
         EventNotifier.trackEvent(
             "deep_link_received",
@@ -215,7 +227,10 @@ class MainActivity : ComponentActivity() {
         val token =
             listOf("token", "access_token", "accessToken", "code")
                 .firstNotNullOfOrNull { data.getQueryParameter(it) }
-        android.util.Log.i("AuthCallback", "deep-link token=$token")
+        android.util.Log.i(
+            "AuthCallback",
+            "deep-link token=${if (token.isNullOrBlank()) "absent" else "present(len=${token.length})"}",
+        )
         if (token.isNullOrBlank()) return false
         cloud.auth.saveSession(
             token,
@@ -276,9 +291,10 @@ class MainActivity : ComponentActivity() {
             }
 
         if (uri != null && (uri.scheme == "content" || uri.scheme == "file")) {
-            Thread {
+            val appCtx = applicationContext
+            lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    val f = copyToCache(this, uri)
+                    val f = copyToCache(appCtx, uri)
                     vm.requestLoadModel(f.absolutePath)
                 } catch (e: Exception) {
                     android.util.Log.e("MainActivity", "Failed to load model from uri: $uri", e)
@@ -293,7 +309,7 @@ class MainActivity : ComponentActivity() {
                         vm.showMessage("Couldn't open that file")
                     }
                 }
-            }.start()
+            }
         }
     }
 
@@ -302,15 +318,15 @@ class MainActivity : ComponentActivity() {
         vm: AppViewModel,
         darkTheme: Boolean,
     ) {
-        val screen by vm.screen.collectAsState()
-        val cloudMessage by vm.cloudMessage.collectAsState()
-        val cloudReconnectNeeded by vm.cloudReconnectNeeded.collectAsState()
-        val slicing by vm.slicing.collectAsState()
-        val pendingModelPath by vm.pendingModelPath.collectAsState()
-        val askPrinterForModel by vm.askPrinterForModel.collectAsState()
-        val accessCodePrompt by vm.accessCodePrompt.collectAsState()
-        val pairingAttempt by vm.pairingAttempt.collectAsState()
-        val discardOnExitModel by vm.discardOnExitModel.collectAsState()
+        val screen by vm.screen.collectAsStateWithLifecycle()
+        val cloudMessage by vm.cloudMessage.collectAsStateWithLifecycle()
+        val cloudReconnectNeeded by vm.cloudReconnectNeeded.collectAsStateWithLifecycle()
+        val slicing by vm.slicing.collectAsStateWithLifecycle()
+        val pendingModelPath by vm.pendingModelPath.collectAsStateWithLifecycle()
+        val askPrinterForModel by vm.askPrinterForModel.collectAsStateWithLifecycle()
+        val accessCodePrompt by vm.accessCodePrompt.collectAsStateWithLifecycle()
+        val pairingAttempt by vm.pairingAttempt.collectAsStateWithLifecycle()
+        val discardOnExitModel by vm.discardOnExitModel.collectAsStateWithLifecycle()
         androidx.activity.compose.BackHandler(enabled = screen != Screen.Home) { vm.goBack() }
         var showConnect by remember { mutableStateOf(false) }
         var showAddPrinter by remember { mutableStateOf(false) }
@@ -326,24 +342,24 @@ class MainActivity : ComponentActivity() {
         val favorites =
             remember {
                 world.yemyat.slicepilot.repo
-                    .FavoritesStore(this)
+                    .FavoritesStore(applicationContext)
             }
         val browser =
             remember {
                 world.yemyat.slicepilot.repo.ModelBrowser(
-                    prefs = getSharedPreferences("slicer_prefs", Context.MODE_PRIVATE),
-                    cacheDir = cacheDir,
+                    prefs = applicationContext.getSharedPreferences("slicer_prefs", Context.MODE_PRIVATE),
+                    cacheDir = applicationContext.cacheDir,
                     cloudTokenProvider = { cloud.auth.accessToken.takeIf { cloud.auth.isLoggedIn } },
                     favorites = favorites,
                 )
             }
         DisposableEffect(browser) { onDispose { browser.dispose() } }
 
-        val scope = remember { CoroutineScope(Dispatchers.Main) }
+        val scope = rememberCoroutineScope()
 
         val latestSlicing by rememberUpdatedState(slicing)
         val latestScreen by rememberUpdatedState(screen)
-        val updateReadyToInstall by inAppUpdate.updateReadyToInstall.collectAsState()
+        val updateReadyToInstall by inAppUpdate.updateReadyToInstall.collectAsStateWithLifecycle()
 
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
@@ -413,9 +429,12 @@ class MainActivity : ComponentActivity() {
                                     File(path).inputStream().use { it.copyTo(out) }
                                 }
                             }
+                            EventNotifier.trackEvent("gcode_saved")
+                            snackbarHostState.showSnackbar("Saved G-code")
                         } catch (e: Exception) {
                             android.util.Log.e("MainActivity", "Failed to save g-code: $uri", e)
                             EventNotifier.trackError("gcode_save_failed", e, mapOf("uri" to uri.toString()))
+                            snackbarHostState.showSnackbar("Couldn't save G-code")
                         }
                     }
                 }
@@ -427,8 +446,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val browse by browser.state.collectAsState()
-        val favEntries by browser.favorites.entries.collectAsState()
+        val browse by browser.state.collectAsStateWithLifecycle()
+        val favEntries by browser.favorites.entries.collectAsStateWithLifecycle()
         val favoritedListings =
             remember(favEntries) {
                 favEntries
@@ -524,12 +543,13 @@ class MainActivity : ComponentActivity() {
                             }
 
                             is Screen.Preview -> {
-                                val gp = vm.gcodePreview.collectAsState().value
+                                val gp = vm.gcodePreview.collectAsStateWithLifecycle().value
                                 if (gp != null) {
                                     SlicePreviewScreen(
                                         vm = vm,
                                         preview = gp,
                                         onSaveGcode = { gcodeSaver.launch(vm.suggestedGcodeName) },
+                                        onShareGcode = { vm.shareCurrentGcode() },
                                         onPrint = { vm.startPrint(this@MainActivity) },
                                     )
                                 } else {

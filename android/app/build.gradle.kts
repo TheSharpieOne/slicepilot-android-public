@@ -1,9 +1,12 @@
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.gms.google-services")
     id("com.google.firebase.crashlytics")
 }
@@ -52,9 +55,14 @@ fun ktLiteral(v: String): String = "\"" + v.replace("\\", "\\\\").replace("\"", 
 // google-services.json is kept out of the repo (in secrets/). Copy it into the
 // module directory where the google-services plugin expects it.
 val copyFirebaseConfig =
-    tasks.register<Copy>("copyFirebaseConfig") {
-        from(rootDir.resolve("../secrets/google-services.json"))
-        into(layout.projectDirectory)
+    tasks.register("copyFirebaseConfig") {
+        val src = rootDir.resolve("../secrets/google-services.json")
+        val dst = layout.projectDirectory.file("google-services.json").asFile
+        inputs.file(src)
+        outputs.file(dst)
+        doLast {
+            src.copyTo(dst, overwrite = true)
+        }
     }
 tasks.matching { it.name.endsWith("GoogleServices") }.configureEach {
     dependsOn(copyFirebaseConfig)
@@ -95,8 +103,9 @@ android {
         applicationId = "world.yemyat.slicepilot"
         minSdk = 28
         targetSdk = 36
-        versionCode = 62
-        versionName = "1.12.2-android"
+        versionCode = 65
+        versionName = "1.13.2-android"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "CLOUD_GATEWAY_GLOBAL", ktLiteral(secret("CLOUD_GATEWAY_GLOBAL")))
         buildConfigField("String", "CLOUD_GATEWAY_CHINA", ktLiteral(secret("CLOUD_GATEWAY_CHINA")))
@@ -162,15 +171,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.14"
     }
     packaging {
         // full-sdk (RTC) and rtm-sdk both ship the Agora Shared Library; RTC's is newer.
@@ -214,21 +217,27 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
     implementation(project(":cloud-auth"))
-    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
-    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.core:core-ktx:1.18.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.2")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("androidx.browser:browser:1.8.0")
     // Printer pairing: the Elegoo printer shows a QR (its pairing code) on the panel, and
     // Matrix scans it — CameraX drives the preview, ML Kit decodes the frame.
@@ -258,4 +267,165 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("net.sf.kxml:kxml2:2.3.0")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// Guard against the v1.6.2 R8/JNI regression class (iss:r8-jni-class): every app-package
+// type resolved via FindClass(...) in native JNI sources must have an explicit -keep rule
+// in proguard-rules.pro before a release build or `./gradlew check` can pass.
+val verifyJniKeepRules =
+    tasks.register("verifyJniKeepRules") {
+        group = "verification"
+        description = "Verifies every JNI FindClass target under world/yemyat/ has a matching -keep rule."
+        val jniDir =
+            listOf(file("../core/jni"), file("../../core/jni"))
+                .firstOrNull { it.isDirectory }
+                ?: file("../core/jni")
+        val proguardFile = file("proguard-rules.pro")
+        inputs.dir(jniDir).optional()
+        inputs.file(proguardFile)
+        doLast {
+            val rulesText = proguardFile.readText()
+            val findClassRegex = Regex("""FindClass\(\s*"(world/yemyat/[^"]+)"\s*\)""")
+            val missing = mutableListOf<String>()
+            jniDir
+                .walkTopDown()
+                .filter { it.isFile && it.extension in setOf("cpp", "cc", "c", "h", "hpp") }
+                .forEach { src ->
+                    findClassRegex.findAll(src.readText()).forEach { match ->
+                        val fqcn = match.groupValues[1].replace('/', '.')
+                        val ruleRegex = Regex("""-keep\s+(?:class|interface)\s+${Regex.escape(fqcn)}\b""")
+                        if (!ruleRegex.containsMatchIn(rulesText)) {
+                            missing += "$fqcn (from ${src.name})"
+                        }
+                    }
+                }
+            // Also verify NativeLib and its callback interfaces stay kept
+            val required =
+                listOf(
+                    "world.yemyat.slicepilot.NativeLib",
+                    "world.yemyat.slicepilot.NativeLib\$SliceCallback",
+                    "world.yemyat.slicepilot.NativeLib\$PreviewCallback",
+                )
+            required.forEach { fqcn ->
+                val ruleRegex = Regex("""-keep\s+(?:class|interface)\s+${Regex.escape(fqcn)}\b""")
+                if (!ruleRegex.containsMatchIn(rulesText)) {
+                    missing += "$fqcn (required JNI contract)"
+                }
+            }
+            if (missing.isNotEmpty()) {
+                throw GradleException(
+                    "Missing ProGuard -keep rules for JNI targets:\n" +
+                        missing.distinct().joinToString("\n") { "  - $it" },
+                )
+            }
+            logger.lifecycle("verifyJniKeepRules: all JNI FindClass targets are covered in proguard-rules.pro")
+        }
+    }
+
+tasks.matching { it.name == "check" || it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyJniKeepRules)
+}
+
+// Guard against R8 stripping JNI/JS/Crashlytics types in release DEX output (AGENTS.md rule:jni-r8-keep).
+val verifyReleaseDexKeeps =
+    tasks.register("verifyReleaseDexKeeps") {
+        group = "verification"
+        description = "Verifies JNI, JS bridge, and Crashlytics descriptors survived R8 in release DEX files."
+        dependsOn("minifyReleaseWithR8")
+        val dexDir = layout.buildDirectory.dir("intermediates/dex/release/minifyReleaseWithR8")
+        inputs.dir(dexDir)
+        doLast {
+            val dexFiles = dexDir.get().asFile.walkTopDown().filter { it.isFile && it.extension == "dex" }.toList()
+            if (dexFiles.isEmpty()) {
+                throw GradleException("verifyReleaseDexKeeps: no release .dex files found under ${dexDir.get().asFile}")
+            }
+            val combined =
+                dexFiles.joinToString("\n") { f ->
+                    String(f.readBytes(), Charsets.ISO_8859_1)
+                }
+            val requiredTokens =
+                listOf(
+                    "Lworld/yemyat/slicepilot/NativeLib;",
+                    "Lworld/yemyat/slicepilot/NativeLib\$SliceCallback;",
+                    "Lworld/yemyat/slicepilot/NativeLib\$PreviewCallback;",
+                    "onProgress",
+                    "Lworld/yemyat/slicepilot/ui/MakerWorldJsBridge;",
+                    "Lworld/yemyat/slicepilot/tracking/CrashlyticsEventTracker\$Companion\$",
+                    "Lcom/google/firebase/crashlytics/CrashlyticsRegistrar;",
+                    "Lcom/google/mlkit/vision/barcode/internal/BarcodeRegistrar;",
+                )
+            val missing = requiredTokens.filterNot { combined.contains(it) }
+            if (missing.isNotEmpty()) {
+                throw GradleException(
+                    "verifyReleaseDexKeeps: required symbols missing from release DEX:\n" +
+                        missing.joinToString("\n") { "  - $it" },
+                )
+            }
+            logger.lifecycle("verifyReleaseDexKeeps: verified ${requiredTokens.size} symbols across ${dexFiles.size} DEX file(s)")
+        }
+    }
+
+// Guard against 4 KB ELF page alignment regressions in arm64-v8a native libraries (Android 16 / 16 KB rule).
+val verify16KbElfAlignment =
+    tasks.register("verify16KbElfAlignment") {
+        group = "verification"
+        description = "Verifies every merged release arm64-v8a .so has >= 16 KB (0x4000) PT_LOAD alignment."
+        dependsOn("mergeReleaseNativeLibs")
+        val nativeDir = layout.buildDirectory.dir("intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib/arm64-v8a")
+        inputs.dir(nativeDir)
+        doLast {
+            val soFiles = nativeDir.get().asFile.walkTopDown().filter { it.isFile && it.extension == "so" }.sortedBy { it.name }.toList()
+            if (soFiles.isEmpty()) {
+                throw GradleException("verify16KbElfAlignment: no arm64-v8a .so files found under ${nativeDir.get().asFile}")
+            }
+            val failures = mutableListOf<String>()
+            soFiles.forEach { so ->
+                val bytes = so.readBytes()
+                if (bytes.size < 64 || bytes[0] != 0x7f.toByte() || bytes[1] != 'E'.code.toByte() || bytes[2] != 'L'.code.toByte() || bytes[3] != 'F'.code.toByte()) {
+                    failures += "${so.name}: not a valid ELF file"
+                    return@forEach
+                }
+                if (bytes[4].toInt() != 2) {
+                    failures += "${so.name}: expected ELF64 (class=2), found ${bytes[4].toInt()}"
+                    return@forEach
+                }
+                val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                val phoff = buf.getLong(32).toInt()
+                val phentsize = buf.getShort(54).toInt() and 0xFFFF
+                val phnum = buf.getShort(56).toInt() and 0xFFFF
+                var loadSegments = 0
+                for (i in 0 until phnum) {
+                    val off = phoff + i * phentsize
+                    if (off + 56 > bytes.size) break
+                    val pType = buf.getInt(off)
+                    if (pType == 1) { // PT_LOAD
+                        loadSegments++
+                        val pAlign = buf.getLong(off + 48)
+                        if (pAlign < 0x4000L || pAlign % 0x4000L != 0L) {
+                            failures += "${so.name}: PT_LOAD[$i] p_align=0x${pAlign.toString(16)} (< 0x4000)"
+                        }
+                    }
+                }
+                if (loadSegments == 0) {
+                    failures += "${so.name}: no PT_LOAD segments found"
+                }
+            }
+            if (failures.isNotEmpty()) {
+                throw GradleException(
+                    "verify16KbElfAlignment: non-16KB aligned libraries detected:\n" +
+                        failures.joinToString("\n") { "  - $it" },
+                )
+            }
+            logger.lifecycle("verify16KbElfAlignment: all ${soFiles.size} arm64-v8a .so libraries are 16 KB aligned")
+        }
+    }
+
+tasks.matching { it.name == "bundleRelease" || it.name == "assembleRelease" }.configureEach {
+    dependsOn(verifyReleaseDexKeeps, verify16KbElfAlignment)
 }

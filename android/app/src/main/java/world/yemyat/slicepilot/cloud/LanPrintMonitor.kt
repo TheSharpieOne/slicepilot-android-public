@@ -7,6 +7,7 @@ import com.hivemq.client.mqtt.mqtt3.message.auth.Mqtt3SimpleAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,6 +118,8 @@ data class PrintStatus(
     val boxFanSpeed: Int = -1,
     /** Case light from `led.status`; null = never reported. */
     val lightOn: Boolean? = null,
+    /** Camera hardware presence from `external_device.camera` / `camera_connected`; null = not reported. */
+    val cameraConnected: Boolean? = null,
     /** Printable objects defined in the active G-code (Klipper `[exclude_object]`). */
     val objects: List<PrintObject> = emptyList(),
     /** Object names already cancelled mid-print via `EXCLUDE_OBJECT`. */
@@ -224,7 +227,7 @@ interface PrintMonitor {
 }
 
 class LanPrintMonitor : PrintMonitor {
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var client: Mqtt3AsyncClient? = null
     private var heartbeatJob: Job? = null
     private var pollJob: Job? = null
@@ -241,6 +244,15 @@ class LanPrintMonitor : PrintMonitor {
 
     @Volatile var running: Boolean = false
         private set
+
+    /** Last non-zero error returned by MQTT method 1042 (VIDEO_STREAM), for camera diagnostics. */
+    @Volatile private var lastCameraEnableError: String? = null
+
+    override fun cameraDiagnostics(): Map<String, Any> =
+        buildMap {
+            _status.value?.cameraConnected?.let { put("camera_connected", it) }
+            lastCameraEnableError?.let { put("camera_arm_error", it) }
+        }
 
     override suspend fun start(
         ip: String,
@@ -581,6 +593,7 @@ class LanPrintMonitor : PrintMonitor {
         } catch (_: Exception) {
         }
         client = null
+        lastCameraEnableError = null
         _status.value = null
     }
 
@@ -601,7 +614,7 @@ class LanPrintMonitor : PrintMonitor {
         }
     }
 
-    /** Handles both api_response (method 1002 replies) and api_status pushes (method 6000). */
+    /** Handles both api_response (method 1002 / 1042 replies) and api_status pushes (method 6000). */
     private fun handlePayload(payload: String) {
         val json =
             try {
@@ -612,6 +625,31 @@ class LanPrintMonitor : PrintMonitor {
         when (json.optInt("method", -1)) {
             METHOD_GET_STATUS, METHOD_STATUS_PUSH -> {
                 json.optJSONObject("result")?.let { applyResult(it) }
+            }
+            METHOD_VIDEO_STREAM -> {
+                val errObj = json.optJSONObject("error")
+                val errCode =
+                    when {
+                        errObj != null -> errObj.optInt("code", 0)
+                        json.has("error_code") -> json.optInt("error_code", 0)
+                        else -> json.optInt("code", 0)
+                    }
+                val errMsg =
+                    errObj?.optString("message", "").orEmpty().ifBlank {
+                        json.optString("message", "")
+                    }
+                if (errCode != 0 || errMsg.isNotBlank()) {
+                    lastCameraEnableError =
+                        if (errMsg.isNotBlank()) "$errCode:$errMsg" else errCode.toString()
+                    Log.w(TAG, "method 1042 video stream error: $lastCameraEnableError")
+                } else {
+                    lastCameraEnableError = null
+                }
+                json.optJSONObject("result")?.let { res ->
+                    parseCameraConnected(res)?.let { present ->
+                        updateStatus { it.copy(cameraConnected = present) }
+                    }
+                }
             }
         }
     }
@@ -628,7 +666,40 @@ class LanPrintMonitor : PrintMonitor {
     companion object {
         const val TAG = "PrintMonitor"
         const val METHOD_GET_STATUS = 1002
+        const val METHOD_VIDEO_STREAM = 1042
         const val METHOD_STATUS_PUSH = 6000
+
+        /**
+         * Parse camera hardware presence from CC2 status / attributes JSON:
+         * `external_device.camera` (method 1002/6000) or `camera_connected` (attributes / 1042).
+         * Accepts both boolean (`true`/`false`) and integer (`1`/`0`) encodings.
+         */
+        fun parseCameraConnected(json: JSONObject): Boolean? {
+            json.optJSONObject("external_device")?.let { ext ->
+                optNullableBool(ext, "camera")?.let { return it }
+            }
+            optNullableBool(json, "camera_connected")?.let { return it }
+            optNullableBool(json, "camera")?.let { return it }
+            return null
+        }
+
+        private fun optNullableBool(
+            obj: JSONObject,
+            key: String,
+        ): Boolean? {
+            if (!obj.has(key) || obj.isNull(key)) return null
+            return when (val v = obj.opt(key)) {
+                is Boolean -> v
+                is Number -> v.toInt() != 0
+                is String ->
+                    when (v.trim().lowercase()) {
+                        "true", "1" -> true
+                        "false", "0" -> false
+                        else -> null
+                    }
+                else -> null
+            }
+        }
 
         /**
          * Merge a full (method 1002) or delta (method 6000) status [result] into [base].
@@ -727,6 +798,9 @@ class LanPrintMonitor : PrintMonitor {
                     led.has("power") -> s = s.copy(lightOn = led.optInt("power") != 0)
                     led.has("brightness") -> s = s.copy(lightOn = led.optInt("brightness") > 0)
                 }
+            }
+            parseCameraConnected(json)?.let { present ->
+                s = s.copy(cameraConnected = present)
             }
 
             // The CC2 estimate (`total_duration - print_duration`, i.e. the slicer's linear

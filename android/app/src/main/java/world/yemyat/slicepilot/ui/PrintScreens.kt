@@ -138,15 +138,16 @@ import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.SuccessDark
 import world.yemyat.slicepilot.ui.theme.SuccessLight
 import kotlin.math.roundToInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun PrintingScreen(
     vm: AppViewModel,
     onBack: () -> Unit,
 ) {
-    val sim by vm.printSim.collectAsState()
-    val printer by vm.selectedPrinterState.collectAsState()
-    val monitor by vm.printStatus.collectAsState()
+    val sim by vm.printSim.collectAsStateWithLifecycle()
+    val printer by vm.selectedPrinterState.collectAsStateWithLifecycle()
+    val monitor by vm.printStatus.collectAsStateWithLifecycle()
 
     // Crossfade the "sending to printer" phase into the unified device status view
     // (progress, controls, camera and light) so the switch doesn't jar.
@@ -177,6 +178,7 @@ private fun PrintStartScreen(
     onBack: () -> Unit,
 ) {
     val fileName = vm.suggestedGcodeName
+    val nextPlate by vm.nextPlateAfterPrint.collectAsStateWithLifecycle()
     val errorColor = MaterialTheme.colorScheme.error
     val successColor = if (LocalIsDarkTheme.current) SuccessDark else SuccessLight
     val accent =
@@ -419,12 +421,31 @@ private fun PrintStartScreen(
 
             Spacer(Modifier.height(18.dp))
             if (sim.complete) {
-                BrandButton(
-                    text = "Done",
-                    onClick = { vm.finishPrintToHome() },
-                    modifier = Modifier.fillMaxWidth(),
-                    height = ButtonSize.Large,
-                )
+                val next = nextPlate
+                if (next != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BrandButton(
+                            text = "Next plate: ${next.nextPlateName} (${next.displayProgress})",
+                            onClick = { vm.openNextPlateAfterPrint() },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = ButtonSize.Large,
+                        )
+                        BrandButton(
+                            text = "Done",
+                            role = ButtonRole.Secondary,
+                            onClick = { vm.finishPrintToHome() },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = ButtonSize.Medium,
+                        )
+                    }
+                } else {
+                    BrandButton(
+                        text = "Done",
+                        onClick = { vm.finishPrintToHome() },
+                        modifier = Modifier.fillMaxWidth(),
+                        height = ButtonSize.Large,
+                    )
+                }
             } else {
                 BrandButton(
                     text = if (sim.failed) "Back" else "Cancel",
@@ -450,10 +471,11 @@ fun DeviceStatusScreen(
     vm: AppViewModel,
     printMode: Boolean = false,
 ) {
-    val mon by vm.printStatus.collectAsState()
-    val printer by vm.selectedPrinterState.collectAsState()
-    val cameraOn by vm.cameraOn.collectAsState()
-    val demoMode by vm.demoModeState.collectAsState()
+    val mon by vm.printStatus.collectAsStateWithLifecycle()
+    val printer by vm.selectedPrinterState.collectAsStateWithLifecycle()
+    val cameraOn by vm.cameraOn.collectAsStateWithLifecycle()
+    val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
+    val nextPlate by vm.nextPlateAfterPrint.collectAsStateWithLifecycle()
     val status = mon
     val errorColor = MaterialTheme.colorScheme.error
     val successColor = if (LocalIsDarkTheme.current) SuccessDark else SuccessLight
@@ -622,7 +644,7 @@ fun DeviceStatusScreen(
                     Spacer(Modifier.width(4.dp))
                 }
                 // Camera preview toggle (LAN: MJPEG :8080; cloud: Agora RTC).
-                if (status != null && live && printer != null && !demoMode) {
+                if (status != null && live && printer != null && !demoMode && status.cameraConnected != false) {
                     IconButton(onClick = { vm.toggleCamera() }) {
                         Icon(
                             if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
@@ -1009,12 +1031,34 @@ fun DeviceStatusScreen(
             Spacer(Modifier.height(8.dp))
             when {
                 printMode && state?.isTerminal == true -> {
-                    BrandButton(
-                        text = "Done",
-                        onClick = { vm.finishPrintToHome() },
-                        modifier = Modifier.fillMaxWidth(),
-                        height = 56.dp,
-                    )
+                    val next = nextPlate
+                    if (next != null) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            BrandButton(
+                                text = "Next plate: ${next.nextPlateName} (${next.displayProgress})",
+                                onClick = { vm.openNextPlateAfterPrint() },
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 56.dp,
+                            )
+                            BrandButton(
+                                text = "Done",
+                                role = ButtonRole.Secondary,
+                                onClick = { vm.finishPrintToHome() },
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 48.dp,
+                            )
+                        }
+                    } else {
+                        BrandButton(
+                            text = "Done",
+                            onClick = { vm.finishPrintToHome() },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 56.dp,
+                        )
+                    }
                 }
 
                 printMode -> {
@@ -1023,6 +1067,16 @@ fun DeviceStatusScreen(
                 }
 
                 else -> {
+                    val next = nextPlate
+                    if (next != null && (state == null || state == PrintJobState.IDLE || state.isTerminal)) {
+                        BrandButton(
+                            text = "Next plate: ${next.nextPlateName} (${next.displayProgress})",
+                            onClick = { vm.openNextPlateAfterPrint() },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 56.dp,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
                     TextButton(onClick = { vm.closeDeviceStatus() }) {
                         Text("Back to home", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     }
@@ -1136,7 +1190,7 @@ internal fun CameraShutter(
             shotState = null
         }
     }
-    val cameraOn by vm.cameraOn.collectAsState()
+    val cameraOn by vm.cameraOn.collectAsStateWithLifecycle()
     val shot = shotState
     Box(
         modifier
@@ -1183,9 +1237,9 @@ fun CameraStage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val frame by vm.cameraFrame.collectAsState()
-    val surface by vm.cameraSurface.collectAsState()
-    val videoReady by vm.cameraVideoReady.collectAsState()
+    val frame by vm.cameraFrame.collectAsStateWithLifecycle()
+    val surface by vm.cameraSurface.collectAsStateWithLifecycle()
+    val videoReady by vm.cameraVideoReady.collectAsStateWithLifecycle()
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
 
@@ -1357,7 +1411,7 @@ fun PhotosTab(
     vm: AppViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val photos by vm.photos.collectAsState()
+    val photos by vm.photos.collectAsStateWithLifecycle()
     var opened by remember { mutableStateOf<AppViewModel.CameraPhoto?>(null) }
     // The live entry for the opened photo, so a save or delete shows up at once.
     val photo = opened?.let { open -> photos.firstOrNull { it.name == open.name } ?: open }

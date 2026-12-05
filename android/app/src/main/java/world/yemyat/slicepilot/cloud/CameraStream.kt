@@ -66,6 +66,14 @@ object CameraStream {
         /** True when retrying the exact same URL immediately is unlikely to succeed. */
         val isLikelyPermanent: Boolean
             get() = this == UNEXPECTED_CONTENT_TYPE || this == DECODE_FAILED
+
+        /**
+         * True when the failure is a routine LAN reachability issue (port closed, host offline,
+         * or connect timeout — e.g. a printer without a camera or with port 8080 stopped)
+         * rather than a format, HTTP, or decoding bug in the app.
+         */
+        val isExpectedNetworkUnreachable: Boolean
+            get() = this == CONNECTION_REFUSED || this == CONNECT_TIMEOUT || this == HOST_UNREACHABLE
     }
 
     data class StreamOutcome(

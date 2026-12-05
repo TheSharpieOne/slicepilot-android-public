@@ -5,6 +5,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,7 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
@@ -41,6 +44,7 @@ import world.yemyat.slicepilot.ui.theme.Space
 import world.yemyat.slicepilot.ui.theme.SwitchRow
 import world.yemyat.slicepilot.ui.theme.filamentColor
 import java.util.Locale
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * The per-print slicer settings, in one sheet.
@@ -63,9 +67,13 @@ fun AdvancedSettingsSheet(
     vm: AppViewModel,
     onDismiss: () -> Unit,
 ) {
-    val config by vm.config.collectAsState()
-    val quality by vm.setupQuality.collectAsState()
+    val config by vm.config.collectAsStateWithLifecycle()
+    val quality by vm.setupQuality.collectAsStateWithLifecycle()
+    val customPresets by vm.customPresets.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetNameInput by remember { mutableStateOf("") }
+    var pendingDeletePreset by remember { mutableStateOf<world.yemyat.slicepilot.repo.CustomSlicePreset?>(null) }
 
     val supportModified = config.supportEnabled
     val strengthModified =
@@ -154,6 +162,17 @@ fun AdvancedSettingsSheet(
                     Text("Reset")
                 }
             }
+
+            SavedPresetsStrip(
+                presets = customPresets,
+                config = config,
+                onSaveClick = {
+                    presetNameInput = ""
+                    showSavePresetDialog = true
+                },
+                onApply = { vm.applyCustomPreset(it) },
+                onRequestDelete = { pendingDeletePreset = it },
+            )
 
             ExpandableFieldCard(
                 label = "Support",
@@ -351,6 +370,123 @@ fun AdvancedSettingsSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(Space.sm))
+        }
+    }
+
+    if (showSavePresetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            title = { Text("Save slicer preset") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Text(
+                        "Saves your current support, strength, surface, adhesion, and speed overrides for reuse.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = presetNameInput,
+                        onValueChange = { presetNameInput = it.take(world.yemyat.slicepilot.repo.CustomSlicePresetStore.MAX_NAME_LENGTH) },
+                        label = { Text("Preset name") },
+                        placeholder = { Text("e.g. Strong 4-wall Gyroid") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = presetNameInput.trim().isNotEmpty(),
+                    onClick = {
+                        vm.saveCustomPreset(presetNameInput)
+                        showSavePresetDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    pendingDeletePreset?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePreset = null },
+            title = { Text("Delete preset?") },
+            text = { Text("Remove \"${toDelete.name}\" from your saved presets?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.deleteCustomPreset(toDelete)
+                        pendingDeletePreset = null
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePreset = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SavedPresetsStrip(
+    presets: List<world.yemyat.slicepilot.repo.CustomSlicePreset>,
+    config: SliceConfig,
+    onSaveClick: () -> Unit,
+    onApply: (world.yemyat.slicepilot.repo.CustomSlicePreset) -> Unit,
+    onRequestDelete: (world.yemyat.slicepilot.repo.CustomSlicePreset) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BrandSectionLabel("Saved presets")
+            Spacer(Modifier.weight(1f))
+            TextButton(
+                onClick = onSaveClick,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Save current", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (presets.isNotEmpty()) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                presets.forEach { preset ->
+                    val active = preset.matches(config)
+                    FilterChip(
+                        selected = active,
+                        onClick = { onApply(preset) },
+                        label = {
+                            Text(
+                                preset.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 12.sp,
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Delete ${preset.name}",
+                                modifier =
+                                    Modifier
+                                        .size(15.dp)
+                                        .clickable { onRequestDelete(preset) },
+                            )
+                        },
+                    )
+                }
+            }
         }
     }
 }

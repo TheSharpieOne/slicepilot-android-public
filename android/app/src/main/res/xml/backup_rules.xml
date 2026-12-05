@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup rules for Android 9-11 (API 28-30).
+  Exclude credential/token SharedPreferences and WebView auth storage so auth tokens,
+  LAN access codes, and Keystore-bound ciphertexts are never uploaded to cloud backup.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="elegoo_cloud.xml" />
+    <exclude domain="sharedpref" path="slicer_prefs.xml" />
+    <exclude domain="root" path="app_webview" />
+</full-backup-content>

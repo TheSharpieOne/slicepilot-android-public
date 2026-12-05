@@ -143,7 +143,7 @@ class LanPrintManager {
         }
 
     private val cc1Http by lazy {
-        OkHttpClient.Builder()
+        SharedHttpClient.base.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -291,14 +291,14 @@ class LanPrintManager {
     // ---------------- Moonraker / COSMOS upload & start ----------------
 
     private val moonrakerProbeHttp by lazy {
-        OkHttpClient.Builder()
+        SharedHttpClient.base.newBuilder()
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
             .build()
     }
 
     private val moonrakerUploadHttp by lazy {
-        OkHttpClient.Builder()
+        SharedHttpClient.base.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(180, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)

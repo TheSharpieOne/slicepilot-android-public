@@ -249,6 +249,73 @@ object PartPlacement {
     }
 
     /**
+     * Pack only [includedIndices] into rows across [plateW]×[plateH], keeping excluded parts at
+     * their existing poses (or identity). Returns null if the active subset still exceeds the plate.
+     */
+    fun packedSubsetPoses(
+        parts: List<MeshPart>,
+        includedIndices: Set<Int>,
+        plateW: Float,
+        plateH: Float,
+        margin: Float = PACK_MARGIN_MM,
+        currentPoses: List<ModelTransform>? = null,
+    ): List<ModelTransform>? {
+        val active = includedIndices.filter { it in parts.indices }.sorted()
+        if (active.isEmpty()) return null
+        val subParts = active.map { parts[it] }
+        val subCurrent = currentPoses?.let { cp -> active.map { cp.getOrElse(it) { ModelTransform() } } }
+        val packed = packedPoses(subParts, plateW, plateH, margin, subCurrent) ?: return null
+        val out = MutableList(parts.size) { i -> currentPoses?.getOrElse(i) { ModelTransform() } ?: ModelTransform() }
+        active.forEachIndexed { slot, origIdx -> out[origIdx] = packed[slot] }
+        return out
+    }
+
+    /**
+     * Place a multi-plate `.3mf` plate's [includedIndices] centered on `[plateW] × [plateH]`.
+     * Preserves the authored relative layout of parts on that plate (shifting their combined
+     * center onto `(0, 0)`), and falls back to shelf-packing just those parts if the authored
+     * layout overflows the target printer's plate.
+     */
+    fun centerPartsOnPlate(
+        parts: List<MeshPart>,
+        includedIndices: Set<Int>,
+        plateW: Float,
+        plateH: Float,
+        currentPoses: List<ModelTransform>? = null,
+    ): List<ModelTransform> {
+        val out = MutableList(parts.size) { i -> currentPoses?.getOrElse(i) { ModelTransform() } ?: ModelTransform() }
+        val active = includedIndices.filter { it in parts.indices }
+        if (active.isEmpty()) return out
+
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (idx in active) {
+            val p = parts[idx]
+            minX = min(minX, p.minX)
+            maxX = max(maxX, p.maxX)
+            minY = min(minY, p.minY)
+            maxY = max(maxY, p.maxY)
+        }
+        val cx = (minX + maxX) * 0.5f
+        val cy = (minY + maxY) * 0.5f
+        for (idx in active) {
+            val p = parts[idx]
+            val base = out[idx]
+            out[idx] =
+                base.copy(
+                    offsetX = p.centerX - cx,
+                    offsetY = p.centerY - cy,
+                )
+        }
+        val width = maxX - minX
+        val depth = maxY - minY
+        if (width <= plateW && depth <= plateH) return out
+        return packedSubsetPoses(parts, includedIndices, plateW, plateH, currentPoses = out) ?: out
+    }
+
+    /**
      * Uniformly scale and centre all printed parts so their combined bounding box fits inside
      * `[plateW] × [plateH] × [plateZ]` with [marginMm] total clearance per axis. Skipped parts
      * keep their existing poses untouched.
@@ -372,5 +439,57 @@ object PartPlacement {
         val (w, d) = unionFootprint(parts, poses, included)
         val skipped = parts.indices.filter { included.isNotEmpty() && !included[it] }.toSet()
         return w <= plateW && d <= plateH && printedHeightMm(parts, poses, skipped) <= plateZ
+    }
+
+    /**
+     * Camera framing `(centerZ, fitRadius)` for a plated preview. Uses the posed bounding box of
+     * the non-skipped parts rather than the raw `.3mf` global bounds so multi-plate files (whose
+     * authored plates sit hundreds of mm apart) frame at the same comfortable zoom as single-plate
+     * models.
+     */
+    fun visiblePlateFraming(
+        mesh: MeshData,
+        poses: List<ModelTransform>?,
+        skipped: Set<Int>,
+        bedHalfX: Float,
+        bedHalfY: Float,
+    ): Pair<Float, Float> {
+        val parts = mesh.parts
+        if (poses != null && poses.size == parts.size && parts.size > 1) {
+            val included = List(parts.size) { it !in skipped }
+            val (w, d) = unionFootprint(parts, poses, included)
+            val h = printedHeightMm(parts, poses, skipped)
+            val visibleHalfZ = h / 2f
+            val visibleFit =
+                max(
+                    max(w / 2f, d / 2f) * kotlin.math.sqrt(2f),
+                    visibleHalfZ * 1.4f,
+                )
+            return visibleHalfZ to max(max(bedHalfX, bedHalfY), visibleFit)
+        }
+        val hx = (mesh.maxX - mesh.minX) / 2f
+        val hy = (mesh.maxY - mesh.minY) / 2f
+        val hz = max(0f, mesh.centerZ - mesh.minZ)
+        return hz to max(max(bedHalfX, bedHalfY), max(hx, hy) * kotlin.math.sqrt(2f))
+    }
+
+    /** Bounding radius of only the non-skipped posed parts (used by the slicing reveal camera). */
+    fun visiblePartsRadius(
+        mesh: MeshData,
+        poses: List<ModelTransform>?,
+        skipped: Set<Int>,
+    ): Float {
+        val parts = mesh.parts
+        if (poses != null && poses.size == parts.size && parts.size > 1) {
+            val included = List(parts.size) { it !in skipped }
+            val (w, d) = unionFootprint(parts, poses, included)
+            val h = printedHeightMm(parts, poses, skipped)
+            val hx = w / 2f
+            val hy = d / 2f
+            val hz = h / 2f
+            val r = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz)
+            if (r > 1f) return r
+        }
+        return mesh.maxRadius
     }
 }

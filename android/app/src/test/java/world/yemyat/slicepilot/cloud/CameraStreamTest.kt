@@ -228,4 +228,19 @@ class CameraStreamTest {
             assertEquals(200, outcome?.httpCode)
         }
     }
+
+    @Test
+    fun classifiesExpectedLanUnreachableReasonsSeparatelyFromProtocolBugs() {
+        assertTrue(CameraStream.StreamFailureReason.CONNECTION_REFUSED.isExpectedNetworkUnreachable)
+        assertTrue(CameraStream.StreamFailureReason.CONNECT_TIMEOUT.isExpectedNetworkUnreachable)
+        assertTrue(CameraStream.StreamFailureReason.HOST_UNREACHABLE.isExpectedNetworkUnreachable)
+
+        assertFalse(CameraStream.StreamFailureReason.UNEXPECTED_CONTENT_TYPE.isExpectedNetworkUnreachable)
+        assertFalse(CameraStream.StreamFailureReason.HTTP_ERROR.isExpectedNetworkUnreachable)
+        assertFalse(CameraStream.StreamFailureReason.DECODE_FAILED.isExpectedNetworkUnreachable)
+        assertFalse(CameraStream.StreamFailureReason.EOF_NO_FRAMES.isExpectedNetworkUnreachable)
+        assertFalse(CameraStream.StreamFailureReason.STREAM_DROPPED.isExpectedNetworkUnreachable)
+        assertFalse(CameraStream.StreamFailureReason.READ_TIMEOUT.isExpectedNetworkUnreachable)
+        assertFalse(CameraStream.StreamFailureReason.IO_ERROR.isExpectedNetworkUnreachable)
+    }
 }
