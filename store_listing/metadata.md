@@ -92,6 +92,10 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.18.2)
+• Selected parts now get a thin gold outline instead of turning solid gold, on single-colour and multi-colour models
+• Opening Edit 3D no longer adds text to your model on its own; tap + Add or the model to place text
+
 ## What's new (1.18.1)
 • Multi-colour G-code previews show each filament in its own colour again
 • The selected part of a multi-colour model keeps its colours and gets a gold outline
