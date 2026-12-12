@@ -16,15 +16,14 @@ data class ModelPartDraw(
     val matrix: FloatArray,
     /**
      * What to paint this piece with, or null for the model's own colour. The selected piece
-     * passes [PreviewGeometry.SELECTED_PART_COLOR] so the plate shows what the Pieces list
-     * picked; everything else keeps the filament colour.
+     * is marked with [outlineMatrix] rather than a fill, so it keeps its filament colour too.
      */
     val color: FloatArray? = null,
     /**
      * When set, the renderer draws this piece a second time with this (slightly enlarged)
      * matrix in [PreviewGeometry.SELECTED_PART_COLOR], masked to outside the piece's own
-     * silhouette: a gold outline. Multi-colour files mark the selected piece this way instead
-     * of filling it gold, so its filament colours stay visible.
+     * silhouette: a gold outline. The selected piece is marked this way instead of being
+     * filled gold, so its filament colours stay visible.
      */
     val outlineMatrix: FloatArray? = null,
 )

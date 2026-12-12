@@ -70,9 +70,14 @@ object PreviewGeometry {
     val BACKGROUND_COLOR = floatArrayOf(0.93f, 0.94f, 0.96f)
 
     /**
-     * [partMatrix] with the piece grown about its own centre by [thicknessMm] on every side
-     * (per axis, so a flat or long piece gets an even rim rather than a proportional one).
-     * Drawn behind a stencil of the piece itself, it leaves a gold outline around it.
+     * [partMatrix] with the piece grown about its own centre so it sticks out by [outlineRimMm]
+     * on every side, measured on the plate (per axis, so a flat or long piece gets an even rim
+     * rather than a proportional one). Drawn behind a stencil of the piece itself, it leaves a
+     * gold outline around it.
+     *
+     * The growth is applied before [partMatrix], so it is divided by the scale [partMatrix]
+     * gives each axis: growing by the authored size alone made a 7 mm clip's 2.5 mm rim +70%,
+     * which the pose's scale then multiplied into a gold shell around the whole piece.
      */
     fun outlineMatrix(
         partMatrix: FloatArray,
@@ -82,9 +87,13 @@ object PreviewGeometry {
         val cx = part.centerX
         val cy = part.centerY
         val cz = (part.minZ + part.maxZ) / 2f
-        val sx = 1f + thicknessMm / maxOf(part.halfX, 0.5f)
-        val sy = 1f + thicknessMm / maxOf(part.halfY, 0.5f)
-        val sz = 1f + thicknessMm / maxOf(part.halfZ, 0.5f)
+        val posedX = part.halfX * axisScale(partMatrix, 0)
+        val posedY = part.halfY * axisScale(partMatrix, 1)
+        val posedZ = part.halfZ * axisScale(partMatrix, 2)
+        val rim = outlineRimMm(thicknessMm, posedX, posedY, posedZ)
+        val sx = 1f + rim / maxOf(posedX, 0.05f)
+        val sy = 1f + rim / maxOf(posedY, 0.05f)
+        val sz = 1f + rim / maxOf(posedZ, 0.05f)
         // T(c) * S(s) * T(-c), column-major.
         val grow =
             floatArrayOf(
@@ -94,6 +103,29 @@ object PreviewGeometry {
                 cx * (1f - sx), cy * (1f - sy), cz * (1f - sz), 1f,
             )
         return Mat4.multiply(partMatrix, grow)
+    }
+
+    /**
+     * The outline's width on the plate: [thicknessMm], but no more than a quarter of the piece's
+     * smallest posed half-size (never below 0.4 mm), so a small clip gets a line, not a halo.
+     */
+    fun outlineRimMm(
+        thicknessMm: Float,
+        posedHalfX: Float,
+        posedHalfY: Float,
+        posedHalfZ: Float,
+    ): Float {
+        val smallest = minOf(posedHalfX, posedHalfY, posedHalfZ)
+        return minOf(thicknessMm, maxOf(0.4f, smallest * 0.25f))
+    }
+
+    /** How much column-major [m] stretches local axis [axis] (0 = X, 1 = Y, 2 = Z). */
+    private fun axisScale(
+        m: FloatArray,
+        axis: Int,
+    ): Float {
+        val o = axis * 4
+        return kotlin.math.sqrt(m[o] * m[o] + m[o + 1] * m[o + 1] + m[o + 2] * m[o + 2])
     }
 
     fun interleave(

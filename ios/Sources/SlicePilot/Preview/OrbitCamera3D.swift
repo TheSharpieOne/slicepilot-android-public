@@ -126,13 +126,24 @@ struct OrbitCamera3D {
         return toPlate * rot * toOrigin
     }
 
-    /// `partMatrix` with the piece grown about its own centre by `thicknessMm` on every side (per
-    /// axis, so flat or long pieces get an even rim). Drawn outside a stencil of the piece itself it
-    /// leaves a gold outline (Android `PreviewGeometry.outlineMatrix`).
+    /// `partMatrix` with the piece grown about its own centre so it sticks out by the outline rim
+    /// on every side, measured on the plate (per axis, so flat or long pieces get an even rim).
+    /// Drawn outside a stencil of the piece itself it leaves a gold outline (Android
+    /// `PreviewGeometry.outlineMatrix`). The growth is divided by the scale `partMatrix` gives each
+    /// axis; growing by the authored size alone let the pose's scale blow the rim up into a gold
+    /// shell around the whole piece.
     static func outlineMatrix(_ partMatrix: simd_float4x4, part: MeshPart, thicknessMm: Float) -> simd_float4x4 {
         let c = SIMD3<Float>((part.minX + part.maxX) * 0.5, (part.minY + part.maxY) * 0.5, (part.minZ + part.maxZ) * 0.5)
         let h = SIMD3<Float>(part.maxX - part.minX, part.maxY - part.minY, part.maxZ - part.minZ) * 0.5
-        let s = SIMD3<Float>(1, 1, 1) + SIMD3<Float>(repeating: thicknessMm) / simd_max(h, SIMD3<Float>(repeating: 0.5))
+        let axisScale = SIMD3<Float>(
+            simd_length(SIMD3<Float>(partMatrix.columns.0.x, partMatrix.columns.0.y, partMatrix.columns.0.z)),
+            simd_length(SIMD3<Float>(partMatrix.columns.1.x, partMatrix.columns.1.y, partMatrix.columns.1.z)),
+            simd_length(SIMD3<Float>(partMatrix.columns.2.x, partMatrix.columns.2.y, partMatrix.columns.2.z))
+        )
+        let posed = h * axisScale
+        // Android `outlineRimMm`: at most a quarter of the smallest posed half-size, never below 0.4 mm.
+        let rim = min(thicknessMm, max(0.4, min(posed.x, min(posed.y, posed.z)) * 0.25))
+        let s = SIMD3<Float>(1, 1, 1) + SIMD3<Float>(repeating: rim) / simd_max(posed, SIMD3<Float>(repeating: 0.05))
         let scale = simd_float4x4(diagonal: SIMD4<Float>(s.x, s.y, s.z, 1))
         return partMatrix * translation(c) * scale * translation(-c)
     }

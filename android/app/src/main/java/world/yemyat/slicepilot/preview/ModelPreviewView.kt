@@ -42,7 +42,7 @@ class ModelPreviewView(
     private var partPoses: List<ModelTransform>? = null
     private var partsSkipped: Set<Int> = emptySet()
 
-    /** Which piece the UI has picked, drawn in [PreviewGeometry.SELECTED_PART_COLOR]; -1 = none. */
+    /** Which piece the UI has picked, outlined in [PreviewGeometry.SELECTED_PART_COLOR]; -1 = none. */
     private var selectedPart: Int = -1
     private var pivotX = 0f
     private var pivotY = 0f
@@ -707,7 +707,7 @@ class ModelPreviewView(
      * Pose the pieces of the current model individually - the preview half of "move this
      * model, leave that one". [poses] is in the order the parser reported the pieces (see
      * model/PartPlacement); [skipped] names the pieces left off the plate; [selected] is the
-     * piece the Pieces list has picked, drawn in [PreviewGeometry.SELECTED_PART_COLOR] so the
+     * piece the Pieces list has picked, outlined in [PreviewGeometry.SELECTED_PART_COLOR] so the
      * plate answers "which one is Part 3?" on a file of eight identical clips.
      * Passing null (or a model with a single piece) draws the mesh whole with
      * [setModelTransform], as before.
@@ -805,7 +805,7 @@ class ModelPreviewView(
         requestRender()
     }
 
-    /** Outline width for the selected multi-colour piece: ~2.5 mm on a 256 mm bed. */
+    /** Outline width for the selected piece: ~2.5 mm on a 256 mm bed. */
     private fun outlineThicknessMm(): Float = max(1f, min(plateHalfX, plateHalfY) * 0.02f)
 
     /**
@@ -901,25 +901,29 @@ class ModelPreviewView(
                         mesh.parts.forEachIndexed { index, part ->
                             if (index in partsSkipped) return@forEachIndexed
                             val pose = poses[index]
+                            val matrix =
+                                pose.worldMatrix(
+                                    part.centerX,
+                                    part.centerY,
+                                    (part.minZ + part.maxZ) / 2f,
+                                    plateCenterX,
+                                    plateCenterY,
+                                    dropZ,
+                                    part.halfX,
+                                    part.halfY,
+                                    part.halfZ,
+                                )
+                            // Same as multi-colour: the selected piece keeps its filament colour
+                            // and gets a gold outline instead of a solid gold fill.
                             add(
                                 ModelPartDraw(
                                     indexOffset = part.indexOffset,
                                     indexCount = part.indexCount,
-                                    matrix =
-                                        pose.worldMatrix(
-                                            part.centerX,
-                                            part.centerY,
-                                            (part.minZ + part.maxZ) / 2f,
-                                            plateCenterX,
-                                            plateCenterY,
-                                            dropZ,
-                                            part.halfX,
-                                            part.halfY,
-                                            part.halfZ,
-                                        ),
-                                    color =
+                                    matrix = matrix,
+                                    color = null,
+                                    outlineMatrix =
                                         if (index == selectedPart) {
-                                            PreviewGeometry.SELECTED_PART_COLOR
+                                            PreviewGeometry.outlineMatrix(matrix, part, outlineThicknessMm())
                                         } else {
                                             null
                                         },

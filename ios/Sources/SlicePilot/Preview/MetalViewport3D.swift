@@ -1159,10 +1159,24 @@ private final class MetalModelCoordinator: NSObject, MTKViewDelegate {
                         )
                     }
                 } else {
+                    // A selected single-colour piece is outlined like a multi-colour one, keeping
+                    // its filament colour; the gold fill is only a fallback without stencil states.
+                    let outlineSelected = !isSkipped && isHighlighted
+                        && cache.stencilMarkState != nil && cache.outlineState != nil
+                    if outlineSelected, let markState = cache.stencilMarkState {
+                        enc.setDepthStencilState(markState)
+                        enc.setStencilReferenceValue(1)
+                        outlined = (
+                            part,
+                            OrbitCamera3D.outlineMatrix(modelMat, part: part, thicknessMm: max(1, min(volume.width, volume.depth) * 0.01)),
+                            revealCutoffZ
+                        )
+                    }
+                    defer { if outlineSelected { enc.setDepthStencilState(depthState) } }
                     let col: SIMD4<Float>
                     if isSkipped {
                         col = SIMD4<Float>(0.55, 0.55, 0.58, 0.32)
-                    } else if isHighlighted {
+                    } else if isHighlighted && !outlineSelected {
                         col = SIMD4<Float>(0.91, 0.72, 0.29, 1.0) // LanternGold highlight
                     } else {
                         col = SIMD4<Float>(modelColor.x, modelColor.y, modelColor.z, 1.0)
@@ -1188,7 +1202,7 @@ private final class MetalModelCoordinator: NSObject, MTKViewDelegate {
                 }
             }
 
-            // Outline pass for the selected multi-colour piece: the enlarged piece in gold, only
+            // Outline pass for the selected piece: the enlarged piece in gold, only
             // where the piece itself did not draw (stencil != 1), still hidden behind nearer pieces.
             if let o = outlined, let outlineState = cache.outlineState {
                 enc.setDepthStencilState(outlineState)
