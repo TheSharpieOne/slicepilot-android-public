@@ -1905,17 +1905,8 @@ private fun PrintSetupFullscreen(
         return (minSpan * 0.28f).coerceIn(5f, 18f)
     }
 
-    // Auto-place an initial text stamp on the top face when entering Text mode with none yet,
-    // and enable tap-to-place surface raycasting only while Text mode is active.
-    LaunchedEffect(activeTool) {
-        if (activeTool == FullscreenTool.TEXT && vm.textStamps.value.isEmpty()) {
-            val preferredPart = if (partPose != null) selected else -1
-            val hit = controller.defaultTopSurfaceHit(preferredPart)
-            if (hit != null) {
-                vm.addTextStampFromHit(hit, defaultText = "TEXT", suggestedSizeMm = suggestedTextSizeMm())
-            }
-        }
-    }
+    // Entering Text mode never adds a stamp by itself: text is only placed by "+ Add" or a tap on
+    // the model. Tap-to-place surface raycasting is enabled only while Text mode is active.
     DisposableEffect(activeTool, controller) {
         if (activeTool == FullscreenTool.TEXT) {
             controller.setOnSurfaceTapListener { hit ->

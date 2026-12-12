@@ -1628,20 +1628,14 @@ private struct PrintSetupPoseSheet: View {
                 .padding(.bottom, 12)
             }
         }
-        // Entering the Text tool with no stamp yet drops one on the top face of the active part.
-        .onAppear { autoPlaceTextIfNeeded(isPart: partPose != nil, footprint: footprint) }
-        .onChange(of: activeTool) { _, _ in autoPlaceTextIfNeeded(isPart: partPose != nil, footprint: footprint) }
+        // Entering the Text tool never adds a stamp by itself: text is only placed by "+ Add" or
+        // a tap on the model.
     }
 
     /// `suggestedTextSizeMm`: about a quarter of the narrower plate footprint, 5-18 mm.
     private func suggestedTextSizeMm(_ footprint: [Float]) -> Float {
         let minSpan = max(min(footprint.first ?? 10, footprint.count > 1 ? footprint[1] : 10), 10)
         return min(max(minSpan * 0.28, 5), 18)
-    }
-
-    private func autoPlaceTextIfNeeded(isPart: Bool, footprint: [Float]) {
-        guard activeTool == .text, vm.textStamps.isEmpty else { return }
-        placeTextOnTop(isPart: isPart, footprint: footprint)
     }
 
     private func placeTextOnTop(isPart: Bool, footprint: [Float]) {
