@@ -12,18 +12,18 @@
 | **Secondary Category** | Graphics & Design |
 | **Age Rating** | 4+ |
 | **Price** | Free |
-| **Initial Version** | `1.0.0` (Build `1`) |
+| **Initial Version** | `1.0.0` (Build `22`) |
 | **Minimum iOS** | iOS 17.0 (iPhone & iPad) |
-| **Privacy Policy URL** | `https://slicepilot.eu/privacy.html` |
+| **Privacy Policy URL** | `https://slicepilot.eu/privacy` |
 | **Support URL** | `https://slicepilot.eu` |
 | **Marketing URL** | `https://slicepilot.eu` |
-| **Copyright** | `© 2026 Yemyat Thu` |
+| **Copyright** | `2026 Ye Myat Thu` |
 
 ## Promotional Text (≤ 170 chars)
 Slice STL & 3MF models right on your iPhone or iPad, preview every G-code layer in Metal 3D, and print directly to Centauri Carbon 1 & 2, COSMOS, or Klipper printers.
 
 ## Keywords (≤ 100 chars)
-3d printer,slicer,gcode,stl,3mf,elegoo,centauri carbon,klipper,moonraker,makerworld,printables
+3d printer,slicer,3d printing,gcode,g-code viewer,stl,3mf,obj,filament,multicolor,klipper,moonraker
 
 ## Description
 SlicePilot brings a full desktop-class 3D slicer, interactive Metal 3D preview, MakerWorld parametric customizer, multi-colour AMS/Canvas printing, and OpenCentauri COSMOS / Klipper (Moonraker) control straight to your iPhone and iPad.
@@ -58,6 +58,11 @@ Initial iOS and iPadOS release of SlicePilot: on-device 3D slicing, Metal 3D mod
 - **Data Not Linked to You:**
   - **Diagnostics → Crash Data** (App Functionality — Firebase Crashlytics)
   - **Usage Data → Product Interaction** (Analytics — Firebase Analytics)
+  - **Diagnostics → Performance Data, Other Diagnostic Data** (App Functionality — Crashlytics)
+  - **Identifiers → Device ID** (Analytics — Firebase app instance ID; no user ID is ever set)
+  - **Location → Coarse Location** (Analytics — region derived from IP by Firebase)
+- **Not collected:** Elegoo / Printables / MakerWorld sign-in credentials go directly to those services
+- **Set by hand in the ASC web UI** — the App Store Connect API has no endpoint for App Privacy
 - **Export Compliance:** `ITSAppUsesNonExemptEncryption = false` (uses only standard Apple OS HTTPS/TLS)
 
 ## App Review Information (Notes for Apple Reviewer)
@@ -65,9 +70,12 @@ Paste into **App Review Information → Notes**:
 
 > **Testing without a physical 3D printer:**
 > SlicePilot's full on-device 3D slicer and Metal 3D preview work without connecting a physical printer or signing in:
-> 1. On the **Home** tab, browse any model from Printables/Thingiverse and tap **Open in Print Setup**, OR tap the **Printer** tab → **Connect** → **Demo Mode** to load the built-in 3D test cube.
-> 2. Adjust print settings or rotate/scale the model in the 3D viewport, then tap **Slice**.
-> 3. After on-device slicing finishes (a few seconds), scrub through the 3D G-code layers and inspect print time and filament estimates.
+> 1. On first launch, answer **Which printer do you have?** with any printer (for example Centauri Carbon 2). This only picks the slicing profile; no printer needs to be connected.
+> 2. On the **Home** tab, open any model from Printables, Thingiverse or MakerWorld and tap **Download & slice** (or tap **Local model** to open an STL/3MF from Files).
+> 3. Rotate or scale the model in the 3D view if you like, pick a material, then tap **Slice**.
+> 4. When on-device slicing finishes (a few seconds), scrub through the 3D G-code layers, check print time and filament use, and tap **Save G-code**.
+>
+> Printing, the live camera and printer controls need a Centauri Carbon or Klipper printer on the same network; an attached screen recording shows them on a real printer.
 >
 > **Third-party sign-in (Guideline 4.8):**
 > SlicePilot does not create or manage SlicePilot user accounts. All core features (model browsing, local STL/3MF import, on-device slicing, Metal 3D G-code preview, and local Wi-Fi printer control) work without signing in. Optional email/password and Google Sign-In options are provided solely so existing owners of Elegoo Cloud, Nexprint, or MakerWorld (Bambu Lab) accounts can connect their existing third-party printer/model services.
