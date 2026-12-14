@@ -1,7 +1,7 @@
 # SlicePilot — On-Device 3D Slicer for Android & iPhone: Elegoo Centauri Carbon, OpenCentauri COSMOS & Klipper
 
 [<img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" width="240">](https://play.google.com/store/apps/details?id=world.yemyat.slicepilot)
-[<img src="https://tools.applemarketingtools.com/api/badges/download-on-the-app-store/black/en-us" alt="Download on the App Store" height="70">](https://apps.apple.com/app/slicepilot/id6844750901)
+[<img src="store_listing/app-store-badge.svg" alt="Download on the App Store" height="62">](https://apps.apple.com/app/slicepilot/id6844750901)
 
 - **Google Play (Free):** <https://play.google.com/store/apps/details?id=world.yemyat.slicepilot>
 - **App Store (iPhone & iPad, Free):** <https://apps.apple.com/app/slicepilot/id6844750901>
