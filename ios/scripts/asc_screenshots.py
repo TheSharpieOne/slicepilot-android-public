@@ -7,7 +7,8 @@ replaces every screenshot of that display type with the listed files, in that or
     asc_screenshots.py --set APP_IPHONE_67=a.png,b.png --set APP_IPAD_PRO_3GEN_129=c.png [--apply]
 
 APP_IPHONE_67 is the 6.9"/6.7" slot (1320x2868 accepted); APP_IPAD_PRO_3GEN_129 is the 13" iPad
-slot (2064x2752 accepted). Without --apply it only checks the files and prints the plan.
+slot (2064x2752 accepted); APP_IPHONE_DUO is the foldable iPhone Duo (outer screen 1398x2034,
+inner 2853x2007, either orientation). Without --apply it only checks the files and prints the plan.
 """
 import argparse
 import hashlib
@@ -23,6 +24,7 @@ from asc_metadata import BUNDLE_ID, LOCALE, Asc  # noqa: E402
 SIZES = {
     "APP_IPHONE_67": {(1320, 2868), (1290, 2796), (1260, 2736)},
     "APP_IPAD_PRO_3GEN_129": {(2064, 2752), (2048, 2732)},
+    "APP_IPHONE_DUO": {(1398, 2034), (2034, 1398), (2007, 2853), (2853, 2007)},
 }
 
 
