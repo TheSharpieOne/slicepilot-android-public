@@ -21,16 +21,24 @@ internal object PrintablesApi {
      * to an anonymous request, because Printables moved that mutation behind a Cloudflare Turnstile
      * proof - the bearer from the account that owns the model is the other proof the endpoint accepts.
      */
-    var accessToken: String = ""
+    @Volatile var accessToken: String = ""
 
-    private val headers: Map<String, String>
-        get() =
-            buildMap {
-                put("Content-Type", "application/json")
-                put("Origin", "https://www.printables.com")
-                put("Referer", "https://www.printables.com/")
-                if (accessToken.isNotBlank()) put("Authorization", "Bearer $accessToken")
-            }
+    /**
+     * Asked for a replacement when the API refuses [accessToken] (`401 Token is invalid`), with the
+     * token it refused; returns the bearer to retry with, or "" to retry anonymously. Prusa tokens
+     * are short-lived, and the API rejects a stale bearer outright instead of treating the call as
+     * anonymous - so without this, a sign-in left to expire took search, the home feed, detail and
+     * comments down with it (HTTP 401 on every call), not just downloads.
+     */
+    @Volatile var onTokenRejected: ((rejected: String) -> String)? = null
+
+    private fun headers(token: String): Map<String, String> =
+        buildMap {
+            put("Content-Type", "application/json")
+            put("Origin", "https://www.printables.com")
+            put("Referer", "https://www.printables.com/")
+            if (token.isNotBlank()) put("Authorization", "Bearer $token")
+        }
 
     private fun post(
         operation: String,
@@ -42,22 +50,39 @@ internal object PrintablesApi {
                 .put("operationName", operation)
                 .put("query", query)
                 .put("variables", variables)
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+        val token = accessToken
+        var (code, text) = send(body, token)
+        if (code == HttpURLConnection.HTTP_UNAUTHORIZED && token.isNotBlank()) {
+            val retryWith = onTokenRejected?.invoke(token) ?: ""
+            if (retryWith != token) send(body, retryWith).let { code = it.first; text = it.second }
+        }
+        if (code !in 200..299 || text == null) throw IOException("Printables returned HTTP $code")
+        val json = JSONObject(text)
+        json.optJSONArray("errors")?.takeIf { it.length() > 0 }?.let {
+            throw IOException("Printables: ${it.getJSONObject(0).optString("message", "query failed")}")
+        }
+        return json.getJSONObject("data")
+    }
+
+    /** One POST to the endpoint; the body is read only on success. */
+    private fun send(
+        body: ByteArray,
+        token: String,
+    ): Pair<Int, String?> {
         val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.connectTimeout = 15_000
         conn.readTimeout = 20_000
         conn.doOutput = true
-        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+        headers(token).forEach { (k, v) -> conn.setRequestProperty(k, v) }
         conn.setRequestProperty("User-Agent", USER_AGENT)
         try {
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
-            if (code !in 200..299) throw IOException("Printables returned HTTP $code")
-            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            json.optJSONArray("errors")?.takeIf { it.length() > 0 }?.let {
-                throw IOException("Printables: ${it.getJSONObject(0).optString("message", "query failed")}")
-            }
-            return json.getJSONObject("data")
+            if (code !in 200..299) return code to null
+            return code to conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()
         }

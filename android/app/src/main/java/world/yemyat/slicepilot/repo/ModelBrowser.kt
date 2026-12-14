@@ -323,6 +323,7 @@ class ModelBrowser(
                 printablesEmail = printablesAuth.savedEmail,
             )
         PrintablesApi.accessToken = printablesAuth.stored?.accessToken.orEmpty()
+        PrintablesApi.onTokenRejected = ::printablesTokenRejected
         // A Google sign-in whose answer arrived after the process was recreated.
         PrintablesAuth.takeStashedCallback()?.let { onPrintablesCallback(it) }
         // Debug aid: `touch cache/dump-html` to capture scraped MakerWorld pages.
@@ -1124,16 +1125,35 @@ class ModelBrowser(
      * refreshes an expired one first. Blocking; [resolveUrl] runs off the main thread. When the refresh
      * token is gone or refused, the account is dropped so the model sheet asks for it again.
      */
-    private fun printablesEnsureFreshToken() {
-        val stored = printablesAuth.stored ?: return
-        if (!stored.isExpired(System.currentTimeMillis())) return
-        val fresh = runCatching { printablesAuth.refresh() }.getOrNull()
-        if (fresh == null) {
-            printablesAdopt(null)
-            throw IOException("Your Printables sign-in expired - sign in again to download.")
+    private fun printablesEnsureFreshToken(): Unit =
+        synchronized(printablesAuth) {
+            val stored = printablesAuth.stored ?: return
+            // A blank API token with a stored sign-in means a browse call was refused it and could not renew it.
+            if (!stored.isExpired(System.currentTimeMillis()) && PrintablesApi.accessToken.isNotBlank()) return
+            val fresh = runCatching { printablesAuth.refresh() }.getOrNull()
+            if (fresh == null) {
+                printablesAdopt(null)
+                throw IOException("Your Printables sign-in expired - sign in again to download.")
+            }
+            PrintablesApi.accessToken = fresh.accessToken
         }
-        PrintablesApi.accessToken = fresh.accessToken
-    }
+
+    /**
+     * [PrintablesApi.onTokenRejected]: the API answered 401 to [rejected]. Renew it once - the home feed
+     * fires several Printables calls at once, so whoever gets the lock second just picks up the token
+     * the first one minted, instead of spending the refresh token again. When renewal fails, browsing
+     * carries on anonymously for this run; the stored sign-in stays, and the next download either
+     * renews it or asks for a new sign-in ([printablesEnsureFreshToken]).
+     */
+    private fun printablesTokenRejected(rejected: String): String =
+        synchronized(printablesAuth) {
+            val current = PrintablesApi.accessToken
+            if (current != rejected) return current
+            val fresh = runCatching { printablesAuth.refresh() }.getOrNull()
+            PrintablesApi.accessToken = fresh?.accessToken.orEmpty()
+            android.util.Log.w("ModelBrowser", "printables token rejected; refresh ${if (fresh != null) "ok" else "failed, browsing anonymously"}")
+            PrintablesApi.accessToken
+        }
 
     /** Resolves printables:// file references to fresh https download URLs at click time. */
     private fun resolveUrl(file: ModelFile): String {
