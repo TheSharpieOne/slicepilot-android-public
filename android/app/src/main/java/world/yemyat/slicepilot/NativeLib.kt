@@ -175,6 +175,17 @@ object NativeLib {
 
     external fun nativeInspectModel(modelPath: String): String
 
+    /**
+     * The flush volumes (mm³) a slice would use for these filaments and colours before any user
+     * edit: a row-major n x n block, row = from, column = to, for the first nozzle. Null when the
+     * presets cannot be resolved or fewer than two colours are given.
+     */
+    external fun nativeComputeFlushMatrix(
+        printerName: String,
+        filamentNames: Array<String>,
+        colours: Array<String>,
+    ): FloatArray?
+
     external fun nativeSliceWithOverrides(
         modelPath: String,
         printerName: String,

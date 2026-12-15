@@ -768,6 +768,7 @@ class AppViewModel(
                 infillSpeed = if (prefs.contains("cfg_infill_speed")) prefs.getInt("cfg_infill_speed", 150) else null,
                 travelSpeed = if (prefs.contains("cfg_travel_speed")) prefs.getInt("cfg_travel_speed", 300) else null,
                 flushMultiplier = if (prefs.contains("cfg_flush_multiplier")) prefs.getFloat("cfg_flush_multiplier", 1f) else null,
+                flushPairs = decodeFlushPairs(prefs.getString("cfg_flush_pairs", null)),
             ),
         )
     val config: StateFlow<SliceConfig> = _config.asStateFlow()
@@ -4053,6 +4054,80 @@ class AppViewModel(
         updateConfig(_config.value.copy(travelSpeed = v))
     }
 
+    /** Edit one flush pair (mm³); null puts the pair back on the computed volume. */
+    fun setFlushPair(
+        fromHex: String,
+        toHex: String,
+        volume: Int?,
+    ) {
+        val key = flushPairKey(fromHex, toHex) ?: return
+        val pairs = _config.value.flushPairs.toMutableMap()
+        if (volume == null) pairs.remove(key) else pairs[key] = volume.coerceIn(0, MAX_FLUSH_VOLUME)
+        updateConfig(_config.value.copy(flushPairs = pairs))
+    }
+
+    fun clearFlushPairs() {
+        updateConfig(_config.value.copy(flushPairs = emptyMap()))
+    }
+
+    /**
+     * The filaments the next slice would swap between, resolved exactly as [startSlice] does, or
+     * null when it would print one filament (nothing to flush) or the colours are unknown.
+     */
+    fun flushSwapSet(): FlushSwapSet? {
+        val cfg = _config.value
+        val multi = if (isMultiColourActive()) activeMultiColourAssignments() else emptyList()
+        val multiColourActive = multi.size > 1
+        val dualSupport = !multiColourActive && cfg.supportEnabled && cfg.supportFilamentPreset != null && supportMaterialAvailable()
+        if (!multiColourActive && !dualSupport) return null
+        val colours = swapColours(cfg, multi, multiColourActive, dualSupport) ?: return null
+        val basePrinter = cfg.printer ?: return null
+        val printer = dualizeProfile(basePrinter, selectedPrinter?.model ?: "") ?: basePrinter
+        val filament = cfg.filament ?: multi.firstOrNull()?.preset ?: return null
+        val presets =
+            if (multiColourActive) {
+                multi.map { it.preset.ifBlank { filament } }
+            } else {
+                listOf(filament, cfg.supportFilamentPreset ?: filament)
+            }
+        return FlushSwapSet(printer = printer, presets = presets, colours = colours)
+    }
+
+    /** The volumes the engine computes for [set] before edits (row = from, column = to), off the main thread. */
+    suspend fun computedFlushMatrix(set: FlushSwapSet): List<List<Int>>? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val flat =
+                runCatching {
+                    NativeLib.nativeComputeFlushMatrix(set.printer, set.presets.toTypedArray(), set.colours.toTypedArray())
+                }.getOrNull() ?: return@withContext null
+            val n = set.colours.size
+            if (flat.size != n * n) return@withContext null
+            List(n) { r -> List(n) { c -> Math.round(flat[r * n + c]) } }
+        }
+
+    /**
+     * The `filament_colour` entries [startSlice] writes for a swapping slice, in tool order: the
+     * flush editor keys its pairs by these. Null when a support-material slice has no colour for
+     * either spool, because then the slice writes none and the engine keeps the preset colours.
+     */
+    private fun swapColours(
+        cfg: SliceConfig,
+        multiAssignments: List<ResolvedFilamentAssignment>,
+        multiColourActive: Boolean,
+        dualSupport: Boolean,
+    ): List<String>? {
+        fun hex(c: String) = if (c.startsWith("#")) c else "#$c"
+        return when {
+            multiColourActive -> multiAssignments.map { MultiColourMapping.normalizeHex(it.spoolColorHex) ?: "#26A69A" }
+            dualSupport -> {
+                val modelC = cfg.filamentColor?.let(::hex)
+                val supportC = cfg.supportFilamentColor?.let(::hex)
+                if (modelC == null && supportC == null) null else listOf(modelC ?: "#26A69A", supportC ?: "#B0BEC5")
+            }
+            else -> null
+        }
+    }
+
     /** 1.0 (or less) clears the override, so the computed flush volumes apply unscaled. */
     fun setFlushMultiplier(v: Float?) {
         updateConfig(_config.value.copy(flushMultiplier = v?.takeIf { it > 1.0f }))
@@ -4503,6 +4578,11 @@ class AppViewModel(
         newConfig.infillSpeed?.let { e.putInt("cfg_infill_speed", it) } ?: e.remove("cfg_infill_speed")
         newConfig.travelSpeed?.let { e.putInt("cfg_travel_speed", it) } ?: e.remove("cfg_travel_speed")
         newConfig.flushMultiplier?.let { e.putFloat("cfg_flush_multiplier", it) } ?: e.remove("cfg_flush_multiplier")
+        if (newConfig.flushPairs.isEmpty()) {
+            e.remove("cfg_flush_pairs")
+        } else {
+            e.putString("cfg_flush_pairs", org.json.JSONObject(newConfig.flushPairs as Map<*, *>).toString())
+        }
         e.apply()
     }
 
@@ -4651,6 +4731,9 @@ class AppViewModel(
                 cfg.infillSpeed?.let { appendLine("sparse_infill_speed=$it") }
                 cfg.travelSpeed?.let { appendLine("travel_speed=$it") }
                 append(buildFlushOverrides(cfg.flushMultiplier, swapsFilament = multiColourActive || dualSupport))
+                swapColours(cfg, multiAssignments, multiColourActive, dualSupport)?.let {
+                    append(buildFlushMatrixOverride(it, cfg.flushPairs))
+                }
                 if (bedType != null) appendLine("curr_bed_type=$bedType")
                 // OpenCentauri COSMOS / Klipper (Moonraker): COSMOS disables Moonraker's
                 // on-printer object processor to save RAM, so emit EXCLUDE_OBJECT_* tags

@@ -41,6 +41,12 @@ data class SliceConfig(
      * pigment bleeding into a lighter colour after a swap (public issue #4).
      */
     val flushMultiplier: Float? = null,
+    /**
+     * Per-pair flush volume edits in mm³, keyed by [flushPairKey] (from colour -> to colour), so a
+     * tuned black -> yellow value follows those spools to the next model. Pairs not in the map use
+     * the computed volume; the multiplier still applies on top.
+     */
+    val flushPairs: Map<String, Int> = emptyMap(),
 )
 
 internal fun resolveSupportMachineProfile(
@@ -89,6 +95,63 @@ internal fun buildFlushOverrides(
     if (!swapsFilament || multiplier == null || multiplier <= 1.0f) return ""
     val clamped = multiplier.coerceAtMost(FlushMultipliers.last())
     return String.format(java.util.Locale.US, "flush_multiplier=%.2f\n", clamped)
+}
+
+/** Upper bound for an edited pair; libslic3r clamps flush volumes to 20000 mm³ as well. */
+internal const val MAX_FLUSH_VOLUME = 20000
+
+/** Key for one edited flush pair: canonical `#RRGGBB>#RRGGBB`, or null for an unreadable colour. */
+internal fun flushPairKey(
+    fromHex: String,
+    toHex: String,
+): String? {
+    val from = MultiColourMapping.normalizeHex(fromHex) ?: return null
+    val to = MultiColourMapping.normalizeHex(toHex) ?: return null
+    return "$from>$to"
+}
+
+/** Reads the persisted `cfg_flush_pairs` JSON object; anything unreadable is dropped. */
+internal fun decodeFlushPairs(raw: String?): Map<String, Int> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        val json = org.json.JSONObject(raw)
+        json.keys().asSequence().mapNotNull { key ->
+            val v = json.optInt(key, -1)
+            if (v >= 0 && key.contains('>')) key to v.coerceAtMost(MAX_FLUSH_VOLUME) else null
+        }.toMap()
+    }.getOrDefault(emptyMap())
+}
+
+/**
+ * The filaments a slice swaps between, in slice order (index = tool), as the flush editor and the
+ * slice both see them. [colours] are the exact strings written to `filament_colour`.
+ */
+data class FlushSwapSet(
+    val printer: String,
+    val presets: List<String>,
+    val colours: List<String>,
+)
+
+/**
+ * `flush_volumes_matrix` override carrying only the user's edited pairs: one row-major n x n block
+ * for [colours] with -1 for every cell the engine should compute itself (the native side fills
+ * those and applies an edited cell to every nozzle). Empty when no edited pair is in this slice.
+ */
+internal fun buildFlushMatrixOverride(
+    colours: List<String>,
+    pairs: Map<String, Int>,
+): String {
+    if (colours.size < 2 || pairs.isEmpty()) return ""
+    var edited = 0
+    val cells =
+        colours.indices.flatMap { r ->
+            colours.indices.map { c ->
+                val v = if (r == c) null else flushPairKey(colours[r], colours[c])?.let(pairs::get)
+                if (v != null) edited++
+                v?.coerceIn(0, MAX_FLUSH_VOLUME) ?: -1
+            }
+        }
+    return if (edited == 0) "" else "flush_volumes_matrix=${cells.joinToString(",")}\n"
 }
 
 /**

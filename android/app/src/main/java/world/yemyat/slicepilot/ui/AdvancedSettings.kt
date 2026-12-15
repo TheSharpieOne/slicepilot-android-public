@@ -88,7 +88,10 @@ fun AdvancedSettingsSheet(
         config.wallSpeed != null || config.infillSpeed != null || config.travelSpeed != null
     // Only printers that can swap spools (CC2, CC1 + Canvas, multi-extruder) ever purge.
     val swapCapable = vm.supportMaterialAvailable()
-    val flushModified = config.flushMultiplier != null
+    val flushModified = config.flushMultiplier != null || config.flushPairs.isNotEmpty()
+    // What the next slice swaps between; null for a one-filament slice (nothing to edit pairs for).
+    val swapSet = remember(config) { vm.flushSwapSet() }
+    var showFlushMatrix by remember { mutableStateOf(false) }
 
     val supportSummary =
         if (config.supportEnabled) {
@@ -134,7 +137,10 @@ fun AdvancedSettingsSheet(
             config.travelSpeed?.let { "Travel $it" },
         ).ifEmpty { listOf("Preset defaults") }.joinToString(" · ")
     val flushSummary =
-        config.flushMultiplier?.let { "Flush ${multiplier(it)}" } ?: "Computed purge volumes"
+        listOfNotNull(
+            config.flushMultiplier?.let { "Flush ${multiplier(it)}" },
+            pairsLabel(config.flushPairs.size),
+        ).ifEmpty { listOf("Computed purge volumes") }.joinToString(" · ")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -387,6 +393,24 @@ fun AdvancedSettingsSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Per-colour volumes", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                when {
+                                    swapSet == null -> "Pick a multi-colour model or a support spool to edit pairs"
+                                    else -> pairsLabel(config.flushPairs.size) ?: "Computed for each colour pair"
+                                },
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(enabled = swapSet != null, onClick = { showFlushMatrix = true }) { Text("Edit") }
+                    }
                 }
             }
 
@@ -436,6 +460,11 @@ fun AdvancedSettingsSheet(
                 TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") }
             },
         )
+    }
+
+    val editing = swapSet
+    if (showFlushMatrix && editing != null) {
+        FlushMatrixDialog(vm = vm, swapSet = editing, onDismiss = { showFlushMatrix = false })
     }
 
     pendingDeletePreset?.let { toDelete ->
@@ -547,6 +576,7 @@ fun advancedSummary(config: SliceConfig): String {
             },
             if (config.supportEnabled) "Support ${labelOf(config.supportStyle)}" else null,
             config.flushMultiplier?.let { "Flush ${multiplier(it)}" },
+            pairsLabel(config.flushPairs.size),
         )
     return if (overrides.isEmpty()) {
         "Using preset defaults"
@@ -572,6 +602,7 @@ private fun resetOverrides(vm: AppViewModel) {
     vm.setInfillSpeed(null)
     vm.setTravelSpeed(null)
     vm.setFlushMultiplier(null)
+    vm.clearFlushPairs()
     // Support stays as it was: switching it is a decision, not a default to clear.
     vm.setSupportStyle(config.supportStyle)
 }
@@ -619,6 +650,14 @@ private val SeamDefault = "Aligned"
 private val SupportStyles = listOf("grid", "snug", "trees")
 
 private fun mm(v: Float): String = String.format(Locale.US, "%.2f mm", v)
+
+/** "2 flush pairs edited", or null when none are. */
+private fun pairsLabel(count: Int): String? =
+    when (count) {
+        0 -> null
+        1 -> "1 flush pair edited"
+        else -> "$count flush pairs edited"
+    }
 
 /** "1.0×", "1.25×", "1.5×": two decimals only when the rung needs them. */
 private fun multiplier(v: Float): String {

@@ -1158,6 +1158,93 @@ bool resolve_flush_block(const DynamicPrintConfig &config, size_t nozzle_id, siz
     return true;
 }
 
+// Full flush_volumes_matrix (heads blocks of n_active x n_active, row = from, column = to) the
+// slice uses before user edits: FlushVolCalculator (per-printer flush_volumes.json override, then
+// the HSV transition formula) plus a dissimilar-material floor on single-nozzle printers, or safe
+// non-zero defaults when a slot has no decodable colour. Shared by run_slice and the editor preview
+// (nativeComputeFlushMatrix) so the defaults the user sees are the volumes the slice would use.
+std::vector<double> compute_flush_matrix(const DynamicPrintConfig &config, size_t n_active, size_t heads,
+                                         bool &complete) {
+    const size_t need = n_active * n_active * heads;
+    const auto *ftypes = config.option<ConfigOptionStrings>("filament_type");
+    auto norm_type = [&](size_t idx) -> std::string {
+        if (!ftypes || ftypes->values.empty()) return "";
+        std::string t = idx < ftypes->values.size() ? ftypes->values[idx] : ftypes->values.back();
+        for (char &ch : t) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        return t;
+    };
+    // Dissimilar materials sharing one nozzle (e.g. PLA <-> PETG or breakaway support)
+    // need heavy flushing to prevent cross-contamination and brittle layer delamination.
+    auto dissimilar = [&](size_t r, size_t c) {
+        const std::string tr = norm_type(r);
+        const std::string tc = norm_type(c);
+        return heads == 1 && !tr.empty() && !tc.empty() && tr != tc;
+    };
+
+    std::vector<double> resolved(need, 0.0);
+    complete = true;
+    for (size_t head = 0; head < heads; ++head) {
+        std::vector<double> block;
+        std::string reason;
+        if (!resolve_flush_block(config, head, n_active, block, reason)) {
+            complete = false;
+            LOGE("Flush volumes unresolved for nozzle %zu: %s", head, reason.c_str());
+            break;
+        }
+        for (size_t i = 0; i < block.size(); ++i)
+            resolved[head * block.size() + i] = block[i];
+    }
+    for (size_t h = 0; h < heads; ++h) {
+        for (size_t r = 0; r < n_active; ++r) {
+            for (size_t c = 0; c < n_active; ++c) {
+                const size_t idx = (h * n_active + r) * n_active + c;
+                if (r == c)
+                    resolved[idx] = 0.0;
+                else if (!complete)
+                    resolved[idx] = dissimilar(r, c) ? 500.0 : (heads == 1 ? 200.0 : 140.0);
+                else if (dissimilar(r, c))
+                    resolved[idx] = std::max(resolved[idx], 500.0);
+            }
+        }
+    }
+    return resolved;
+}
+
+// Overlay the app's per-pair flush editor onto the computed matrix. The app sends
+// `flush_volumes_matrix=` as one n_active x n_active block with -1 for "auto" cells; an edited
+// cell replaces that pair on every nozzle. Read from the override INI itself rather than the merged
+// config, because a 3MF-embedded matrix is in the config too and must not count as a user edit.
+size_t apply_user_flush_cells(const std::string &overrides_ini, size_t n_active, size_t heads,
+                              std::vector<double> &resolved) {
+    if (overrides_ini.find("flush_volumes_matrix") == std::string::npos) return 0;
+    std::vector<double> user;
+    try {
+        DynamicPrintConfig parsed;
+        parsed.load_from_ini_string(overrides_ini, ForwardCompatibilitySubstitutionRule::EnableSilent);
+        if (const auto *m = parsed.option<ConfigOptionFloats>("flush_volumes_matrix")) user = m->values;
+    } catch (const std::exception &e) {
+        LOGE("User flush_volumes_matrix unreadable: %s", e.what());
+        return 0;
+    }
+    if (user.size() != n_active * n_active) {
+        LOGE("User flush_volumes_matrix has %zu cells, slice needs %zu; ignored",
+             user.size(), n_active * n_active);
+        return 0;
+    }
+    size_t applied = 0;
+    for (size_t r = 0; r < n_active; ++r) {
+        for (size_t c = 0; c < n_active; ++c) {
+            const double v = user[r * n_active + c];
+            if (r == c || !(v >= 0.0)) continue;
+            const double clamped = std::min(v, static_cast<double>(g_max_flush_volume));
+            for (size_t h = 0; h < heads; ++h)
+                resolved[(h * n_active + r) * n_active + c] = clamped;
+            ++applied;
+        }
+    }
+    return applied;
+}
+
 void run_slice(std::string model_path, DynamicPrintConfig config, std::string overrides_ini,
                std::string out_path, size_t bundle_filaments, bool multi_colour) {
     try {
@@ -1344,59 +1431,11 @@ void run_slice(std::string model_path, DynamicPrintConfig config, std::string ov
             }
             config.set_key_value("flush_multiplier", new ConfigOptionFloats(std::move(mults)));
 
-            const size_t need = n_active * n_active * heads;
-            auto *ftypes = config.option<ConfigOptionStrings>("filament_type", false);
-            auto norm_type = [&](size_t idx) -> std::string {
-                if (!ftypes || ftypes->values.empty()) return "";
-                std::string t = idx < ftypes->values.size() ? ftypes->values[idx] : ftypes->values.back();
-                for (char &ch : t) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-                return t;
-            };
-            auto min_flush_for_pair = [&](size_t r, size_t c) -> double {
-                if (r == c) return 0.0;
-                const std::string tr = norm_type(r);
-                const std::string tc = norm_type(c);
-                // Dissimilar materials sharing one nozzle (e.g. PLA <-> PETG or breakaway support)
-                // need heavy flushing to prevent cross-contamination and brittle layer delamination.
-                if (heads == 1 && !tr.empty() && !tc.empty() && tr != tc) return 500.0;
-                return (heads == 1) ? 200.0 : 140.0;
-            };
-
-            // Compute colour-accurate flush volumes via FlushVolCalculator (per-printer JSON
-            // overrides + HSV transition formula), then apply the dissimilar-material floor.
-            // Fall back to safe non-zero defaults only if a slot has no decodable colour.
-            std::vector<double> resolved(need, 0.0);
             bool complete = true;
-            for (size_t head = 0; head < heads; ++head) {
-                std::vector<double> block;
-                std::string reason;
-                if (!resolve_flush_block(config, head, n_active, block, reason)) {
-                    complete = false;
-                    LOGE("Flush volumes unresolved for nozzle %zu: %s", head, reason.c_str());
-                    break;
-                }
-                for (size_t i = 0; i < block.size(); ++i)
-                    resolved[head * block.size() + i] = block[i];
-            }
-            for (size_t h = 0; h < heads; ++h) {
-                for (size_t r = 0; r < n_active; ++r) {
-                    for (size_t c = 0; c < n_active; ++c) {
-                        const size_t idx = (h * n_active + r) * n_active + c;
-                        if (r == c) {
-                            resolved[idx] = 0.0;
-                        } else if (!complete) {
-                            resolved[idx] = min_flush_for_pair(r, c);
-                        } else {
-                            // Preserve dissimilar-material safety floor on single-nozzle printers.
-                            const std::string tr = norm_type(r);
-                            const std::string tc = norm_type(c);
-                            if (heads == 1 && !tr.empty() && !tc.empty() && tr != tc) {
-                                resolved[idx] = std::max(resolved[idx], 500.0);
-                            }
-                        }
-                    }
-                }
-            }
+            std::vector<double> resolved = compute_flush_matrix(config, n_active, heads, complete);
+            const size_t user_cells = apply_user_flush_cells(overrides_ini, n_active, heads, resolved);
+            if (user_cells > 0)
+                LOGI("flush_volumes_matrix: %zu user-edited cells applied", user_cells);
             config.set_key_value("flush_volumes_matrix", new ConfigOptionFloats(resolved));
             LOGI("flush_volumes_matrix %s for %zu slots x %zu nozzles: %s",
                  complete ? "computed" : "fallback", n_active, heads,
@@ -1871,6 +1910,73 @@ Java_world_yemyat_slicepilot_NativeLib_nativeSliceWithOverrides(JNIEnv *env, jcl
 
     return launch_slice(model, std::move(config), overrides, out, active_presets,
                         multiColour == JNI_TRUE, env, callback) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Flush volumes the slice would compute for these filaments/colours before any user edit, as one
+// row-major n x n block (row = from, column = to) for the first nozzle. Feeds the per-pair flush
+// editor's defaults; null when the presets cannot be resolved.
+JNIEXPORT jfloatArray JNICALL
+Java_world_yemyat_slicepilot_NativeLib_nativeComputeFlushMatrix(JNIEnv *env, jclass, jstring printerName,
+                                                                jobjectArray filamentNames,
+                                                                jobjectArray colours) {
+    auto to_vector = [env](jobjectArray arr) {
+        std::vector<std::string> out;
+        if (!arr) return out;
+        const jsize len = env->GetArrayLength(arr);
+        for (jsize i = 0; i < len; ++i) {
+            jstring js = static_cast<jstring>(env->GetObjectArrayElement(arr, i));
+            out.push_back(jstring_to_string(env, js));
+            if (js) env->DeleteLocalRef(js);
+        }
+        return out;
+    };
+    const std::string printer = jstring_to_string(env, printerName);
+    std::vector<std::string> filaments = to_vector(filamentNames);
+    std::vector<std::string> hexes = to_vector(colours);
+    const size_t n = hexes.size();
+    if (n < 2 || filaments.empty()) return nullptr;
+
+    DynamicPrintConfig config;
+    size_t heads = 1;
+    {
+        std::lock_guard<std::mutex> lock(g_preset_mutex);
+        if (!g_preset_bundle) return nullptr;
+        try {
+            if (!g_preset_bundle->printers.select_preset_by_name(printer, true)) return nullptr;
+            if (!g_preset_bundle->filaments.select_preset_by_name(filaments[0], true)) return nullptr;
+            const std::string primary = g_preset_bundle->filaments.get_selected_preset_name();
+            std::vector<std::string> resolved;
+            for (size_t i = 0; i < n; ++i) {
+                const std::string &req = i < filaments.size() ? filaments[i] : filaments.back();
+                resolved.push_back(req != primary && g_preset_bundle->filaments.select_preset_by_name(req, true)
+                                       ? g_preset_bundle->filaments.get_selected_preset_name()
+                                       : primary);
+            }
+            g_preset_bundle->filaments.select_preset_by_name(primary, true);
+            const auto *nozzles = g_preset_bundle->printers.get_edited_preset().config
+                .option<ConfigOptionFloats>("nozzle_diameter", false);
+            heads = nozzles ? std::max<size_t>(1, nozzles->values.size()) : 1;
+            while (resolved.size() < heads) resolved.push_back(primary);
+            g_preset_bundle->filament_presets = std::move(resolved);
+            config = g_preset_bundle->full_config();
+        } catch (const std::exception &e) {
+            LOGE("nativeComputeFlushMatrix presets failed: %s", e.what());
+            return nullptr;
+        }
+    }
+
+    const size_t n_active = std::max(n, heads);
+    hexes.resize(n_active, hexes.back());
+    config.set_key_value("filament_colour", new ConfigOptionStrings(hexes));
+    bool complete = true;
+    const std::vector<double> matrix = compute_flush_matrix(config, n_active, heads, complete);
+    std::vector<jfloat> block(n * n);
+    for (size_t r = 0; r < n; ++r)
+        for (size_t c = 0; c < n; ++c)
+            block[r * n + c] = static_cast<jfloat>(matrix[r * n_active + c]);
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(block.size()));
+    if (out) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(block.size()), block.data());
+    return out;
 }
 
 JNIEXPORT void JNICALL
