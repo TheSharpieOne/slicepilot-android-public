@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Straighten
@@ -298,4 +299,5 @@ private fun WhatsNewIcon.toVector(): ImageVector =
         WhatsNewIcon.BED_LEVELING -> Icons.Filled.Straighten
         WhatsNewIcon.PRINTABLES_SIGN_IN -> Icons.Filled.CloudDownload
         WhatsNewIcon.SLICE_WITHOUT_PRINTER -> Icons.Filled.ContentCut
+        WhatsNewIcon.FLUSH_COLOURS -> Icons.Filled.Palette
     }

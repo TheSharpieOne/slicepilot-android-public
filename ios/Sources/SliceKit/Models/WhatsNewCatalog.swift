@@ -31,6 +31,14 @@ public enum WhatsNewCatalog {
     public static let entries: [WhatsNewEntry] = [
         WhatsNewEntry(
             version: "1.1.0",
+            title: "Cleaner Colour Changes",
+            description: "Dark filament bleeding into light colours? In Advanced settings \u{2192} Colour "
+                + "changes, raise the flush multiplier or set how much to purge between any two colours.",
+            symbol: "paintpalette",
+            badge: "NEW"
+        ),
+        WhatsNewEntry(
+            version: "1.1.0",
             title: "3D Text Engraving & Embossing",
             description: "Carve or raise your own text on any face in Edit 3D. Text wraps onto curved "
                 + "surfaces, and SlicePilot warns you before slicing if it hangs off an edge, cuts "

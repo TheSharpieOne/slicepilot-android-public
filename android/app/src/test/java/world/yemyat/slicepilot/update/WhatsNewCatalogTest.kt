@@ -41,6 +41,34 @@ class WhatsNewCatalogTest {
     }
 
     @Test
+    fun upgradeFrom1183To1190ShowsFlushControls() {
+        val result =
+            WhatsNewCatalog.resolve(
+                currentVersionCode = 79,
+                currentVersionName = "1.19.0-android",
+                previousVersionCode = 78,
+                previousVersionName = "1.18.3-android",
+                isUpgradedFromUntrackedVersion = false,
+            )
+        assertNotNull(result)
+        assertEquals(listOf(79), result!!.entries.map { it.versionCode })
+        assertEquals(WhatsNewIcon.FLUSH_COLOURS, result.entries.single().icon)
+    }
+
+    @Test
+    fun flushEntryStaysHiddenOnTheCurrentRelease() {
+        val result =
+            WhatsNewCatalog.resolve(
+                currentVersionCode = 78,
+                currentVersionName = "1.18.3-android",
+                previousVersionCode = 75,
+                previousVersionName = "1.18.0-android",
+                isUpgradedFromUntrackedVersion = false,
+            )
+        assertNull(result)
+    }
+
+    @Test
     fun upgradeFrom1170To1180ShowsSliceWithoutPrinter() {
         val result =
             WhatsNewCatalog.resolve(

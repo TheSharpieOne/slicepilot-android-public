@@ -13,6 +13,7 @@ enum class WhatsNewIcon {
     BED_LEVELING,
     PRINTABLES_SIGN_IN,
     SLICE_WITHOUT_PRINTER,
+    FLUSH_COLOURS,
 }
 
 data class WhatsNewEntry(
@@ -45,6 +46,16 @@ object WhatsNewCatalog {
 
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
+            WhatsNewEntry(
+                versionCode = 79,
+                versionLabel = "v1.19",
+                title = "Cleaner Colour Changes",
+                description =
+                    "Dark filament bleeding into light colours? In Advanced settings \u2192 Colour changes, " +
+                        "raise the flush multiplier or set how much to purge between any two colours.",
+                icon = WhatsNewIcon.FLUSH_COLOURS,
+                badge = "NEW",
+            ),
             WhatsNewEntry(
                 versionCode = 75,
                 versionLabel = "v1.18",
