@@ -767,6 +767,7 @@ class AppViewModel(
                 wallSpeed = if (prefs.contains("cfg_wall_speed")) prefs.getInt("cfg_wall_speed", 120) else null,
                 infillSpeed = if (prefs.contains("cfg_infill_speed")) prefs.getInt("cfg_infill_speed", 150) else null,
                 travelSpeed = if (prefs.contains("cfg_travel_speed")) prefs.getInt("cfg_travel_speed", 300) else null,
+                flushMultiplier = if (prefs.contains("cfg_flush_multiplier")) prefs.getFloat("cfg_flush_multiplier", 1f) else null,
             ),
         )
     val config: StateFlow<SliceConfig> = _config.asStateFlow()
@@ -4052,6 +4053,11 @@ class AppViewModel(
         updateConfig(_config.value.copy(travelSpeed = v))
     }
 
+    /** 1.0 (or less) clears the override, so the computed flush volumes apply unscaled. */
+    fun setFlushMultiplier(v: Float?) {
+        updateConfig(_config.value.copy(flushMultiplier = v?.takeIf { it > 1.0f }))
+    }
+
     fun printSetupSliceAndPrint() {
         val opts = printSetupMaterials()
         val selected = opts.firstOrNull { it.key == _setupMaterial.value } ?: opts.firstOrNull() ?: return
@@ -4496,6 +4502,7 @@ class AppViewModel(
         newConfig.wallSpeed?.let { e.putInt("cfg_wall_speed", it) } ?: e.remove("cfg_wall_speed")
         newConfig.infillSpeed?.let { e.putInt("cfg_infill_speed", it) } ?: e.remove("cfg_infill_speed")
         newConfig.travelSpeed?.let { e.putInt("cfg_travel_speed", it) } ?: e.remove("cfg_travel_speed")
+        newConfig.flushMultiplier?.let { e.putFloat("cfg_flush_multiplier", it) } ?: e.remove("cfg_flush_multiplier")
         e.apply()
     }
 
@@ -4643,6 +4650,7 @@ class AppViewModel(
                 }
                 cfg.infillSpeed?.let { appendLine("sparse_infill_speed=$it") }
                 cfg.travelSpeed?.let { appendLine("travel_speed=$it") }
+                append(buildFlushOverrides(cfg.flushMultiplier, swapsFilament = multiColourActive || dualSupport))
                 if (bedType != null) appendLine("curr_bed_type=$bedType")
                 // OpenCentauri COSMOS / Klipper (Moonraker): COSMOS disables Moonraker's
                 // on-printer object processor to save RAM, so emit EXCLUDE_OBJECT_* tags

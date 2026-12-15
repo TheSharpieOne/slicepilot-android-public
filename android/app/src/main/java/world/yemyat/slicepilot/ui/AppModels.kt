@@ -35,6 +35,12 @@ data class SliceConfig(
     val wallSpeed: Int? = null,
     val infillSpeed: Int? = null,
     val travelSpeed: Int? = null,
+    /**
+     * Scales every colour-change purge (`flush_multiplier`); null = the computed volumes as-is (1.0).
+     * On CC2 the M6211 purge length is flush volume x multiplier, so this is the knob for dark
+     * pigment bleeding into a lighter colour after a swap (public issue #4).
+     */
+    val flushMultiplier: Float? = null,
 )
 
 internal fun resolveSupportMachineProfile(
@@ -67,6 +73,23 @@ internal fun buildSupportFilamentOverrides(interfaceOnly: Boolean): String =
         // govern `purge_in_prime_tower` (0 on CC2, which flushes via M6211 into the waste chute).
         appendLine("enable_prime_tower=1")
     }
+
+/** The multiplier ladder the Advanced settings stepper walks (1.0 = computed volumes). */
+internal val FlushMultipliers = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f)
+
+/**
+ * INI override for the flush multiplier. Empty unless the slice swaps filament and the user raised
+ * the multiplier above 1.0. Formatted with [java.util.Locale.US]: a German-locale "1,5" would not
+ * parse as a ConfigOptionFloats value.
+ */
+internal fun buildFlushOverrides(
+    multiplier: Float?,
+    swapsFilament: Boolean,
+): String {
+    if (!swapsFilament || multiplier == null || multiplier <= 1.0f) return ""
+    val clamped = multiplier.coerceAtMost(FlushMultipliers.last())
+    return String.format(java.util.Locale.US, "flush_multiplier=%.2f\n", clamped)
+}
 
 /**
  * INI overrides for the Adhesion setting.

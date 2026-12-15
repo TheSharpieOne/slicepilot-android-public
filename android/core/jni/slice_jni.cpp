@@ -1335,7 +1335,8 @@ void run_slice(std::string model_path, DynamicPrintConfig config, std::string ov
             auto *mult = config.option<ConfigOptionFloats>("flush_multiplier", false);
             std::vector<double> mults = mult ? mult->values : std::vector<double>{};
             if (mults.size() != heads) {
-                mults.resize(heads, 1.0);
+                // A single app override (flush_multiplier=1.5) applies to every nozzle.
+                mults.resize(heads, mults.empty() ? 1.0 : mults.back());
             }
             const bool uniform_colour = same_filament_colours(config, n_active);
             for (double &m : mults) {

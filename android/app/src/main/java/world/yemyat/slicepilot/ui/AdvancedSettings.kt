@@ -86,6 +86,9 @@ fun AdvancedSettingsSheet(
     val adhesionModified = config.adhesion != "auto" || config.seamPosition != "aligned"
     val speedsModified =
         config.wallSpeed != null || config.infillSpeed != null || config.travelSpeed != null
+    // Only printers that can swap spools (CC2, CC1 + Canvas, multi-extruder) ever purge.
+    val swapCapable = vm.supportMaterialAvailable()
+    val flushModified = config.flushMultiplier != null
 
     val supportSummary =
         if (config.supportEnabled) {
@@ -130,6 +133,8 @@ fun AdvancedSettingsSheet(
             config.infillSpeed?.let { "Infill $it" },
             config.travelSpeed?.let { "Travel $it" },
         ).ifEmpty { listOf("Preset defaults") }.joinToString(" · ")
+    val flushSummary =
+        config.flushMultiplier?.let { "Flush ${multiplier(it)}" } ?: "Computed purge volumes"
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -361,6 +366,30 @@ fun AdvancedSettingsSheet(
                 ) { vm.setTravelSpeed(it) }
             }
 
+            if (swapCapable || flushModified) {
+                ExpandableFieldCard(
+                    label = "Colour changes",
+                    summary = flushSummary,
+                    modified = flushModified,
+                    initiallyExpanded = flushModified,
+                ) {
+                    // 1.0 is the floor and the default, so the stepper starts there instead of
+                    // jumping to the middle of the ladder the way an unset field does.
+                    StepperRow(
+                        label = "Flush multiplier",
+                        options = FlushMultipliers,
+                        current = config.flushMultiplier ?: FlushMultipliers.first(),
+                        format = ::multiplier,
+                    ) { vm.setFlushMultiplier(it) }
+                    Text(
+                        "Purges more filament after each colour change. Raise it if a dark colour " +
+                            "bleeds into a lighter one; it uses more filament and time.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             Spacer(Modifier.height(Space.xs))
             BrandButton(
                 text = "Done",
@@ -517,6 +546,7 @@ fun advancedSummary(config: SliceConfig): String {
                 null
             },
             if (config.supportEnabled) "Support ${labelOf(config.supportStyle)}" else null,
+            config.flushMultiplier?.let { "Flush ${multiplier(it)}" },
         )
     return if (overrides.isEmpty()) {
         "Using preset defaults"
@@ -541,6 +571,7 @@ private fun resetOverrides(vm: AppViewModel) {
     vm.setWallSpeed(null)
     vm.setInfillSpeed(null)
     vm.setTravelSpeed(null)
+    vm.setFlushMultiplier(null)
     // Support stays as it was: switching it is a decision, not a default to clear.
     vm.setSupportStyle(config.supportStyle)
 }
@@ -588,6 +619,12 @@ private val SeamDefault = "Aligned"
 private val SupportStyles = listOf("grid", "snug", "trees")
 
 private fun mm(v: Float): String = String.format(Locale.US, "%.2f mm", v)
+
+/** "1.0×", "1.25×", "1.5×": two decimals only when the rung needs them. */
+private fun multiplier(v: Float): String {
+    val pattern = if (Math.round(v * 100) % 10 == 0) "%.1f\u00d7" else "%.2f\u00d7"
+    return String.format(Locale.US, pattern, v)
+}
 
 private fun labelOf(value: String): String = value.replaceFirstChar { it.uppercaseChar() }
 
