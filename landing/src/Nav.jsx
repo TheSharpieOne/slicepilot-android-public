@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react"
 import { motion } from "framer-motion"
-import { PlayButton } from "./ui.jsx"
+import { AppStoreButton, PlayButton } from "./ui.jsx"
 
 const LINKS = [
   { href: "#features", label: "Features" },
@@ -27,10 +27,10 @@ export default function Nav() {
         scrolled ? "border-b border-ink-700 bg-ink-950/80 backdrop-blur-xl" : ""
       }`}
     >
-      <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
-        <a href="#top" className="flex items-center gap-2.5">
-          <img src="./icon-512.png" alt="SlicePilot" className="h-8 w-8 rounded-lg" />
-          <span className="font-display text-lg font-bold tracking-tight text-cream-50">
+      <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5">
+        <a href="#top" className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <img src="./icon-512.png" alt="SlicePilot" className="h-7 w-7 rounded-lg sm:h-8 sm:w-8" />
+          <span className="font-display text-base font-bold tracking-tight text-cream-50 sm:text-lg">
             Slice<span className="text-ember-400">Pilot</span>
           </span>
         </a>
@@ -45,7 +45,10 @@ export default function Nav() {
             </a>
           ))}
         </div>
-        <PlayButton className="px-4! py-2! text-sm!" />
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <AppStoreButton compact className="gap-1.5! px-2.5! py-1.5! text-xs! sm:gap-2! sm:px-3.5! sm:py-2! sm:text-sm!" />
+          <PlayButton compact variant="outline" className="gap-1.5! px-2.5! py-1.5! text-xs! sm:gap-2! sm:px-3.5! sm:py-2! sm:text-sm!" />
+        </div>
       </nav>
     </motion.header>
   )

@@ -93,7 +93,7 @@ export default function HowItWorks() {
         <SectionHeading
           eyebrow="See it in action"
           title="Customize to multi-colour G-code in one flow"
-          sub="Live recording from SlicePilot v1.10.2 on Android — click any step to jump straight to that moment."
+          sub="Live unedited on-device capture — the same flow works on both iPhone, iPad, and Android. Click any step to jump straight to that moment."
         />
 
         <div className="grid items-center gap-12 lg:grid-cols-[1fr_360px] lg:gap-20">

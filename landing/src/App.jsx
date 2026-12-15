@@ -6,8 +6,8 @@ import Features from "./Features.jsx"
 import HowItWorks from "./HowItWorks.jsx"
 import Screenshots from "./Screenshots.jsx"
 import FAQ from "./FAQ.jsx"
-import { PlayButton } from "./ui.jsx"
-import { GUIDES, REPO_URL } from "./seoData.js"
+import { AppStoreButton, PlayButton } from "./ui.jsx"
+import { APP_STORE_URL, GUIDES, PLAY_URL, REPO_URL } from "./seoData.js"
 
 function CTA() {
   return (
@@ -27,11 +27,13 @@ function CTA() {
           <span className="text-gradient">Hit print from anywhere.</span>
         </h2>
         <p className="mx-auto mt-5 max-w-xl text-cream-500 sm:text-lg">
-          Free on Android. Customize parametric models, slice multi-colour 3MFs, and print to your Centauri Carbon 2,
-          OpenCentauri COSMOS, or Klipper / Moonraker printer over cloud or local Wi-Fi.
+          Free on iPhone, iPad, and Android. Customize parametric models, engrave 3D text, slice multi-colour 3MFs, and
+          print to your Centauri Carbon 1 &amp; 2, OpenCentauri COSMOS, or Klipper / Moonraker printer over cloud or
+          local Wi-Fi.
         </p>
-        <div className="mt-9 flex justify-center">
-          <PlayButton className="px-7! py-4!" />
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-4">
+          <AppStoreButton className="px-6! py-3.5!" />
+          <PlayButton variant="outline" className="px-6! py-3.5!" />
         </div>
       </motion.div>
     </section>
@@ -56,7 +58,10 @@ function Footer() {
           ))}
         </nav>
         <nav className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-cream-500">
-          <a className="transition-colors hover:text-cream-100" href="https://play.google.com/store/apps/details?id=world.yemyat.slicepilot">
+          <a className="transition-colors hover:text-cream-100" href={APP_STORE_URL} target="_blank" rel="noreferrer">
+            App Store
+          </a>
+          <a className="transition-colors hover:text-cream-100" href={PLAY_URL} target="_blank" rel="noreferrer">
             Google Play
           </a>
           <a className="transition-colors hover:text-cream-100" href={REPO_URL} target="_blank" rel="noreferrer">
@@ -74,8 +79,8 @@ function Footer() {
         </nav>
         <p className="max-w-2xl text-xs leading-relaxed text-cream-500/60">
           SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by
-          MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, or Elegoo. All trademarks belong
-          to their respective owners.
+          Apple, Google, MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, or Elegoo. All
+          trademarks belong to their respective owners.
         </p>
         <p className="text-xs text-cream-500/40">© {new Date().getFullYear()} Yemyat Thu</p>
       </div>

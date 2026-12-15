@@ -1,7 +1,6 @@
 import React, { Suspense, lazy } from "react"
 import { motion } from "framer-motion"
-import { PlayButton } from "./ui.jsx"
-import { VERSION } from "./seoData.js"
+import { AppStoreButton, PlayButton } from "./ui.jsx"
 
 const Scene3D = lazy(() => import("./Scene3D.jsx"))
 
@@ -29,7 +28,7 @@ export default function Hero() {
         <motion.div {...fade(0.1)} className="max-w-2xl">
           <span className="inline-flex items-center gap-2 rounded-full border border-ember-500/30 bg-ember-500/10 px-4 py-1.5 font-mono text-xs text-ember-300">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ember-400" />
-            Now on Google Play — v{VERSION} · COSMOS &amp; Klipper
+            New · Now on the App Store &amp; Google Play · iOS &amp; Android
           </span>
         </motion.div>
 
@@ -44,18 +43,21 @@ export default function Hero() {
 
         <motion.p {...fade(0.35)} className="mt-6 max-w-xl text-lg leading-relaxed text-cream-500 sm:text-xl">
           SlicePilot puts a <span className="text-cream-100 font-medium">desktop-class 3D slicer</span>,{" "}
+          <span className="text-cream-100 font-medium">3D text engraving</span>,{" "}
           <span className="text-cream-100 font-medium">parametric customizer</span>, and{" "}
-          <span className="text-cream-100 font-medium">multi-colour AMS printing</span> in your pocket. Print over
-          cloud or local Wi-Fi to your Centauri Carbon 2,{" "}
+          <span className="text-cream-100 font-medium">multi-colour AMS printing</span> on your{" "}
+          <span className="text-cream-100 font-medium">iPhone, iPad, and Android</span>. Print over cloud or local Wi-Fi
+          to your Centauri Carbon 1 &amp; 2,{" "}
           <span className="text-cream-100 font-medium">OpenCentauri COSMOS</span>, or Klipper / Moonraker printer —
           with mid-print part skipping.
         </motion.p>
 
-        <motion.div {...fade(0.5)} className="mt-9 flex flex-wrap items-center gap-5">
-          <PlayButton />
+        <motion.div {...fade(0.5)} className="mt-9 flex flex-wrap items-center gap-3.5 sm:gap-4">
+          <AppStoreButton />
+          <PlayButton variant="outline" />
           <a
             href="#how"
-            className="group inline-flex items-center gap-2 text-sm font-medium text-cream-300 transition-colors hover:text-ember-400"
+            className="group inline-flex items-center gap-2 pl-1 text-sm font-medium text-cream-300 transition-colors hover:text-ember-400"
           >
             Watch the live demo
             <svg viewBox="0 0 24 24" className="h-4 w-4 transition-transform group-hover:translate-y-0.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -66,9 +68,9 @@ export default function Hero() {
 
         <motion.dl {...fade(0.65)} className="mt-14 flex flex-wrap gap-x-10 gap-y-4">
           {[
+            ["iOS & Android", "iPhone, iPad & Android"],
             ["4", "model communities"],
             ["Multi-colour", "AMS / Canvas slicing"],
-            ["48+ fonts", "in-app customizer"],
             ["100%", "on-device engine"],
           ].map(([n, l]) => (
             <div key={l}>

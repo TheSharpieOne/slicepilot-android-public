@@ -64,7 +64,7 @@ export default function FAQ() {
           <p className="mb-4 text-center font-mono text-xs uppercase tracking-[0.28em] text-ember-400">
             Deep-dive guides
           </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {GUIDES.map((g) => (
               <a
                 key={g.slug}

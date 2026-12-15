@@ -1,6 +1,6 @@
 # SlicePilot — landing page
 
-Marketing landing page for the SlicePilot Android app.
+Marketing landing page for SlicePilot on iOS (iPhone & iPad) and Android.
 
 **Stack:** Vite + React 19 + Tailwind CSS v4 + framer-motion + three.js
 (react-three-fiber / drei / postprocessing).

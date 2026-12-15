@@ -1,38 +1,42 @@
 # SlicePilot
 
-> Free Android 3D printing slicer, MakerWorld parametric model customizer, and cloud/LAN print controller for the Elegoo Centauri Carbon 1 & 2 (stock firmware + Canvas / AMS multi-colour), OpenCentauri COSMOS firmware, and Klipper / Moonraker printers with mid-print Skip Part (`exclude_object`).
+> Free iOS (iPhone & iPad) and Android 3D printing slicer, 3D text engraving tool, MakerWorld parametric model customizer, and cloud/LAN print controller for the Elegoo Centauri Carbon 1 & 2 (stock firmware + Canvas / AMS multi-colour), OpenCentauri COSMOS firmware, and Klipper / Moonraker printers with mid-print Skip Part (`exclude_object`).
 
 - Website: https://slicepilot.eu
+- App Store (iPhone & iPad, iOS 17+): https://apps.apple.com/app/slicepilot/id6844750901
 - Google Play (Android): https://play.google.com/store/apps/details?id=world.yemyat.slicepilot
-- Source code (public mirror): https://github.com/yemyatthu1990/slicepilot-android-public
-- Current version: v1.11.0 (Android arm64-v8a)
+- Source code: https://github.com/yemyatthu1990/slicepilot-android-public
+- Current versions: iOS v1.0.0 (iPhone & iPad) · Android v1.18.3 (arm64-v8a)
 - Price: Free
 - Privacy policy: https://slicepilot.eu/privacy.html
 - Contact: thu.yemyat@gmail.com
 
 ## What SlicePilot Does
 
-SlicePilot runs a full native desktop-class slicing engine (`libslic3r`) directly on Android phones — no desktop computer, remote desktop, or cloud slicing server required. Users can search models across four communities, customize MakerWorld OpenSCAD parametric models in 3D, map multi-colour 3MF projects to loaded AMS / Canvas filaments, slice locally on-device, preview G-code layer by layer with 3D directional shading, and send prints directly to an Elegoo Centauri Carbon 1/2 (stock Elegoo Cloud/LAN or OpenCentauri COSMOS) or any Klipper / Moonraker printer over local Wi-Fi.
+SlicePilot runs a full native desktop-class slicing engine (`libslic3r`) directly on iPhone, iPad, and Android — no desktop computer, remote desktop, or cloud slicing server required. Users can search models across four communities, customize MakerWorld OpenSCAD parametric models in 3D, engrave or emboss 3D text onto models, map multi-colour 3MF projects to loaded AMS / Canvas filaments, slice locally on-device (even without a printer), preview G-code layer by layer with hardware-accelerated 3D rendering (Metal on iOS, OpenGL on Android), and send prints directly to an Elegoo Centauri Carbon 1/2 (stock Elegoo Cloud/LAN or OpenCentauri COSMOS) or any Klipper / Moonraker printer over local Wi-Fi.
 
 ## Core Capabilities
 
-- **On-Device Native Slicing (Android):** Full C++ `libslic3r` engine running locally via JNI. Supports STL and multi-part / multi-colour 3MF project files (respecting embedded printer, filament, and process settings), multi-part selection/pose controls (rotate, mirror, move, lay flat, auto-arrange), supports (including multi-material support interfaces), brim/skirt/raft, seams, speed/quality presets, and background slicing with progress notifications.
-- **OpenCentauri COSMOS & Klipper / Moonraker Support + Mid-Print Skip Part:** Connects directly over local Wi-Fi via mDNS or manual IP/hostname (port 80 on COSMOS, port 7125 on standard Moonraker, with optional API key). Automatically enables `exclude_object=1` during on-device slicing (required because COSMOS disables Moonraker's on-printer object processor to save RAM), exposes a live **Skip a part** bottom sheet with a 2D top-down build plate map to cancel individual failed parts mid-print (`EXCLUDE_OBJECT`), auto-detects COSMOS fans/LED/chamber sensors, and streams uStreamer MJPEG video.
-- **In-App MakerWorld Parametric Customizer:** Edit text, dimensions, and OpenSCAD parameters for customizable MakerWorld designs (name keychains, signs, tags, organizers) right on Android with an inline interactive 3D preview, 48+ curated fonts with quick-pick chips, a 20-swatch + custom RGB filament colour picker, and automatic multi-colour 3MF export.
-- **Multi-Colour 3MF & AMS / Canvas Support:** Colour 3D model preview, automatic spool matching against loaded Centauri Carbon 2 Canvas / AMS filaments, compact waste-chute prime tower sizing (`M6211` flush chute) strictly verified inside the 256x256 mm build plate, and layer-by-layer multi-colour G-code preview with 3D directional shading and adaptive LOD for large 500+ layer models.
-- **4 Model Communities in One App:** Unified search and browsing across MakerWorld, Printables, Thingiverse, and Nexprint, with photos, comments, votes, customizable-model filtering, and print-profile selection.
-- **Cloud & Local LAN Printer Control (Elegoo Centauri Carbon 1 & 2):** Sign in with email/password or Google (Elegoo cloud), or connect directly over local Wi-Fi (LAN). Monitor print progress, watch the live printer camera (pinch-to-zoom, shutter, gallery), control nozzle/bed/chamber temperatures, fans, and case light, and upload sliced G-code directly from Android.
+- **On-Device Native Slicing (iOS & Android):** Full C++ `libslic3r` engine running locally on iPhone, iPad, and Android. Supports STL, OBJ, and multi-part / multi-colour 3MF project files (respecting embedded printer, filament, and process settings), multi-part selection/pose controls (scale, rotate, mirror, move, lay flat, auto-arrange), supports (including multi-material support interfaces), brim/skirt/raft, seams, speed/quality presets, and background slicing.
+- **3D Text Engraving & Embossing:** Tap any flat or curved model surface to engrave or emboss 3D text with bundled fonts, size/depth/angle controls, and optional multi-colour filament assignment.
+- **Hardware-Accelerated 3D G-code Preview (Metal & OpenGL):** Layer-by-layer multi-colour G-code preview with Filament, Line Type, Speed, Travel, and single-layer cutaway views plus print time, gram weight, and filament length estimates.
+- **OpenCentauri COSMOS & Klipper / Moonraker Support + Mid-Print Skip Part:** Connects directly over local Wi-Fi via mDNS or manual IP/hostname (port 80 on COSMOS, port 7125 on standard Moonraker, with optional API key). Automatically enables `exclude_object=1` during on-device slicing (required because COSMOS disables Moonraker's on-printer object processor to save RAM), exposes a live **Skip a part** sheet with a 2D top-down build plate map to cancel individual failed parts mid-print (`EXCLUDE_OBJECT`), auto-detects COSMOS fans/LED/chamber sensors, and streams uStreamer MJPEG video.
+- **In-App MakerWorld Parametric Customizer:** Edit text, dimensions, and OpenSCAD parameters for customizable MakerWorld designs (name keychains, signs, tags, organizers) with an inline interactive 3D preview, 48+ curated fonts with quick-pick chips, a 20-swatch + custom RGB filament colour picker, and automatic multi-colour 3MF export.
+- **Multi-Colour 3MF & AMS / Canvas Support:** Colour 3D model preview, automatic spool matching against loaded Centauri Carbon 2 Canvas / AMS filaments, and compact waste-chute prime tower sizing (`M6211` flush chute) strictly verified inside the 256x256 mm build plate.
+- **4 Model Communities in One App:** Unified search and browsing across MakerWorld, Printables, Thingiverse, and Nexprint, with photos, comments, votes, customizable-model filtering, and print-profile selection, plus local files from Files/AirDrop/iCloud Drive (iOS) or Android storage.
+- **Cloud & Local LAN Printer Control (Elegoo Centauri Carbon 1 & 2):** Sign in with email/password or Google (Elegoo cloud), or connect directly over local Wi-Fi (LAN). Monitor print progress, watch the live printer camera (pinch-to-zoom, shutter, gallery), control nozzle/bed/chamber temperatures, fans, and case light, and upload sliced G-code directly from mobile.
 
 ## Honest Scope & Limitations
 
-- **Platform:** Android (`arm64-v8a`) on Google Play today. No iOS App Store release yet.
-- **Direct Printer Integration:** Supports Elegoo Centauri Carbon 1 & 2 (stock cloud and local LAN), OpenCentauri COSMOS custom firmware (Moonraker), and generic Klipper / Moonraker printers on local Wi-Fi. Mid-print part skipping (`EXCLUDE_OBJECT`) works on COSMOS and Klipper/Moonraker printers with `[exclude_object]` enabled (stock Elegoo CC1/CC2 firmware does not expose mid-print object exclusion). Users with other printers can still browse models, customize parametric designs, slice STL/3MF on Android, and export `.gcode`.
-- **Affiliation:** Independent app; not affiliated with, endorsed by, or sponsored by Elegoo, OpenCentauri, Bambu Lab, MakerWorld, Prusa Research, Printables, Thingiverse, or Nexprint.
+- **Platforms:** Live and free on both the **Apple App Store** (iPhone & iPad, iOS 17+) and **Google Play** (Android `arm64-v8a`).
+- **Direct Printer Integration:** Supports Elegoo Centauri Carbon 1 & 2 (stock cloud and local LAN), OpenCentauri COSMOS custom firmware (Moonraker), and generic Klipper / Moonraker printers on local Wi-Fi. Mid-print part skipping (`EXCLUDE_OBJECT`) works on COSMOS and Klipper/Moonraker printers with `[exclude_object]` enabled (stock Elegoo CC1/CC2 firmware does not expose mid-print object exclusion). Users with other printers can still browse models, customize parametric designs, slice STL/3MF on-device without a printer, and save/export `.gcode`.
+- **Affiliation:** Independent app; not affiliated with, endorsed by, or sponsored by Apple, Google, Elegoo, OpenCentauri, Bambu Lab, MakerWorld, Prusa Research, Printables, Thingiverse, or Nexprint.
 
 ## Dedicated Guides
 
-- [OpenCentauri COSMOS & Klipper Moonraker Guide (Skip Object on Android)](https://slicepilot.eu/opencentauri-cosmos/): Direct Moonraker LAN control for COSMOS & Klipper, automatic `exclude_object` slicing, mid-print Skip Part with 2D bed map, and uStreamer live camera.
-- [Elegoo Centauri Carbon 2 Android App & Canvas AMS Guide](https://slicepilot.eu/elegoo-centauri-carbon-2/): Cloud & LAN printing, live camera, multi-colour AMS spool mapping, and compact prime tower placement.
+- [iPhone & iPad 3D Slicer Guide (Metal 3D & libslic3r)](https://slicepilot.eu/ios-3d-slicer/): Native `libslic3r` slicing and Metal 3D G-code preview on iPhone and iPad.
+- [OpenCentauri COSMOS & Klipper Moonraker Guide (Skip Object on Mobile)](https://slicepilot.eu/opencentauri-cosmos/): Direct Moonraker LAN control for COSMOS & Klipper, automatic `exclude_object` slicing, mid-print Skip Part with 2D bed map, and uStreamer live camera.
+- [Elegoo Centauri Carbon 2 App & Canvas AMS Guide](https://slicepilot.eu/elegoo-centauri-carbon-2/): Cloud & LAN printing, live camera, multi-colour AMS spool mapping, and compact prime tower placement on iOS & Android.
 - [On-Device Android 3D Slicer Guide](https://slicepilot.eu/android-3d-slicer/): Native `libslic3r` slicing on Android for STL & 3MF without a PC.
-- [MakerWorld Parametric Customizer on Android](https://slicepilot.eu/makerworld-customizer-android/): Customizing OpenSCAD models, 48+ fonts, colour picker swatches, and multi-colour 3MF export on mobile.
+- [MakerWorld Parametric Customizer on Mobile](https://slicepilot.eu/makerworld-customizer-android/): Customizing OpenSCAD models, 48+ fonts, colour picker swatches, and multi-colour 3MF export on iOS & Android.
 - [SlicePilot vs. Elegoo Matrix vs. Desktop Slicers](https://slicepilot.eu/compare/): Objective capability comparison table to help makers choose the right workflow.

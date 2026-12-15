@@ -27,12 +27,12 @@ const FEATURES = [
   {
     icon: "M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M6 6h12v12H6zM9.5 9.5h5v5h-5z",
     title: "Desktop-class on-device engine",
-    text: "Full native slicing engine running locally on Android. Multi-part placement, supports (including multi-material support interfaces), brim, seams, speed, and background slicing.",
+    text: "Full native slicing engine running locally on iPhone, iPad, and Android. Multi-part placement, 3D text engraving & embossing, supports (including multi-material interfaces), brim, seams, and background slicing.",
   },
   {
     icon: "M4 6h16M4 10h16M4 14h10m-6 4h6m4-4v6m0 0l-2.5-2.5M18 20l2.5-2.5",
-    title: "Multi-colour G-code preview",
-    text: "Preview large 3MF and STL projects in seconds, then scrub sliced G-code layer by layer with print time, filament weight, and length estimates before you print.",
+    title: "Multi-colour 3D G-code preview",
+    text: "Hardware-accelerated 3D preview (Metal on iOS, OpenGL on Android). Scrub sliced G-code layer by layer with Filament, Line Type, Speed, and Travel views plus print time and weight estimates.",
   },
   {
     icon: "M7 8V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3M7 8H5a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2m10-9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2m-10 0v3a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-3H7Zm2-4h6",
@@ -41,7 +41,7 @@ const FEATURES = [
   },
 ]
 
-const COMMUNITIES = ["MakerWorld", "Printables", "Thingiverse", "Nexprint", "OpenCentauri COSMOS", "Klipper · Moonraker"]
+const COMMUNITIES = ["iPhone & iPad", "Android", "MakerWorld", "Printables", "Thingiverse", "Nexprint", "OpenCentauri COSMOS", "Klipper · Moonraker"]
 
 export default function Features() {
   return (
