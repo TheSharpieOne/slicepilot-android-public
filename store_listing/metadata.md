@@ -92,6 +92,10 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.19.1)
+• Fixed "too many clients" errors when starting local Wi-Fi prints on the Centauri Carbon 2: SlicePilot now shares one local connection for status, filament sync, and starting prints, and waits if a slot is clearing
+• Fixed the print screen showing "Working…" next to a failed step instead of "Failed"
+
 ## What's new (1.19.0)
 • Cleaner colour changes: a new Flush multiplier in Advanced settings → Colour changes purges more filament after each swap to help stop dark colours bleeding into light ones
 • Edit how much is purged between any two colours, for example only black to white, in a per-colour grid that starts from the slicer's own values
