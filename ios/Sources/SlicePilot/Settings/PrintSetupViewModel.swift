@@ -167,6 +167,8 @@ final class PrintSetupViewModel: ObservableObject {
         static let adhesion = "slicepilot.adhesion"
         static let seamPosition = "slicepilot.seam_position"
         static let ironing = "slicepilot.ironing"
+        static let flushMultiplier = "slicepilot.flush_multiplier"
+        static let flushPairs = "slicepilot.flush_pairs"
     }
 
     // MARK: - Initial state
@@ -225,6 +227,10 @@ final class PrintSetupViewModel: ObservableObject {
         if defaults.object(forKey: Prefs.ironing) != nil {
             initial.ironing = defaults.bool(forKey: Prefs.ironing)
         }
+        if defaults.object(forKey: Prefs.flushMultiplier) != nil {
+            initial.flushMultiplier = defaults.float(forKey: Prefs.flushMultiplier)
+        }
+        initial.flushPairs = decodeFlushPairs(defaults.string(forKey: Prefs.flushPairs))
         config = initial
 
         // Keep PrintSetupView reactive to changes on the shared Home and Printer view models
@@ -567,6 +573,8 @@ final class PrintSetupViewModel: ObservableObject {
         d.set(next.adhesion, forKey: Prefs.adhesion)
         d.set(next.seamPosition, forKey: Prefs.seamPosition)
         d.set(next.ironing, forKey: Prefs.ironing)
+        if let m = next.flushMultiplier { d.set(m, forKey: Prefs.flushMultiplier) } else { d.removeObject(forKey: Prefs.flushMultiplier) }
+        if let pairs = encodeFlushPairs(next.flushPairs) { d.set(pairs, forKey: Prefs.flushPairs) } else { d.removeObject(forKey: Prefs.flushPairs) }
     }
 
     func setLayerHeight(_ value: Float?) { mutate { $0.layerHeight = value } }
@@ -587,6 +595,58 @@ final class PrintSetupViewModel: ObservableObject {
     func setWallSpeed(_ value: Int?) { mutate { $0.wallSpeed = value } }
     func setInfillSpeed(_ value: Int?) { mutate { $0.infillSpeed = value } }
     func setTravelSpeed(_ value: Int?) { mutate { $0.travelSpeed = value } }
+    /// 1.0 (or less) clears the override, so the computed flush volumes apply unscaled.
+    func setFlushMultiplier(_ value: Float?) { mutate { $0.flushMultiplier = value.flatMap { $0 > 1.0 ? $0 : nil } } }
+
+    /// Edit one flush pair (mm³); nil puts the pair back on the computed volume.
+    func setFlushPair(from fromHex: String, to toHex: String, volume: Int?) {
+        guard let key = flushPairKey(fromHex, toHex) else { return }
+        mutate {
+            if let volume { $0.flushPairs[key] = min(max(volume, 0), maxFlushVolume) } else { $0.flushPairs.removeValue(forKey: key) }
+        }
+    }
+
+    func clearFlushPairs() { mutate { $0.flushPairs = [:] } }
+
+    /// The filaments the next slice would swap between, resolved with the same printer, filament plan
+    /// and colours `startLiveSlice` / `buildSliceOverridesIni` use, or nil when it would print one
+    /// filament (nothing to flush) or the colours are unknown.
+    func flushSwapSet() -> FlushSwapSet? {
+        let multi = activeMultiColourAssignments()
+        guard let colours = swapColours(config, multiAssignments: multi) else { return nil }
+        let printer = config.printer ?? printerProfiles.first ?? ""
+        let primary = (setupMaterial ?? printSetupMaterials.first)?.profile ?? config.filament ?? filamentProfiles.first ?? ""
+        guard !printer.isEmpty, !primary.isEmpty else { return nil }
+        let plan = sliceFilamentPlan(primary: primary)
+        guard plan.names.count == colours.count else { return nil }
+        return FlushSwapSet(printer: printer, presets: plan.names, colours: colours)
+    }
+
+    /// The volumes the engine computes for `set` before edits (row = from, column = to), off the main actor.
+    func computedFlushMatrix(_ set: FlushSwapSet) async -> [[Int]]? {
+        await Task.detached(priority: .userInitiated) {
+            SliceEngine.computeFlushMatrix(printerName: set.printer, filamentNames: set.presets, colours: set.colours)
+        }.value
+    }
+
+    /// The `filament_colour` entries `buildSliceOverridesIni` writes for a swapping slice, in tool
+    /// order: the flush editor keys its pairs by these. Nil for a one-filament slice, or a support
+    /// slice with no colour for either spool (the slice writes none and the presets' colours apply).
+    private func swapColours(_ cfg: SliceConfig, multiAssignments: [ResolvedFilamentAssignment]) -> [String]? {
+        if multiAssignments.count > 1 {
+            return multiAssignments.map { MultiColourMapping.normalizeHex($0.spoolColorHex) ?? "#26A69A" }
+        }
+        let dualSupport = cfg.supportEnabled && (cfg.supportFilamentPreset?.isEmpty == false)
+        guard dualSupport else { return nil }
+        func normHex(_ raw: String?) -> String? {
+            guard let raw, !raw.isEmpty else { return nil }
+            return raw.hasPrefix("#") ? raw : "#\(raw)"
+        }
+        let modelC = normHex(cfg.filamentColor)
+        let supportC = normHex(cfg.supportFilamentColor)
+        if modelC == nil && supportC == nil { return nil }
+        return [modelC ?? "#26A69A", supportC ?? "#B0BEC5"]
+    }
 
     /// `setSupportMaterial(MaterialOption?)` - the spool support prints with.
     func setSupportMaterial(_ option: MaterialOption?) {
@@ -643,6 +703,8 @@ final class PrintSetupViewModel: ObservableObject {
         setWallSpeed(nil)
         setInfillSpeed(nil)
         setTravelSpeed(nil)
+        setFlushMultiplier(nil)
+        clearFlushPairs()
         setSupportStyle(style)
     }
 
@@ -1254,6 +1316,15 @@ final class PrintSetupViewModel: ObservableObject {
         }
         if let ispd = cfg.infillSpeed { lines.append("sparse_infill_speed=\(ispd)") }
         if let tspd = cfg.travelSpeed { lines.append("travel_speed=\(tspd)") }
+
+        let flush = buildFlushOverrides(multiplier: cfg.flushMultiplier, swapsFilament: multiColourActive || dualSupport)
+            .trimmingCharacters(in: .newlines)
+        if !flush.isEmpty { lines.append(flush) }
+        if let colours = swapColours(cfg, multiAssignments: multiAssignments) {
+            let matrix = buildFlushMatrixOverride(colours: colours, pairs: cfg.flushPairs)
+                .trimmingCharacters(in: .newlines)
+            if !matrix.isEmpty { lines.append(matrix) }
+        }
 
         lines.append("curr_bed_type=\(bedType(for: setupPlate))")
 

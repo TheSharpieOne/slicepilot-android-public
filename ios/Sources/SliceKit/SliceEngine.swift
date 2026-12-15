@@ -95,6 +95,25 @@ public enum SliceEngine {
         path.withCString { swiftString(slicepilot.inspectModel(std.string($0))) }
     }
 
+    /// The flush volumes (mm³) a slice would use for these filaments and colours before any user
+    /// edit (`NativeLib.nativeComputeFlushMatrix`): row = from, column = to, first nozzle. Nil when
+    /// the presets cannot be resolved or fewer than two colours are given.
+    public static func computeFlushMatrix(printerName: String, filamentNames: [String], colours: [String]) -> [[Int]]? {
+        let n = colours.count
+        guard n >= 2 else { return nil }
+        let names = filamentNames.joined(separator: "\n")
+        let hexes = colours.joined(separator: "\n")
+        let flat: [Float] = printerName.withCString { pn in
+            names.withCString { fnStr in
+                hexes.withCString { cs in
+                    Array(slicepilot.computeFlushMatrix(std.string(pn), std.string(fnStr), std.string(cs)))
+                }
+            }
+        }
+        guard flat.count == n * n else { return nil }
+        return (0..<n).map { r in (0..<n).map { c in Int(flat[r * n + c].rounded()) } }
+    }
+
     /// Parse a local STL or 3MF file via the native streaming preview parser (`preview_parse.cpp`).
     public static func parsePreview(path: String, targetTriangles: Int = 150_000) -> MeshData? {
         let result = path.withCString {

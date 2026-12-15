@@ -1048,11 +1048,95 @@ bool resolve_flush_block(const DynamicPrintConfig &config, size_t nozzle_id, siz
     return true;
 }
 
+// Full flush_volumes_matrix before user edits (`compute_flush_matrix` in core/jni/slice_jni.cpp):
+// FlushVolCalculator per nozzle, a dissimilar-material floor on single-nozzle printers, or safe
+// defaults when a slot has no decodable colour. Shared by the slice and computeFlushMatrix so the
+// flush editor's defaults are the volumes the slice would use.
+std::vector<double> compute_flush_matrix(const DynamicPrintConfig &config, size_t n_active, size_t heads,
+                                         bool &complete) {
+    const size_t need = n_active * n_active * heads;
+    const auto *ftypes = config.option<ConfigOptionStrings>("filament_type");
+    auto norm_type = [&](size_t idx) -> std::string {
+        if (!ftypes || ftypes->values.empty()) return "";
+        std::string t = idx < ftypes->values.size() ? ftypes->values[idx] : ftypes->values.back();
+        for (char &ch : t) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        return t;
+    };
+    auto dissimilar = [&](size_t r, size_t c) {
+        const std::string tr = norm_type(r);
+        const std::string tc = norm_type(c);
+        return heads == 1 && !tr.empty() && !tc.empty() && tr != tc;
+    };
+    std::vector<double> resolved(need, 0.0);
+    complete = true;
+    for (size_t head = 0; head < heads; ++head) {
+        std::vector<double> block;
+        std::string reason;
+        if (!resolve_flush_block(config, head, n_active, block, reason)) {
+            complete = false;
+            SLICE_LOGE("Flush volumes unresolved for nozzle %zu: %s", head, reason.c_str());
+            break;
+        }
+        for (size_t i = 0; i < block.size(); ++i)
+            resolved[head * block.size() + i] = block[i];
+    }
+    for (size_t h = 0; h < heads; ++h) {
+        for (size_t r = 0; r < n_active; ++r) {
+            for (size_t c = 0; c < n_active; ++c) {
+                const size_t idx = (h * n_active + r) * n_active + c;
+                if (r == c)
+                    resolved[idx] = 0.0;
+                else if (!complete)
+                    resolved[idx] = dissimilar(r, c) ? 500.0 : (heads == 1 ? 200.0 : 140.0);
+                else if (dissimilar(r, c))
+                    resolved[idx] = std::max(resolved[idx], 500.0);
+            }
+        }
+    }
+    return resolved;
+}
+
+// Overlay the app's per-pair flush editor (`apply_user_flush_cells` in core/jni/slice_jni.cpp):
+// `flush_volumes_matrix=` in the override INI is one n x n block with -1 for auto cells; an edited
+// cell replaces that pair on every nozzle. Read from the INI, not the merged config, so a
+// 3MF-embedded matrix never counts as a user edit.
+size_t apply_user_flush_cells(const std::string &overrides_ini, size_t n_active, size_t heads,
+                              std::vector<double> &resolved) {
+    if (overrides_ini.find("flush_volumes_matrix") == std::string::npos) return 0;
+    std::vector<double> user;
+    try {
+        DynamicPrintConfig parsed;
+        parsed.load_from_ini_string(overrides_ini, ForwardCompatibilitySubstitutionRule::EnableSilent);
+        if (const auto *m = parsed.option<ConfigOptionFloats>("flush_volumes_matrix")) user = m->values;
+    } catch (const std::exception &e) {
+        SLICE_LOGE("User flush_volumes_matrix unreadable: %s", e.what());
+        return 0;
+    }
+    if (user.size() != n_active * n_active) {
+        SLICE_LOGE("User flush_volumes_matrix has %zu cells, slice needs %zu; ignored",
+                   user.size(), n_active * n_active);
+        return 0;
+    }
+    size_t applied = 0;
+    for (size_t r = 0; r < n_active; ++r) {
+        for (size_t c = 0; c < n_active; ++c) {
+            const double v = user[r * n_active + c];
+            if (r == c || !(v >= 0.0)) continue;
+            const double clamped = std::min(v, static_cast<double>(g_max_flush_volume));
+            for (size_t h = 0; h < heads; ++h)
+                resolved[(h * n_active + r) * n_active + c] = clamped;
+            ++applied;
+        }
+    }
+    return applied;
+}
+
 // Multi-filament / multi-nozzle vector invariants after embedded 3MF settings and INI overrides
 // (the block after `sanitize_nozzle_flow_bounds` in core/jni/slice_jni.cpp): ToolOrdering and
 // WipeTower take the filament count from filament_colour and index flush_volumes_matrix as
 // n * n per nozzle, so every per-filament vector has to match the preset bundle size.
-void normalize_multi_filament(DynamicPrintConfig &config, size_t n_active, size_t heads) {
+void normalize_multi_filament(DynamicPrintConfig &config, size_t n_active, size_t heads,
+                              const std::string &overrides_ini) {
     auto normalize_colours = [&config, n_active](const char *key) {
         auto *opt = config.option<ConfigOptionStrings>(key, false);
         std::vector<std::string> vals = opt ? opt->values : std::vector<std::string>{};
@@ -1079,59 +1163,18 @@ void normalize_multi_filament(DynamicPrintConfig &config, size_t n_active, size_
 
     auto *mult = config.option<ConfigOptionFloats>("flush_multiplier", false);
     std::vector<double> mults = mult ? mult->values : std::vector<double>{};
-    if (mults.size() != heads) mults.resize(heads, 1.0);
+    // A single app override (flush_multiplier=1.5) applies to every nozzle.
+    if (mults.size() != heads) mults.resize(heads, mults.empty() ? 1.0 : mults.back());
     const bool uniform_colour = same_filament_colours(config, n_active);
     for (double &m : mults) {
         if (!(m >= 1.0) && !uniform_colour) m = 1.0;
     }
     config.set_key_value("flush_multiplier", new ConfigOptionFloats(std::move(mults)));
 
-    const size_t need = n_active * n_active * heads;
-    auto *ftypes = config.option<ConfigOptionStrings>("filament_type", false);
-    auto norm_type = [&](size_t idx) -> std::string {
-        if (!ftypes || ftypes->values.empty()) return "";
-        std::string t = idx < ftypes->values.size() ? ftypes->values[idx] : ftypes->values.back();
-        for (char &ch : t) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-        return t;
-    };
-    auto min_flush_for_pair = [&](size_t r, size_t c) -> double {
-        if (r == c) return 0.0;
-        const std::string tr = norm_type(r);
-        const std::string tc = norm_type(c);
-        if (heads == 1 && !tr.empty() && !tc.empty() && tr != tc) return 500.0;
-        return (heads == 1) ? 200.0 : 140.0;
-    };
-
-    std::vector<double> resolved(need, 0.0);
     bool complete = true;
-    for (size_t head = 0; head < heads; ++head) {
-        std::vector<double> block;
-        std::string reason;
-        if (!resolve_flush_block(config, head, n_active, block, reason)) {
-            complete = false;
-            SLICE_LOGE("Flush volumes unresolved for nozzle %zu: %s", head, reason.c_str());
-            break;
-        }
-        for (size_t i = 0; i < block.size(); ++i)
-            resolved[head * block.size() + i] = block[i];
-    }
-    for (size_t h = 0; h < heads; ++h) {
-        for (size_t r = 0; r < n_active; ++r) {
-            for (size_t c = 0; c < n_active; ++c) {
-                const size_t idx = (h * n_active + r) * n_active + c;
-                if (r == c) {
-                    resolved[idx] = 0.0;
-                } else if (!complete) {
-                    resolved[idx] = min_flush_for_pair(r, c);
-                } else {
-                    const std::string tr = norm_type(r);
-                    const std::string tc = norm_type(c);
-                    if (heads == 1 && !tr.empty() && !tc.empty() && tr != tc)
-                        resolved[idx] = std::max(resolved[idx], 500.0);
-                }
-            }
-        }
-    }
+    std::vector<double> resolved = compute_flush_matrix(config, n_active, heads, complete);
+    const size_t user_cells = apply_user_flush_cells(overrides_ini, n_active, heads, resolved);
+    if (user_cells > 0) SLICE_LOGI("flush_volumes_matrix: %zu user-edited cells applied", user_cells);
     config.set_key_value("flush_volumes_matrix", new ConfigOptionFloats(resolved));
 }
 
@@ -1184,7 +1227,7 @@ void run_slice_worker(std::string model_path, DynamicPrintConfig config, std::st
             ? std::max<size_t>(1, config.option<ConfigOptionFloats>("nozzle_diameter")->values.size())
             : 1;
         const size_t n_active = std::max<size_t>(std::max<size_t>(1, bundle_filaments), heads);
-        if (n_active > 1 || heads > 1) normalize_multi_filament(config, n_active, heads);
+        if (n_active > 1 || heads > 1) normalize_multi_filament(config, n_active, heads, overrides_ini);
         clamp_filament_selection(config, static_cast<int>(n_active), multi_colour);
 
         Vec3d bedCenter = bed_center_from_config(config);
@@ -1636,6 +1679,66 @@ bool sliceWithOverrides(const std::string &modelPath,
     if (!supportFilamentName.empty()) names.push_back(supportFilamentName);
     return sliceWithFilaments(modelPath, printerName, names, processName, overridesIni,
                               names.size() > 1, outPath, onProgress, context);
+}
+
+std::vector<float> computeFlushMatrix(const std::string &printerName,
+                                      const std::string &filamentNamesNl,
+                                      const std::string &coloursNl) {
+    auto split = [](const std::string &s) {
+        std::vector<std::string> out;
+        size_t pos = 0;
+        while (pos <= s.size()) {
+            const size_t nl = s.find('\n', pos);
+            const size_t stop = nl == std::string::npos ? s.size() : nl;
+            if (stop > pos) out.push_back(s.substr(pos, stop - pos));
+            if (nl == std::string::npos) break;
+            pos = nl + 1;
+        }
+        return out;
+    };
+    const std::vector<std::string> filaments = split(filamentNamesNl);
+    std::vector<std::string> hexes = split(coloursNl);
+    const size_t n = hexes.size();
+    if (n < 2 || filaments.empty()) return {};
+
+    DynamicPrintConfig config;
+    size_t heads = 1;
+    {
+        std::lock_guard<std::mutex> lock(g_preset_mutex);
+        if (!g_preset_bundle) return {};
+        try {
+            if (!g_preset_bundle->printers.select_preset_by_name(printerName, true)) return {};
+            if (!g_preset_bundle->filaments.select_preset_by_name(filaments[0], true)) return {};
+            const std::string primary = g_preset_bundle->filaments.get_selected_preset_name();
+            std::vector<std::string> resolved;
+            for (size_t i = 0; i < n; ++i) {
+                const std::string &req = i < filaments.size() ? filaments[i] : filaments.back();
+                resolved.push_back(req != primary && g_preset_bundle->filaments.select_preset_by_name(req, true)
+                                       ? g_preset_bundle->filaments.get_selected_preset_name()
+                                       : primary);
+            }
+            g_preset_bundle->filaments.select_preset_by_name(primary, true);
+            const auto *nozzles = g_preset_bundle->printers.get_edited_preset().config
+                .option<ConfigOptionFloats>("nozzle_diameter", false);
+            heads = nozzles ? std::max<size_t>(1, nozzles->values.size()) : 1;
+            while (resolved.size() < heads) resolved.push_back(primary);
+            g_preset_bundle->filament_presets = std::move(resolved);
+            config = g_preset_bundle->full_config();
+        } catch (const std::exception &e) {
+            SLICE_LOGE("computeFlushMatrix presets failed: %s", e.what());
+            return {};
+        }
+    }
+    const size_t n_active = std::max(n, heads);
+    hexes.resize(n_active, hexes.back());
+    config.set_key_value("filament_colour", new ConfigOptionStrings(hexes));
+    bool complete = true;
+    const std::vector<double> matrix = compute_flush_matrix(config, n_active, heads, complete);
+    std::vector<float> block(n * n);
+    for (size_t r = 0; r < n; ++r)
+        for (size_t c = 0; c < n; ++c)
+            block[r * n + c] = static_cast<float>(matrix[r * n_active + c]);
+    return block;
 }
 
 void cancel() {

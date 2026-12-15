@@ -61,6 +61,11 @@ public struct SliceConfig: Hashable, Sendable {
     public var wallSpeed: Int?
     public var infillSpeed: Int?
     public var travelSpeed: Int?
+    // Colour changes (Advanced sheet), see FlushSettings.swift. nil multiplier = computed volumes.
+    public var flushMultiplier: Float?
+    /// Per-pair flush volume edits in mm³, keyed by `flushPairKey` (from colour -> to colour), so a
+    /// tuned black -> yellow value follows those spools to the next model.
+    public var flushPairs: [String: Int] = [:]
 
     public init(
         printer: String? = nil,
@@ -92,7 +97,9 @@ public struct SliceConfig: Hashable, Sendable {
         supportZDistance: Float? = nil,
         wallSpeed: Int? = nil,
         infillSpeed: Int? = nil,
-        travelSpeed: Int? = nil
+        travelSpeed: Int? = nil,
+        flushMultiplier: Float? = nil,
+        flushPairs: [String: Int] = [:]
     ) {
         self.printer = printer
         self.process = process
@@ -124,6 +131,8 @@ public struct SliceConfig: Hashable, Sendable {
         self.wallSpeed = wallSpeed
         self.infillSpeed = infillSpeed
         self.travelSpeed = travelSpeed
+        self.flushMultiplier = flushMultiplier
+        self.flushPairs = flushPairs
     }
 }
 

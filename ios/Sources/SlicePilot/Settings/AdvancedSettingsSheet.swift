@@ -35,6 +35,8 @@ func advancedSummary(_ config: SliceConfig) -> String {
     if config.supportEnabled {
         overrides.append("Support \(capitalizeFirst(config.supportStyle))")
     }
+    if let m = config.flushMultiplier { overrides.append("Flush \(flushMultiplierLabel(m))") }
+    if let pairs = flushPairsLabel(config.flushPairs.count) { overrides.append(pairs) }
     if overrides.isEmpty {
         return "Using preset defaults"
     }
@@ -50,10 +52,22 @@ struct AdvancedSettingsSheet: View {
     @State private var showSavePresetDialog = false
     @State private var presetNameInput = ""
     @State private var pendingDeletePreset: CustomSlicePreset? = nil
+    @State private var flushEditorSet: FlushSwapSet? = nil
 
     var body: some View {
         let config = vm.config
         let quality = vm.setupQuality
+        // Only printers that can swap spools (CC2, CC1 + Canvas, multi-extruder) ever purge.
+        let flushModified = config.flushMultiplier != nil || !config.flushPairs.isEmpty
+        let showFlush = vm.supportMaterialAvailable() || flushModified
+        // What the next slice swaps between; nil for a one-filament slice (no pairs to edit).
+        let swapSet = vm.flushSwapSet()
+        let flushSummary: String = {
+            var parts: [String] = []
+            if let m = config.flushMultiplier { parts.append("Flush \(flushMultiplierLabel(m))") }
+            if let pairs = flushPairsLabel(config.flushPairs.count) { parts.append(pairs) }
+            return parts.isEmpty ? "Computed purge volumes" : parts.joined(separator: " · ")
+        }()
 
         let supportModified = config.supportEnabled
         let strengthModified =
@@ -353,6 +367,47 @@ struct AdvancedSettingsSheet: View {
                     )
                 }
 
+                if showFlush {
+                    ExpandableFieldCard(
+                        label: "Colour changes",
+                        summary: flushSummary,
+                        modified: flushModified,
+                        initiallyExpanded: flushModified
+                    ) {
+                        // 1.0 is the floor and the default, so the stepper starts there instead of
+                        // jumping to the middle of the ladder the way an unset field does.
+                        StepperRow(
+                            label: "Flush multiplier",
+                            options: flushMultipliers,
+                            current: config.flushMultiplier ?? flushMultipliers[0],
+                            format: { flushMultiplierLabel($0) },
+                            onPick: { vm.setFlushMultiplier($0) }
+                        )
+                        Text("Purges more filament after each colour change. Raise it if a dark colour bleeds into a lighter one; it uses more filament and time.")
+                            .styled(Typography.bodySmall)
+                            .foregroundStyle(colors.onSurfaceVariant)
+                        HStack(spacing: Space.sm) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Per-colour volumes")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(colors.onSurface)
+                                Text(swapSet == nil
+                                    ? "Pick a multi-colour model or a support spool to edit pairs"
+                                    : (flushPairsLabel(config.flushPairs.count) ?? "Computed for each colour pair"))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(colors.onSurfaceVariant)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Edit") { flushEditorSet = swapSet }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(swapSet == nil ? colors.onSurfaceVariant : colors.primary)
+                                .disabled(swapSet == nil)
+                        }
+                        .frame(minHeight: 52)
+                    }
+                }
+
                 Spacer().frame(height: Space.xs)
 
                 BrandButton(
@@ -369,6 +424,9 @@ struct AdvancedSettingsSheet: View {
             .padding(.vertical, Space.md)
         }
         .background(colors.surface)
+        .sheet(item: $flushEditorSet) { set in
+            FlushMatrixEditor(vm: vm, swapSet: set, onDismiss: { flushEditorSet = nil })
+        }
         .alert("Save preset", isPresented: $showSavePresetDialog) {
             TextField("e.g. Strong PLA, Miniatures", text: $presetNameInput)
             Button("Save") {
@@ -509,6 +567,15 @@ private let supportStyles: [String] = ["grid", "snug", "trees"]
 
 private func formatMm(_ v: Float) -> String {
     String(format: "%.2f mm", locale: Locale(identifier: "en_US_POSIX"), v)
+}
+
+/// "2 flush pairs edited", or nil when none are.
+private func flushPairsLabel(_ count: Int) -> String? {
+    switch count {
+    case 0: return nil
+    case 1: return "1 flush pair edited"
+    default: return "\(count) flush pairs edited"
+    }
 }
 
 private func capitalizeFirst(_ value: String) -> String {

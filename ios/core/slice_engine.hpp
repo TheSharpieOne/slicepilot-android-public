@@ -94,6 +94,13 @@ bool sliceWithFilamentList(const std::string &modelPath,
                            SliceProgressFn onProgress,
                            void *context);
 
+/// Flush volumes (mm³) a slice would use for these filaments and colours before user edits
+/// (`NativeLib.nativeComputeFlushMatrix` on Android): row-major n x n, row = from, column = to,
+/// first nozzle. Filament presets and `#RRGGBB` colours are newline-separated; empty on failure.
+std::vector<float> computeFlushMatrix(const std::string &printerName,
+                                      const std::string &filamentNamesNl,
+                                      const std::string &coloursNl);
+
 void cancel();
 bool isRunning();
 
