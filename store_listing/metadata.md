@@ -92,6 +92,10 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.19.0)
+• Cleaner colour changes: a new Flush multiplier in Advanced settings → Colour changes purges more filament after each swap to help stop dark colours bleeding into light ones
+• Edit how much is purged between any two colours, for example only black to white, in a per-colour grid that starts from the slicer's own values
+
 ## What's new (1.18.3)
 • Printables works again for signed-in users: once your Prusa sign-in expired, browsing, search, model pages and comments all failed. The app now renews the sign-in by itself
 
