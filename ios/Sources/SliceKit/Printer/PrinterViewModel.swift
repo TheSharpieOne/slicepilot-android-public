@@ -519,6 +519,7 @@ public final class PrinterViewModel: ObservableObject {
                     bedLeveling: bedLeveling,
                     httpPort: 80,
                     mqttPort: mqttPort,
+                    monitor: activeLanMonitor as? CC2LanMonitor,
                     onStatus: onStatus
                 )
                 justStartedPrintUntil = Date().addingTimeInterval(30)

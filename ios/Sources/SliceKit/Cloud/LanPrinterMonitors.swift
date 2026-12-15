@@ -42,6 +42,12 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
     private var requestId: String = ""
     private var currentStatus: PrintStatus = PrintStatus(state: .connecting)
     private var running: Bool = false
+    private var mqttConnected: Bool = false
+    private var lastRegisterError: String? = nil
+    private var lastConnectError: String? = nil
+    private var lastAuthFailure: Bool = false
+    private var nextRpcId: Int = 3000
+    private var pendingRpcReplies: [Int: LockedBox<[String: Any]?>] = [:]
     private var connectGeneration: Int = 0
     private var desiredCameraEnabled: Bool? = nil
     private var heartbeatTask: Task<Void, Never>?
@@ -65,7 +71,22 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
         self.mqttPort = mqttPort
     }
 
+    public func matches(ip: String, serial: String, accessCode: String) -> Bool {
+        let trimmed = accessCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = trimmed.isEmpty ? Self.defaultAccessCode : trimmed
+        return self.ip == ip && self.serial == serial && self.accessCode == normalized
+    }
+
+    public var isConnected: Bool {
+        lock.withLock { running && mqttConnected && client != nil }
+    }
+
     public func start() async -> Bool {
+        if isConnected {
+            requestStatus()
+            requestCanvas()
+            return true
+        }
         shutdown()
         guard !ip.isEmpty, !serial.isEmpty else { return false }
         lock.withLock {
@@ -80,10 +101,143 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
         return ok
     }
 
+    /// Sends CC2 `method: 1020` START_PRINT over this monitor's single shared MQTT session,
+    /// avoiding a second `api_register` client slot on the printer's ~4-client broker.
+    public func startPrint(
+        fileName: String,
+        slots: [PrintSlot],
+        bedLeveling: Bool,
+        onStatus: (@Sendable (String) -> Void)? = nil
+    ) async throws {
+        let reusedExisting = isConnected
+        if !reusedExisting {
+            try await ensureConnectedForStartPrint(onStatus: onStatus)
+        }
+
+        do {
+            try await sendStartPrintRpc(fileName: fileName, slots: slots, bedLeveling: bedLeveling)
+        } catch let err as StartPrintSendError {
+            guard reusedExisting else {
+                throw LanPrinterError.message(LanPrinterClient.friendlyLanError(ip: ip, raw: err.reason))
+            }
+            shutdown()
+            try await ensureConnectedForStartPrint(onStatus: onStatus)
+            do {
+                try await sendStartPrintRpc(fileName: fileName, slots: slots, bedLeveling: bedLeveling)
+            } catch let retryErr as StartPrintSendError {
+                throw LanPrinterError.message(LanPrinterClient.friendlyLanError(ip: ip, raw: retryErr.reason))
+            }
+        }
+    }
+
+    private struct StartPrintSendError: Error {
+        let reason: String
+    }
+
+    private func ensureConnectedForStartPrint(onStatus: (@Sendable (String) -> Void)?) async throws {
+        let retryDelaysSec: [Double] = [3, 5, 8, 10]
+        for attempt in 0...retryDelaysSec.count {
+            if await start() { return }
+            let (authFail, regErr, connErr) = lock.withLock {
+                (lastAuthFailure, lastRegisterError, lastConnectError)
+            }
+            if authFail {
+                throw LanPrinterError.message(LanPrinterClient.accessCodeRejectedMessage)
+            }
+            let isSlotFull = regErr.map { LanPrinterClient.isTransientRegistrationSlotError($0) } ?? false
+            if !isSlotFull || attempt == retryDelaysSec.count {
+                let raw: String
+                if let regErr {
+                    raw = "Printer registration failed: \(regErr)"
+                } else if let connErr, !connErr.isEmpty {
+                    raw = connErr
+                } else {
+                    raw = "failed to connect"
+                }
+                throw LanPrinterError.message(LanPrinterClient.friendlyLanError(ip: ip, raw: raw))
+            }
+            onStatus?("Waiting for a printer connection slot…")
+            try? await Task.sleep(for: .seconds(retryDelaysSec[attempt]))
+            onStatus?("Starting print…")
+        }
+    }
+
+    private func sendStartPrintRpc(
+        fileName: String,
+        slots: [PrintSlot],
+        bedLeveling: Bool
+    ) async throws {
+        let (mqtt, cid, sn, reqNum) = lock.withLock { () -> (MqttWireClient?, String, String, Int) in
+            let next = nextRpcId
+            nextRpcId = next >= 9999 ? 3000 : next + 1
+            return (client, clientId, serial, next)
+        }
+        guard let mqtt, !cid.isEmpty, !sn.isEmpty else {
+            throw StartPrintSendError(reason: "MQTT session not connected")
+        }
+
+        let replyBox = LockedBox<[String: Any]?>(nil)
+        lock.withLock { pendingRpcReplies[reqNum] = replyBox }
+        defer { _ = lock.withLock { pendingRpcReplies.removeValue(forKey: reqNum) } }
+
+        let slotArr: [[String: Any]] = slots.map { ["t": $0.t, "canvas_id": $0.canvasId, "tray_id": $0.trayId] }
+        let startObj: [String: Any] = [
+            "id": reqNum,
+            "method": 1020,
+            "params": [
+                "storage_media": "local",
+                "filename": fileName,
+                "config": [
+                    "delay_video": false,
+                    "printer_check": bedLeveling,
+                    "print_layout": "A",
+                    "bedlevel_force": bedLeveling,
+                    "slot_map": slotArr,
+                ],
+            ],
+        ]
+        let startData = try JSONSerialization.data(withJSONObject: startObj)
+        do {
+            try await mqtt.publish(topic: "elegoo/\(sn)/\(cid)/api_request", payload: startData)
+        } catch {
+            throw StartPrintSendError(reason: error.localizedDescription)
+        }
+
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if let obj = replyBox.get() {
+                let resultObj = obj["result"] as? [String: Any]
+                let code: Int
+                if let resultObj {
+                    if let ec = ModelBrowserHTTP.intValue(resultObj["error_code"]) {
+                        code = ec
+                    } else if let c = ModelBrowserHTTP.intValue(resultObj["code"]) {
+                        code = c
+                    } else {
+                        code = 0
+                    }
+                } else {
+                    code = -1
+                }
+                if code == 0 { return }
+                throw LanPrinterError.message("Printer rejected start (error \(code)).")
+            }
+            if !isConnected {
+                throw LanPrinterError.message("Printer disconnected while starting print.")
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        throw LanPrinterError.message("Printer did not respond to start command.")
+    }
+
     private func connectAndRegister() async -> Bool {
         stopTimersAndClient()
         let myGen: Int = lock.withLock {
             connectGeneration += 1
+            mqttConnected = false
+            lastRegisterError = nil
+            lastConnectError = nil
+            lastAuthFailure = false
             return connectGeneration
         }
         let cid = "1_PC_\(Int.random(in: 100_000...999_999))"
@@ -115,6 +269,7 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
             guard let self else { return }
             let shouldReconnect = self.lock.withLock { () -> Bool in
                 if self.connectGeneration != myGen || self.clientId != cid { return false }
+                self.mqttConnected = false
                 self.currentStatus.live = false
                 return self.running
             }
@@ -159,10 +314,19 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
                let err = ModelBrowserHTTP.stringValue(obj["error"]),
                !err.isEmpty && err.lowercased() != "ok"
             {
+                lock.withLock {
+                    lastRegisterError = err
+                    mqttConnected = false
+                }
                 mqtt.disconnect()
                 return false
             }
 
+            lock.withLock {
+                if running && connectGeneration == myGen {
+                    mqttConnected = true
+                }
+            }
             requestStatus()
             requestCanvas()
             if let camDesired = lock.withLock({ desiredCameraEnabled }) {
@@ -199,6 +363,11 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
         } catch {
             mqtt.disconnect()
             lock.withLock {
+                mqttConnected = false
+                if let mqttErr = error as? MqttClientError, mqttErr.isAuthFailure {
+                    lastAuthFailure = true
+                }
+                lastConnectError = error.localizedDescription
                 if client === mqtt { client = nil }
             }
             return false
@@ -313,6 +482,7 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     private func stopTimersAndClient() {
         let (hb, poll, c) = lock.withLock { () -> (Task<Void, Never>?, Task<Void, Never>?, MqttWireClient?) in
+            mqttConnected = false
             let h = heartbeatTask
             let p = pollTask
             let cl = client
@@ -378,6 +548,12 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
         guard let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return }
+
+        if let replyId = ModelBrowserHTTP.intValue(json["id"]),
+           let box = lock.withLock({ pendingRpcReplies[replyId] })
+        {
+            box.set(json)
+        }
 
         if let filament = LanStatusMerger.parseLanFilamentMessage(json: json),
            filament.present || !filament.trays.isEmpty

@@ -969,6 +969,24 @@ public enum LanPrinterClient {
     public static let accessCodeRejectedMessage =
         "The printer rejected the access code. Enter the code shown on its screen."
 
+    public static func isTransientRegistrationSlotError(_ raw: String) -> Bool {
+        let lower = raw.lowercased()
+        return lower.contains("too many clients") ||
+            lower.contains("already registered") ||
+            lower.contains("max lan connections")
+    }
+
+    public static func friendlyLanError(ip: String, raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.contains("too many clients") {
+            return "Printer reached its max LAN connections (too many clients). Close ElegooSlicer or Matrix on other devices, or restart the printer."
+        }
+        if lower.contains("failed to connect") || lower.contains("timed out") || lower.contains("econnrefused") || lower.contains("connection refused") {
+            return "Couldn't reach printer on Wi-Fi (\(ip)). Check that your device and printer are on the same network."
+        }
+        return raw
+    }
+
     /// Chunked 1 MiB HTTP PUT `/upload` + LAN MQTT 3.1.1 registration & `method: 1020` start print
     /// (`LanPrintManager.kt:865-1031`).
     public static func uploadAndPrintCC2(
@@ -978,6 +996,7 @@ public enum LanPrinterClient {
         bedLeveling: Bool = false,
         httpPort: Int? = nil,
         mqttPort: UInt16 = 1883,
+        monitor: CC2LanMonitor? = nil,
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
         guard let ip = printer.ip, !ip.isEmpty else {
@@ -1052,15 +1071,38 @@ public enum LanPrinterClient {
         }
 
         onStatus?("Starting print…")
-        try await startPrintCC2(
-            ip: ip,
-            serial: serial,
-            fileName: fileName,
-            slots: slots,
-            token: token,
-            bedLeveling: bedLeveling,
-            mqttPort: mqttPort
-        )
+        if let monitor, monitor.matches(ip: ip, serial: serial, accessCode: token) {
+            try await monitor.startPrint(
+                fileName: fileName,
+                slots: slots,
+                bedLeveling: bedLeveling,
+                onStatus: onStatus
+            )
+            return
+        }
+        let retryDelaysSec: [Double] = [3, 5, 8, 10]
+        for attempt in 0...retryDelaysSec.count {
+            do {
+                try await startPrintCC2(
+                    ip: ip,
+                    serial: serial,
+                    fileName: fileName,
+                    slots: slots,
+                    token: token,
+                    bedLeveling: bedLeveling,
+                    mqttPort: mqttPort
+                )
+                return
+            } catch let e as LanPrinterError {
+                let msg = e.localizedDescription
+                if !isTransientRegistrationSlotError(msg) || attempt == retryDelaysSec.count {
+                    throw LanPrinterError.message(friendlyLanError(ip: ip, raw: msg))
+                }
+                onStatus?("Waiting for a printer connection slot…")
+                try? await Task.sleep(for: .seconds(retryDelaysSec[attempt]))
+                onStatus?("Starting print…")
+            }
+        }
     }
 
     private static func startPrintCC2(

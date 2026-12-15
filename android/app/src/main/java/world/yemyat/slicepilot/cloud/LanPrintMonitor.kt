@@ -5,6 +5,7 @@ import com.hivemq.client.mqtt.MqttClient
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient
 import com.hivemq.client.mqtt.mqtt3.message.auth.Mqtt3SimpleAuth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,8 +23,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Transport protocol used to talk to a LAN printer. */
 enum class PrinterProtocol {
@@ -250,15 +253,46 @@ class LanPrintMonitor : PrintMonitor {
     @Volatile private var serial = ""
     @Volatile private var lastIp = ""
     @Volatile private var lastAccessCode = ""
+    @Volatile private var mqttConnected = false
+    @Volatile private var lastRegisterError: String? = null
+    @Volatile private var lastConnectError: String? = null
+    @Volatile private var lastAuthFailure = false
 
     private val _status = MutableStateFlow<PrintStatus?>(null)
     override val status: StateFlow<PrintStatus?> = _status.asStateFlow()
+
+    private val _filament = MutableStateFlow<FilamentInfo?>(null)
+    val filament: StateFlow<FilamentInfo?> = _filament.asStateFlow()
+
+    private val pendingRequests = ConcurrentHashMap<Int, CompletableDeferred<JSONObject?>>()
+    private val nextRpcId = AtomicInteger(3000)
 
     @Volatile var running: Boolean = false
         private set
 
     /** Last non-zero error returned by MQTT method 1042 (VIDEO_STREAM), for camera diagnostics. */
     @Volatile private var lastCameraEnableError: String? = null
+
+    /**
+     * True when this monitor already holds an active, registered MQTT session to the exact
+     * same CC2 printer and credentials. Callers (monitoring, filament refresh, and start-print)
+     * reuse it instead of burning another of the printer's ~4 registration slots.
+     */
+    fun isConnectedTo(
+        ip: String,
+        serialNumber: String,
+        accessCode: String,
+    ): Boolean {
+        val normalized = accessCode.ifBlank { LanPrintManager.CC2_DEFAULT_TOKEN }
+        return running &&
+            mqttConnected &&
+            client != null &&
+            ip.isNotBlank() &&
+            serialNumber.isNotBlank() &&
+            lastIp == ip &&
+            serial == serialNumber &&
+            lastAccessCode == normalized
+    }
 
     override fun cameraDiagnostics(): Map<String, Any> =
         buildMap {
@@ -276,19 +310,182 @@ class LanPrintMonitor : PrintMonitor {
                 // A start that was cancelled while it waited for the previous one must not
                 // tear down the state of the start that replaced it.
                 ensureActive()
+                if (ip.isBlank() || serialNumber.isBlank()) {
+                    shutdown()
+                    return@withLock false
+                }
+                val normalized = accessCode.ifBlank { LanPrintManager.CC2_DEFAULT_TOKEN }
+                if (isConnectedTo(ip, serialNumber, normalized)) {
+                    requestStatus()
+                    requestCanvas()
+                    return@withLock true
+                }
+                val switchingPrinter = lastIp != ip || serial != serialNumber
                 shutdown()
-                if (ip.isBlank() || serialNumber.isBlank()) return@withLock false
+                if (switchingPrinter) {
+                    _filament.value = null
+                }
                 lastIp = ip
                 serial = serialNumber
-                lastAccessCode = accessCode
+                lastAccessCode = normalized
                 _status.value = PrintStatus(state = PrintJobState.CONNECTING)
-                val ok = connectAndRegister(ip, serialNumber, accessCode)
+                val ok = connectAndRegister(ip, serialNumber, normalized)
                 if (!ok) {
                     shutdown()
                 }
                 ok
             }
         }
+
+    /**
+     * Send CC2 `method: 1020` START_PRINT over this monitor's single shared MQTT session.
+     *
+     * Reuses an already-registered connection without allocating another `client_id` slot on
+     * the printer's ~4-client broker, and keeps the session open afterward so live monitoring
+     * attaches with zero churn. If connecting from scratch hits a transient `too many clients`
+     * / `already registered` reply (e.g. a stale session expiring), retries with backoff.
+     */
+    suspend fun startPrint(
+        ip: String,
+        serialNumber: String,
+        accessCode: String,
+        fileName: String,
+        slots: List<PrintSlot>,
+        bedLeveling: Boolean = false,
+        onStatus: ((String) -> Unit)? = null,
+    ): CloudResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val reusedExisting = isConnectedTo(ip, serialNumber, accessCode)
+            if (!reusedExisting) {
+                val err = ensureConnectedForStartPrint(ip, serialNumber, accessCode, onStatus)
+                if (err != null) return@withContext err
+            }
+
+            when (val first = sendStartPrintRpc(fileName, slots, bedLeveling)) {
+                is StartPrintRpcResult.Ok -> return@withContext CloudResult.Ok(Unit)
+                is StartPrintRpcResult.Rejected ->
+                    return@withContext CloudResult.Err("Printer rejected start (error ${first.code})")
+                is StartPrintRpcResult.Timeout ->
+                    return@withContext CloudResult.Err("Printer did not respond")
+                is StartPrintRpcResult.SendFailed -> {
+                    if (!reusedExisting) {
+                        return@withContext CloudResult.Err(LanPrintManager.friendlyLanError(ip, first.reason))
+                    }
+                    // The reused idle socket died right before publish (command never left the
+                    // client): force one clean reconnect and resend once.
+                    Log.w(TAG, "startPrint publish failed on reused session (${first.reason}); reconnecting once")
+                    connectMutex.withLock { shutdown() }
+                    val err = ensureConnectedForStartPrint(ip, serialNumber, accessCode, onStatus)
+                    if (err != null) return@withContext err
+                    return@withContext when (val retry = sendStartPrintRpc(fileName, slots, bedLeveling)) {
+                        is StartPrintRpcResult.Ok -> CloudResult.Ok(Unit)
+                        is StartPrintRpcResult.Rejected -> CloudResult.Err("Printer rejected start (error ${retry.code})")
+                        is StartPrintRpcResult.Timeout -> CloudResult.Err("Printer did not respond")
+                        is StartPrintRpcResult.SendFailed ->
+                            CloudResult.Err(LanPrintManager.friendlyLanError(ip, retry.reason))
+                    }
+                }
+            }
+        }
+
+    private suspend fun ensureConnectedForStartPrint(
+        ip: String,
+        serialNumber: String,
+        accessCode: String,
+        onStatus: ((String) -> Unit)?,
+    ): CloudResult.Err? {
+        val retryDelaysMs = longArrayOf(3_000L, 5_000L, 8_000L, 10_000L)
+        for (attempt in 0..retryDelaysMs.size) {
+            if (start(ip, serialNumber, accessCode)) return null
+            if (lastAuthFailure) {
+                return CloudResult.Err(LanPrintManager.ACCESS_CODE_REJECTED_MESSAGE)
+            }
+            val regErr = lastRegisterError
+            val isSlotFull = regErr != null && LanPrintManager.isTransientRegistrationSlotError(regErr)
+            if (!isSlotFull || attempt == retryDelaysMs.size) {
+                val raw =
+                    when {
+                        regErr != null -> "Printer registration failed: $regErr"
+                        !lastConnectError.isNullOrBlank() -> lastConnectError!!
+                        else -> "failed to connect"
+                    }
+                return CloudResult.Err(LanPrintManager.friendlyLanError(ip, raw))
+            }
+            Log.i(TAG, "CC2 registration returned '$regErr', waiting ${retryDelaysMs[attempt]}ms (attempt ${attempt + 1})")
+            onStatus?.invoke("Waiting for a printer connection slot…")
+            delay(retryDelaysMs[attempt])
+            onStatus?.invoke("Starting print…")
+        }
+        return CloudResult.Err(LanPrintManager.friendlyLanError(ip, "Printer registration failed: too many clients"))
+    }
+
+    private sealed interface StartPrintRpcResult {
+        data object Ok : StartPrintRpcResult
+        data class Rejected(val code: Int) : StartPrintRpcResult
+        data object Timeout : StartPrintRpcResult
+        data class SendFailed(val reason: String) : StartPrintRpcResult
+    }
+
+    private suspend fun sendStartPrintRpc(
+        fileName: String,
+        slots: List<PrintSlot>,
+        bedLeveling: Boolean,
+    ): StartPrintRpcResult {
+        val c = client ?: return StartPrintRpcResult.SendFailed("MQTT client not connected")
+        val cid = clientId
+        val sn = serial
+        if (cid.isBlank() || sn.isBlank()) {
+            return StartPrintRpcResult.SendFailed("MQTT session not registered")
+        }
+
+        val reqId = allocateRpcId()
+        val deferred = CompletableDeferred<JSONObject?>()
+        pendingRequests[reqId] = deferred
+
+        val params =
+            JSONObject()
+                .put("storage_media", "local")
+                .put("filename", fileName)
+                .put("config", CloudPrintManager.buildCc2StartPrintConfig(slots, bedLeveling))
+        val message =
+            JSONObject()
+                .put("id", reqId)
+                .put("method", METHOD_START_PRINT)
+                .put("params", params)
+                .toString()
+
+        try {
+            c
+                .publishWith()
+                .topic("elegoo/$sn/$cid/api_request")
+                .payload(message.toByteArray(Charsets.UTF_8))
+                .send()
+                .get(10, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            pendingRequests.remove(reqId)
+            if (e is CancellationException) throw e
+            return StartPrintRpcResult.SendFailed(e.message ?: "MQTT publish failed")
+        }
+
+        val reply =
+            try {
+                withTimeoutOrNull(20_000L) { deferred.await() }
+            } finally {
+                pendingRequests.remove(reqId)
+            } ?: return StartPrintRpcResult.Timeout
+
+        return parseStartPrintReply(reply)
+    }
+
+    private fun allocateRpcId(): Int =
+        nextRpcId.getAndUpdate { cur -> if (cur >= 9999) 3000 else cur + 1 }
+
+    private fun failPendingRequests() {
+        val keys = pendingRequests.keys.toList()
+        for (k in keys) {
+            pendingRequests.remove(k)?.complete(null)
+        }
+    }
 
     private suspend fun connectAndRegister(
         ip: String,
@@ -297,6 +494,11 @@ class LanPrintMonitor : PrintMonitor {
     ): Boolean {
         heartbeatJob?.cancel()
         pollJob?.cancel()
+        mqttConnected = false
+        lastRegisterError = null
+        lastConnectError = null
+        lastAuthFailure = false
+        failPendingRequests()
         try {
             client?.disconnect()
         } catch (_: Exception) {
@@ -330,6 +532,8 @@ class LanPrintMonitor : PrintMonitor {
                     .addDisconnectedListener { d ->
                         Log.d(TAG, "monitor disconnected ($thisClientId): ${d.cause}")
                         if (clientId == thisClientId) {
+                            mqttConnected = false
+                            failPendingRequests()
                             updateStatus { it.copy(live = false) }
                             if (running) scheduleReconnect()
                         }
@@ -385,15 +589,23 @@ class LanPrintMonitor : PrintMonitor {
                     } catch (_: Exception) {
                         "ok"
                     }
-                if (err != "ok") {
+                if (err.isNotEmpty() && !err.equals("ok", ignoreCase = true)) {
+                    lastRegisterError = err
                     Log.w(TAG, "monitor registration failed: $err")
+                    try {
+                        mine.disconnect()
+                    } catch (_: Exception) {
+                    }
+                    if (client === mine) client = null
                     return false
                 }
             }
 
+            mqttConnected = true
             running = true
             Log.i(TAG, "print monitor live on $ip (sn=$serialNumber)")
             requestStatus()
+            requestCanvas()
 
             heartbeatJob =
                 scope.launch {
@@ -412,6 +624,9 @@ class LanPrintMonitor : PrintMonitor {
                 }
             true
         } catch (e: Exception) {
+            mqttConnected = false
+            lastAuthFailure = LanPrintManager.isMqttAuthFailure(e)
+            lastConnectError = e.message
             Log.d(TAG, "monitor connect failed for $ip: ${e.message}")
             try {
                 mine?.disconnect()
@@ -610,8 +825,24 @@ class LanPrintMonitor : PrintMonitor {
         }
     }
 
+    /** Ask the printer for its loaded Canvas/AMS trays over the existing MQTT session. */
+    fun requestCanvas() {
+        val c = client ?: return
+        val msg =
+            JSONObject()
+                .put("id", METHOD_GET_CANVAS)
+                .put("method", METHOD_GET_CANVAS)
+                .put("params", JSONObject())
+                .toString()
+        scope.launch {
+            publish("elegoo/$serial/$clientId/api_request", msg)
+        }
+    }
+
     override fun shutdown() {
         running = false
+        mqttConnected = false
+        failPendingRequests()
         reconnectJob?.cancel()
         reconnectJob = null
         heartbeatJob?.cancel()
@@ -649,14 +880,23 @@ class LanPrintMonitor : PrintMonitor {
         }
     }
 
-    /** Handles both api_response (method 1002 / 1042 replies) and api_status pushes (method 6000). */
-    private fun handlePayload(payload: String) {
+    /** Handles both api_response (method 1002 / 1020 / 1042 / 2005 replies) and api_status pushes (method 6000). */
+    internal fun handlePayload(payload: String) {
         val json =
             try {
                 JSONObject(payload)
             } catch (_: Exception) {
                 return
             }
+        val replyId = json.optInt("id", -1)
+        if (replyId != -1) {
+            pendingRequests.remove(replyId)?.complete(json)
+        }
+        LanPrintManager.parseLanFilamentMessage(payload)?.let { info ->
+            if (info.present || info.trays.isNotEmpty()) {
+                _filament.value = info
+            }
+        }
         when (json.optInt("method", -1)) {
             METHOD_GET_STATUS, METHOD_STATUS_PUSH -> {
                 json.optJSONObject("result")?.let { applyResult(it) }
@@ -701,8 +941,29 @@ class LanPrintMonitor : PrintMonitor {
     companion object {
         const val TAG = "PrintMonitor"
         const val METHOD_GET_STATUS = 1002
+        const val METHOD_START_PRINT = 1020
         const val METHOD_VIDEO_STREAM = 1042
+        const val METHOD_GET_CANVAS = 2005
         const val METHOD_STATUS_PUSH = 6000
+
+        internal fun parseStartPrintErrorCode(json: JSONObject): Int {
+            val result = json.optJSONObject("result")
+            return when {
+                result == null -> -1
+                result.has("error_code") -> result.optInt("error_code", -1)
+                result.has("code") -> result.optInt("code", -1)
+                else -> 0
+            }
+        }
+
+        private fun parseStartPrintReply(json: JSONObject): StartPrintRpcResult {
+            val code = parseStartPrintErrorCode(json)
+            return if (code == 0) {
+                StartPrintRpcResult.Ok
+            } else {
+                StartPrintRpcResult.Rejected(code)
+            }
+        }
 
         /**
          * Parse camera hardware presence from CC2 status / attributes JSON:

@@ -66,6 +66,7 @@ class LanPrintManager {
         slots: List<PrintSlot> = emptyList(),
         accessCode: String = CC2_DEFAULT_TOKEN,
         bedLeveling: Boolean = false,
+        cc2Monitor: LanPrintMonitor? = null,
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> =
         withContext(Dispatchers.IO) {
@@ -128,7 +129,19 @@ class LanPrintManager {
                     "transport" to "lan",
                 ),
             )
-            return@withContext startPrintCc2(printer.ip, printer.serial, gcode.name, slots, token, bedLeveling)
+            return@withContext if (cc2Monitor != null) {
+                cc2Monitor.startPrint(
+                    ip = printer.ip,
+                    serialNumber = printer.serial,
+                    accessCode = token,
+                    fileName = gcode.name,
+                    slots = slots,
+                    bedLeveling = bedLeveling,
+                    onStatus = onStatus,
+                )
+            } else {
+                startPrintCc2(printer.ip, printer.serial, gcode.name, slots, token, bedLeveling, onStatus)
+            }
         }
 
     private val cc1Http by lazy {
@@ -738,96 +751,8 @@ class LanPrintManager {
         }
     }
 
-    fun parseLanFilamentMessage(payload: String): FilamentInfo? {
-        try {
-            val root = JSONObject(payload)
-            var result: JSONObject = root.optJSONObject("result") ?: root.optJSONObject("data") ?: root
-
-            // Status deltas may wrap the real payload in a JSON string.
-            val report = result.optString("reportValue", "")
-            if (report.startsWith("{")) {
-                result = try { JSONObject(report) } catch (_: Exception) { result }
-            }
-
-            // CC2 puts canvas/AMS data under result.canvas_info.
-            val canvas: JSONObject = result.optJSONObject("canvas_info") ?: result
-
-            fun trayFrom(obj: JSONObject, idx: Int, canvasId: Int): LoadedTray? {
-                val trayId = obj.optInt("tray_id", obj.optInt("trayId", idx))
-                val fType = obj.optString("filament_type", "").ifBlank { obj.optString("filamentType", "") }
-                val fName = obj.optString("filament_name", "").ifBlank { obj.optString("filamentName", "") }
-                val fColor = obj.optString("filament_color", "").ifBlank { obj.optString("filamentColor", "") }
-                val status = obj.optInt("status", 1)
-                if (status == 0 && fType.isBlank() && fName.isBlank() && fColor.isBlank()) return null
-                val name = fName.ifBlank { fType }.ifBlank { "Filament ${trayId + 1}" }
-                val type = fType.ifBlank { fName }.ifBlank { "PLA" }
-                return LoadedTray(trayId, name, type, normalizeColorHex(fColor), canvasId)
-            }
-
-            val trays = mutableListOf<LoadedTray>()
-            canvas.optJSONArray("canvas_list")?.let { canvasList ->
-                for (i in 0 until canvasList.length()) {
-                    val cv = canvasList.optJSONObject(i) ?: continue
-                    val canvasId = cv.optInt("canvas_id", cv.optInt("canvasId", i))
-                    val trayList = cv.optJSONArray("tray_list") ?: continue
-                    for (j in 0 until trayList.length()) {
-                        trayFrom(trayList.optJSONObject(j) ?: continue, j, canvasId)?.let { trays.add(it) }
-                    }
-                }
-            }
-            if (trays.isEmpty()) {
-                canvas.optJSONArray("tray_list")?.let { trayList ->
-                    for (j in 0 until trayList.length()) {
-                        trayFrom(trayList.optJSONObject(j) ?: continue, j, 0)?.let { trays.add(it) }
-                    }
-                }
-            }
-            if (trays.isNotEmpty()) {
-                val activeId = canvas.optInt("active_tray_id", result.optInt("active_tray_id", 0))
-                val active = trays.firstOrNull { it.trayId == activeId } ?: trays.first()
-                return FilamentInfo(
-                    present = true,
-                    name = active.type,
-                    colorHex = active.colorHex,
-                    trays = trays,
-                )
-            }
-
-            val mono = canvas.optJSONObject("mono_filament_info")
-                ?: result.optJSONObject("mono_filament_info")
-                ?: canvas.optJSONArray("mono_filament_info")?.optJSONObject(0)
-                ?: result.optJSONArray("mono_filament_info")?.optJSONObject(0)
-            if (mono != null) {
-                trayFrom(mono, 0, 0)?.let { t ->
-                    return FilamentInfo(present = true, name = t.type, colorHex = t.colorHex, trays = listOf(t))
-                }
-            }
-
-            val fType = result.optString("filament_type", "")
-                .ifBlank { result.optString("filamentType", "") }
-                .ifBlank { result.optString("material", "") }
-            val fColor = result.optString("filament_color", "")
-                .ifBlank { result.optString("filamentColor", "") }
-                .ifBlank { result.optString("color", "") }
-            if (fType.isNotBlank() || fColor.isNotBlank()) {
-                val colorHex = normalizeColorHex(fColor)
-                val type = fType.ifBlank { "PLA" }
-                return FilamentInfo(present = true, name = type, colorHex = colorHex, trays = listOf(LoadedTray(0, type, type, colorHex)))
-            }
-        } catch (_: Exception) {}
-        return null
-    }
-
-    private fun normalizeColorHex(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        var s = raw.trim()
-        if (s.startsWith("#")) s = s.substring(1)
-        return when (s.length) {
-            6 -> "#$s"
-            8 -> "#${s.substring(2)}"
-            else -> if (s.matches(Regex("^[0-9a-fA-F]{6}$"))) "#$s" else null
-        }
-    }
+    fun parseLanFilamentMessage(payload: String): FilamentInfo? =
+        Companion.parseLanFilamentMessage(payload)
 
     private fun broadcastAddresses(): List<String> {
         val out = LinkedHashSet<String>()
@@ -923,7 +848,29 @@ class LanPrintManager {
         slots.forEach { put(JSONObject().put("t", it.t).put("canvas_id", it.canvasId).put("tray_id", it.trayId)) }
     }
 
-    private fun startPrintCc2(
+    private suspend fun startPrintCc2(
+        ip: String,
+        serial: String,
+        fileName: String,
+        slots: List<PrintSlot>,
+        token: String,
+        bedLeveling: Boolean = false,
+        onStatus: ((String) -> Unit)? = null,
+    ): CloudResult<Unit> {
+        val retryDelaysMs = longArrayOf(3_000L, 5_000L, 8_000L, 10_000L)
+        for (attempt in 0..retryDelaysMs.size) {
+            val res = startPrintCc2Once(ip, serial, fileName, slots, token, bedLeveling)
+            if (res !is CloudResult.Err || !isTransientRegistrationSlotError(res.message) || attempt == retryDelaysMs.size) {
+                return res
+            }
+            onStatus?.invoke("Waiting for a printer connection slot…")
+            delay(retryDelaysMs[attempt])
+            onStatus?.invoke("Starting print…")
+        }
+        return CloudResult.Err(friendlyLanError(ip, "Printer registration failed: too many clients"))
+    }
+
+    private fun startPrintCc2Once(
         ip: String,
         serial: String,
         fileName: String,
@@ -1012,7 +959,7 @@ class LanPrintManager {
         } catch (e: Exception) {
             Log.e(TAG, "LAN start print failed", e)
             if (isMqttAuthFailure(e)) return CloudResult.Err(ACCESS_CODE_REJECTED_MESSAGE)
-            return CloudResult.Err(e.message ?: "LAN print failed")
+            return CloudResult.Err(friendlyLanError(ip, e.message ?: "LAN print failed"))
         } finally {
             try { client?.disconnect() } catch (_: Exception) {}
         }
@@ -1033,17 +980,6 @@ class LanPrintManager {
         return sb.toString()
     }
 
-    /** True when the printer refused the MQTT login because the access code (password) was wrong. */
-    private fun isMqttAuthFailure(e: Throwable): Boolean {
-        val m = generateSequence<Throwable>(e) { it.cause }
-            .joinToString(" ") { it.message?.lowercase().orEmpty() }
-        return listOf(
-            "not authorized", "not authorised",
-            "not_authorized", "not_authorised",
-            "bad user name", "bad_user_name", "bad username",
-        ).any { m.contains(it) }
-    }
-
     companion object {
         const val TAG = "LanPrint"
         const val CC2_DISCOVERY_PORT = 52700
@@ -1053,6 +989,116 @@ class LanPrintManager {
         const val CC1_DISCOVERY_PORT = 3000
         const val CC2_DEFAULT_TOKEN = "123456"
         private const val UPLOAD_CHUNK_ATTEMPTS = 3
+
+        /** True when the printer refused the MQTT login because the access code (password) was wrong. */
+        internal fun isMqttAuthFailure(e: Throwable): Boolean {
+            val m = generateSequence<Throwable>(e) { it.cause }
+                .joinToString(" ") { it.message?.lowercase().orEmpty() }
+            return listOf(
+                "not authorized", "not authorised",
+                "not_authorized", "not_authorised",
+                "bad user name", "bad_user_name", "bad username",
+            ).any { m.contains(it) }
+        }
+
+        /** True when a CC2 `api_register` failure is a transient client-slot error worth backing off for. */
+        internal fun isTransientRegistrationSlotError(raw: String): Boolean {
+            val lower = raw.lowercase()
+            return lower.contains("too many clients") ||
+                lower.contains("already registered") ||
+                lower.contains("max lan connections")
+        }
+
+        internal fun parseLanFilamentMessage(payload: String): FilamentInfo? {
+            try {
+                val root = JSONObject(payload)
+                var result: JSONObject = root.optJSONObject("result") ?: root.optJSONObject("data") ?: root
+
+                // Status deltas may wrap the real payload in a JSON string.
+                val report = result.optString("reportValue", "")
+                if (report.startsWith("{")) {
+                    result = try { JSONObject(report) } catch (_: Exception) { result }
+                }
+
+                // CC2 puts canvas/AMS data under result.canvas_info.
+                val canvas: JSONObject = result.optJSONObject("canvas_info") ?: result
+
+                fun trayFrom(obj: JSONObject, idx: Int, canvasId: Int): LoadedTray? {
+                    val trayId = obj.optInt("tray_id", obj.optInt("trayId", idx))
+                    val fType = obj.optString("filament_type", "").ifBlank { obj.optString("filamentType", "") }
+                    val fName = obj.optString("filament_name", "").ifBlank { obj.optString("filamentName", "") }
+                    val fColor = obj.optString("filament_color", "").ifBlank { obj.optString("filamentColor", "") }
+                    val status = obj.optInt("status", 1)
+                    if (status == 0 && fType.isBlank() && fName.isBlank() && fColor.isBlank()) return null
+                    val name = fName.ifBlank { fType }.ifBlank { "Filament ${trayId + 1}" }
+                    val type = fType.ifBlank { fName }.ifBlank { "PLA" }
+                    return LoadedTray(trayId, name, type, normalizeColorHex(fColor), canvasId)
+                }
+
+                val trays = mutableListOf<LoadedTray>()
+                canvas.optJSONArray("canvas_list")?.let { canvasList ->
+                    for (i in 0 until canvasList.length()) {
+                        val cv = canvasList.optJSONObject(i) ?: continue
+                        val canvasId = cv.optInt("canvas_id", cv.optInt("canvasId", i))
+                        val trayList = cv.optJSONArray("tray_list") ?: continue
+                        for (j in 0 until trayList.length()) {
+                            trayFrom(trayList.optJSONObject(j) ?: continue, j, canvasId)?.let { trays.add(it) }
+                        }
+                    }
+                }
+                if (trays.isEmpty()) {
+                    canvas.optJSONArray("tray_list")?.let { trayList ->
+                        for (j in 0 until trayList.length()) {
+                            trayFrom(trayList.optJSONObject(j) ?: continue, j, 0)?.let { trays.add(it) }
+                        }
+                    }
+                }
+                if (trays.isNotEmpty()) {
+                    val activeId = canvas.optInt("active_tray_id", result.optInt("active_tray_id", 0))
+                    val active = trays.firstOrNull { it.trayId == activeId } ?: trays.first()
+                    return FilamentInfo(
+                        present = true,
+                        name = active.type,
+                        colorHex = active.colorHex,
+                        trays = trays,
+                    )
+                }
+
+                val mono = canvas.optJSONObject("mono_filament_info")
+                    ?: result.optJSONObject("mono_filament_info")
+                    ?: canvas.optJSONArray("mono_filament_info")?.optJSONObject(0)
+                    ?: result.optJSONArray("mono_filament_info")?.optJSONObject(0)
+                if (mono != null) {
+                    trayFrom(mono, 0, 0)?.let { t ->
+                        return FilamentInfo(present = true, name = t.type, colorHex = t.colorHex, trays = listOf(t))
+                    }
+                }
+
+                val fType = result.optString("filament_type", "")
+                    .ifBlank { result.optString("filamentType", "") }
+                    .ifBlank { result.optString("material", "") }
+                val fColor = result.optString("filament_color", "")
+                    .ifBlank { result.optString("filamentColor", "") }
+                    .ifBlank { result.optString("color", "") }
+                if (fType.isNotBlank() || fColor.isNotBlank()) {
+                    val colorHex = normalizeColorHex(fColor)
+                    val type = fType.ifBlank { "PLA" }
+                    return FilamentInfo(present = true, name = type, colorHex = colorHex, trays = listOf(LoadedTray(0, type, type, colorHex)))
+                }
+            } catch (_: Exception) {}
+            return null
+        }
+
+        private fun normalizeColorHex(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            var s = raw.trim()
+            if (s.startsWith("#")) s = s.substring(1)
+            return when (s.length) {
+                6 -> "#$s"
+                8 -> "#${s.substring(2)}"
+                else -> if (s.matches(Regex("^[0-9a-fA-F]{6}$"))) "#$s" else null
+            }
+        }
 
         internal fun friendlyLanError(
             ip: String,

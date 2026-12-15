@@ -851,6 +851,7 @@ class AppViewModel(
     /** Live status of a started print; null when no monitor is active (e.g. cloud prints). */
     val printStatus: StateFlow<world.yemyat.slicepilot.cloud.PrintStatus?> = _printStatus.asStateFlow()
     private var printMonitorJob: Job? = null
+    private var backgroundShutdownJob: Job? = null
     private var demoMonitorJob: Job? = null
     private var cloudMonitorJob: Job? = null
     private var monitoredCloudSerial: String? = null
@@ -877,6 +878,8 @@ class AppViewModel(
             "print_monitor_started",
             mapOf("protocol" to protocol.name),
         )
+        backgroundShutdownJob?.cancel()
+        backgroundShutdownJob = null
         printMonitorJob?.cancel()
         val monitor: world.yemyat.slicepilot.cloud.PrintMonitor =
             when (protocol) {
@@ -893,12 +896,21 @@ class AppViewModel(
         printMonitorJob =
             viewModelScope.launch {
                 val isCc1 = monitor === lanPrintMonitorCc1
-                // CC1 Canvas/AMS filament (Cmd 324) shares spool info like the CC2's
-                // MQTT canvas report; feed the same filament store. Launched before the
-                // status collect below, which never returns.
+                val isCc2 = monitor === lanPrintMonitor
+                // Canvas/AMS filament arrives on the same live monitor connection (CC1 Cmd 324,
+                // CC2 MQTT method 2005/1002); feed the filament store without opening a separate
+                // throwaway MQTT client that burns a CC2 broker slot.
                 if (isCc1) {
                     launch {
                         lanPrintMonitorCc1.filament.collect { f ->
+                            if (f != null && (f.present || f.trays.isNotEmpty())) {
+                                applyFilament(resolvedSerial, ip, f)
+                            }
+                        }
+                    }
+                } else if (isCc2) {
+                    launch {
+                        lanPrintMonitor.filament.collect { f ->
                             if (f != null && (f.present || f.trays.isNotEmpty())) {
                                 applyFilament(resolvedSerial, ip, f)
                             }
@@ -1236,6 +1248,8 @@ class AppViewModel(
 
     /** Stop watching the print (the job itself keeps running on the printer). */
     private fun stopPrintMonitoring() {
+        backgroundShutdownJob?.cancel()
+        backgroundShutdownJob = null
         printMonitorActive = false
         printNotificationTracker.reset()
         PrintForegroundService.clear(context)
@@ -1432,14 +1446,30 @@ class AppViewModel(
         if (_demoMode.value && !printMonitorActive) stopPrintMonitoring()
     }
 
-    /** App backgrounded: pause camera and drop idle monitoring (active prints stay live). */
+    private fun isActivelyPrinting(): Boolean =
+        printMonitorActive ||
+            (_printStatus.value?.live == true && _printStatus.value?.state?.isInProgress == true)
+
+    /**
+     * App backgrounded: pause camera immediately and defer dropping idle monitoring.
+     *
+     * Opening the system SAF file picker or switching apps briefly triggers `onStop()`;
+     * disconnecting the CC2 MQTT broker immediately leaves its client slot occupied for ~65 s
+     * ("too many clients") and forces a brand-new registration seconds later. Wait 45 s before
+     * tearing down an idle monitor so quick hops reuse the single session cleanly.
+     */
     fun onAppBackgrounded() {
         autoCameraPending = false
         stopCamera()
-        val activelyPrinting =
-            printMonitorActive ||
-                (_printStatus.value?.live == true && _printStatus.value?.state?.isInProgress == true)
-        if (!activelyPrinting) stopPrintMonitoring()
+        if (isActivelyPrinting()) return
+        backgroundShutdownJob?.cancel()
+        backgroundShutdownJob =
+            viewModelScope.launch {
+                delay(45_000L)
+                if (!isActivelyPrinting()) {
+                    stopPrintMonitoring()
+                }
+            }
     }
 
     /**
@@ -1447,6 +1477,8 @@ class AppViewModel(
      * Printer / DeviceStatus / Printing screen) without churning an already-live monitor.
      */
     fun onAppForegrounded() {
+        backgroundShutdownJob?.cancel()
+        backgroundShutdownJob = null
         if (_demoMode.value) return
         val onLiveScreen =
             _screen.value == Screen.Printer ||
@@ -2715,6 +2747,8 @@ class AppViewModel(
                             val lanTarget = sp.lanPrinter ?: _selectedLanPrinter.value
                             val accessCode = lanTarget?.let { storedAccessCode(it) }.orEmpty()
                             lanAccessCode = accessCode
+                            backgroundShutdownJob?.cancel()
+                            backgroundShutdownJob = null
                             var local =
                                 lanPrint.print(
                                     context.applicationContext,
@@ -2723,6 +2757,7 @@ class AppViewModel(
                                     slots,
                                     accessCode,
                                     bedLeveling = _bedLeveling.value,
+                                    cc2Monitor = lanPrintMonitor,
                                 ) { msg -> applyPrintStatus(msg) }
                             if (local is CloudResult.Err && isConnectionFailure(local.message)) {
                                 if (cloudLoggedIn && sp.lanPrinter?.protocol != world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
@@ -3093,8 +3128,23 @@ class AppViewModel(
                     world.yemyat.slicepilot.cloud.LanPrintMonitorCC1
                         .oneShotCanvas(p.ip, p.serial)
             }
-            if (!isCc1 && (info == null || (!info.present && info.trays.isEmpty()))) {
-                info = lanPrint.getFilament(p.ip, p.serial, storedAccessCode(p))
+            if (!isCc1) {
+                // CC2 keeps every disconnected MQTT client_id slot for ~65 s (~4 slots max).
+                // Never open a throwaway MQTT client just to read filament — reuse the single
+                // persistent LanPrintMonitor session instead.
+                val accessCode = storedAccessCode(p)
+                if (lanPrintMonitor.isConnectedTo(p.ip, p.serial, accessCode)) {
+                    info = lanPrintMonitor.filament.value
+                    lanPrintMonitor.requestCanvas()
+                } else {
+                    val sel = _selectedLanPrinter.value
+                    val isSelected =
+                        sel != null &&
+                            ((p.serial.isNotBlank() && sel.serial == p.serial) || sel.ip == p.ip)
+                    if (isSelected && p.lanMode && printMonitorJob?.isActive != true) {
+                        startPrintMonitoring(p.toConnectedPrinter(), accessCode)
+                    }
+                }
             }
             if ((info == null || (!info.present && info.trays.isEmpty())) && cloud.auth.isLoggedIn && p.serial.isNotBlank()) {
                 info = cloud.getFilament(p.serial)
@@ -6050,7 +6100,14 @@ class AppViewModel(
                 val accessCode = lanTarget?.let { storedAccessCode(it) }.orEmpty()
                 when (
                     val r =
-                        lanPrint.print(context.applicationContext, File(gp), lanTarget, currentPrintSlots(), accessCode) { msg ->
+                        lanPrint.print(
+                            context.applicationContext,
+                            File(gp),
+                            lanTarget,
+                            currentPrintSlots(),
+                            accessCode,
+                            cc2Monitor = lanPrintMonitor,
+                        ) { msg ->
                             _cloudMessage.value =
                                 msg
                         }

@@ -419,4 +419,57 @@ class LanPrintMonitorTest {
             )
         assertEquals(true, attached.cameraConnected)
     }
+
+    @Test
+    fun handlePayloadPublishesCc2CanvasFilamentToMonitorFlow() {
+        val monitor = LanPrintMonitor()
+        assertEquals(null, monitor.filament.value)
+
+        monitor.handlePayload(
+            """
+            {
+                "id": 2005,
+                "method": 2005,
+                "result": {
+                    "canvas_info": {
+                        "active_tray_id": 1,
+                        "canvas_list": [{
+                            "canvas_id": 0,
+                            "tray_list": [
+                                {"tray_id": 0, "filament_type": "PLA", "filament_color": "000000", "status": 1},
+                                {"tray_id": 1, "filament_type": "PETG", "filament_color": "FFFFFF", "status": 1}
+                            ]
+                        }]
+                    }
+                }
+            }
+            """.trimIndent(),
+        )
+
+        val info = monitor.filament.value
+        assertEquals(true, info?.present)
+        assertEquals("PETG", info?.name)
+        assertEquals("#FFFFFF", info?.colorHex)
+        assertEquals(2, info?.trays?.size)
+        assertEquals(false, monitor.isConnectedTo("192.168.1.50", "SN123", "123456"))
+    }
+
+    @Test
+    fun transientRegistrationSlotErrorsAndStartPrintReplyCodes() {
+        assertEquals(true, LanPrintManager.isTransientRegistrationSlotError("too many clients"))
+        assertEquals(true, LanPrintManager.isTransientRegistrationSlotError("Printer registration failed: already registered"))
+        assertEquals(
+            true,
+            LanPrintManager.isTransientRegistrationSlotError(
+                LanPrintManager.friendlyLanError("192.168.1.50", "Printer registration failed: too many clients"),
+            ),
+        )
+        assertEquals(false, LanPrintManager.isTransientRegistrationSlotError(LanPrintManager.ACCESS_CODE_REJECTED_MESSAGE))
+        assertEquals(false, LanPrintManager.isTransientRegistrationSlotError("Printer rejected start (error 1009)"))
+
+        assertEquals(0, LanPrintMonitor.parseStartPrintErrorCode(JSONObject("""{"id":3001,"result":{"error_code":0}}""")))
+        assertEquals(1009, LanPrintMonitor.parseStartPrintErrorCode(JSONObject("""{"id":3001,"result":{"error_code":1009}}""")))
+        assertEquals(0, LanPrintMonitor.parseStartPrintErrorCode(JSONObject("""{"id":3001,"result":{"code":0}}""")))
+        assertEquals(-1, LanPrintMonitor.parseStartPrintErrorCode(JSONObject("""{"id":3001}""")))
+    }
 }

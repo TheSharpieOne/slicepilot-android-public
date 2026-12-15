@@ -401,12 +401,14 @@ private fun PrintStartScreen(
                                 Text(
                                     when {
                                         complete -> "Done"
+                                        active && sim.failed -> "Failed"
                                         active -> "Working…"
                                         else -> ""
                                     },
                                     color =
                                         when {
                                             complete -> successColor
+                                            active && sim.failed -> errorColor
                                             active -> BrandCyan
                                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                                         },
