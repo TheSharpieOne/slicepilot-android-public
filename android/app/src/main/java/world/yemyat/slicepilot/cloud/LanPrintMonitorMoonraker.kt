@@ -548,6 +548,14 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         sendGcode(gcode)
     }
 
+    /** Klipper `M220 S<percent>` live speed factor override (`10..300%`). */
+    override fun setPrintSpeed(mode: Int, percent: Int?) {
+        val pct =
+            (percent ?: MOONRAKER_SPEED_PRESETS[mode.coerceIn(0, 3)])
+                .coerceIn(MOONRAKER_SPEED_MIN_PCT, MOONRAKER_SPEED_MAX_PCT)
+        sendGcode("M220 S$pct")
+    }
+
     override fun setLight(on: Boolean) {
         val light = hw.lightObject ?: return
         val v = if (on) 1 else 0
@@ -699,6 +707,9 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         const val DEFAULT_PORT = 80
         const val STANDARD_MOONRAKER_PORT = 7125
         const val BED_LEVEL_GCODE = "G28\nBED_MESH_CALIBRATE"
+        const val MOONRAKER_SPEED_MIN_PCT = 10
+        const val MOONRAKER_SPEED_MAX_PCT = 300
+        val MOONRAKER_SPEED_PRESETS = intArrayOf(50, 100, 150, 200)
         const val SNAPMAKER_MONITOR_PATH = "/server/files/camera/monitor.jpg"
         private const val SNAPMAKER_WAKE_INTERVAL_MS = 8_000L
 
@@ -1299,6 +1310,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             var bedTemp = base.bedTemp
             var bedTarget = base.bedTarget
             var speedMode = base.speedMode
+            var reportedSpeedPercent = base.reportedSpeedPercent
             var chamberTemp = base.chamberTemp
             var partFan = base.partFanSpeed
             var auxFan = base.auxFanSpeed
@@ -1408,6 +1420,8 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             statusObj.optJSONObject("gcode_move")?.let { gm ->
                 if (gm.has("speed_factor") && !gm.isNull("speed_factor")) {
                     val sf = gm.optDouble("speed_factor", 1.0)
+                    val pct = Math.round(sf * 100.0).toInt().coerceAtLeast(1)
+                    reportedSpeedPercent = pct
                     speedMode = when {
                         sf < 0.75 -> 0
                         sf < 1.25 -> 1
@@ -1452,6 +1466,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                 bedTemp = bedTemp,
                 bedTarget = bedTarget,
                 speedMode = speedMode,
+                reportedSpeedPercent = reportedSpeedPercent,
                 chamberTemp = chamberTemp,
                 partFanSpeed = partFan,
                 auxFanSpeed = auxFan,

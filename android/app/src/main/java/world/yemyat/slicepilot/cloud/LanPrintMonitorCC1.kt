@@ -367,6 +367,16 @@ class LanPrintMonitorCC1 : PrintMonitor {
         sendCmd(CMD_CHANGE_PARAMS, params)
     }
 
+    /**
+     * Cmd 403 PrintSpeedPct: SDCP print speed percentage (50..160 %; presets 50/100/130/160).
+     */
+    override fun setPrintSpeed(mode: Int, percent: Int?) {
+        val pct =
+            (percent ?: CC1_SPEED_PRESETS[mode.coerceIn(0, 3)])
+                .coerceIn(CC1_SPEED_MIN_PCT, CC1_SPEED_MAX_PCT)
+        sendCmd(CMD_CHANGE_PARAMS, JSONObject().put("PrintSpeedPct", pct))
+    }
+
     /** Cmd 403 LightStatus.SecondLight — the CC1 case light (verified by community probing). */
     override fun setLight(on: Boolean) {
         sendCmd(
@@ -424,6 +434,9 @@ class LanPrintMonitorCC1 : PrintMonitor {
         const val CMD_RESUME = 131
         const val CMD_CHANGE_PARAMS = 403
         const val CMD_SUBSCRIBE = 512
+        const val CC1_SPEED_MIN_PCT = 50
+        const val CC1_SPEED_MAX_PCT = 160
+        val CC1_SPEED_PRESETS = intArrayOf(50, 100, 130, 160)
 
         private fun requestId(): String =
             java.util.UUID.randomUUID().toString().replace("-", "").take(16)
@@ -746,12 +759,12 @@ class LanPrintMonitorCC1 : PrintMonitor {
                 if (info.has("PrintSpeedPct")) {
                     val pct = info.optInt("PrintSpeedPct", 100)
                     val mode = when {
-                        pct <= 80 -> 0
-                        pct <= 100 -> 1
-                        pct <= 110 -> 2
+                        pct <= 75 -> 0
+                        pct <= 115 -> 1
+                        pct <= 145 -> 2
                         else -> 3
                     }
-                    s = s.copy(speedMode = mode)
+                    s = s.copy(speedMode = mode, reportedSpeedPercent = pct.coerceAtLeast(1))
                 }
                 if (info.has("Status")) {
                     val code = info.optInt("Status", -1)

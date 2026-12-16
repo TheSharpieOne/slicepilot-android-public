@@ -754,6 +754,82 @@ class OpenCentauriPrinterSimulationTest {
         }
     }
 
+    @Test
+    fun moonrakerAndCc1LiveSpeedCommandsOverRealWebSocket() = runBlocking {
+        // 1. Moonraker: mode presets and custom percentage emit M220 S<pct> and parse speed_factor back.
+        val moonrakerGcodes = CopyOnWriteArrayList<String>()
+        SimulatedHttpWsServer(
+            onWsText = { conn, text ->
+                val req = JSONObject(text)
+                val id = req.optInt("id", -1)
+                when (req.optString("method", "")) {
+                    "printer.objects.list" ->
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"objects":["print_stats","gcode_move","extruder","heater_bed","fan"]}}""")
+                    "server.webcams.list" ->
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"webcams":[]}}""")
+                    "printer.objects.subscribe" ->
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"status":{"print_stats":{"state":"printing"},"gcode_move":{"speed_factor":1.25}}}}""")
+                    "printer.gcode.script" -> {
+                        moonrakerGcodes.add(req.optJSONObject("params")?.optString("script", "").orEmpty())
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":"ok"}""")
+                    }
+                }
+            },
+        ).use { server ->
+            val monitor = LanPrintMonitorMoonraker().apply { configurePort(server.port) }
+            try {
+                assertTrue(monitor.start("127.0.0.1", "klipper", ""))
+                val live = awaitUntil(2000) { monitor.status.value?.takeIf { it.live } }
+                assertNotNull(live)
+                assertEquals(125, live!!.speedPercent)
+                monitor.setPrintSpeed(mode = 2, percent = null)
+                monitor.setPrintSpeed(mode = 1, percent = 85)
+                val gotBoth = awaitUntil(2000) {
+                    if (moonrakerGcodes.size >= 2) moonrakerGcodes.toList() else null
+                }
+                assertEquals(listOf("M220 S150", "M220 S85"), gotBoth)
+            } finally {
+                monitor.shutdown()
+            }
+        }
+
+        // 2. CC1 SDCP: Cmd 403 PrintSpeedPct uses 50/100/130/160 presets and clamps custom % to 50..160.
+        val cc1Speeds = CopyOnWriteArrayList<Int>()
+        val mainboard = "cc1speedtest0001"
+        SimulatedHttpWsServer(
+            onWsText = { conn, text ->
+                val req = JSONObject(text)
+                val data = req.optJSONObject("Data") ?: return@SimulatedHttpWsServer
+                val cmd = data.optInt("Cmd", -1)
+                val inner = data.optJSONObject("Data") ?: JSONObject()
+                if (cmd == LanPrintMonitorCC1.CMD_CHANGE_PARAMS && inner.has("PrintSpeedPct")) {
+                    cc1Speeds.add(inner.optInt("PrintSpeedPct"))
+                } else if (cmd == LanPrintMonitorCC1.CMD_GET_STATUS || cmd == LanPrintMonitorCC1.CMD_SUBSCRIBE) {
+                    conn.sendText(
+                        """{"Status":{"CurrenStatus":[1],"PrintInfo":{"Status":13,"PrintSpeedPct":130,"Progress":40}},"MainboardID":"$mainboard","Topic":"sdcp/status/$mainboard"}""",
+                    )
+                }
+            },
+        ).use { server ->
+            val monitor = LanPrintMonitorCC1().apply { wsPort = server.port }
+            try {
+                assertTrue(monitor.start("127.0.0.1", mainboard, ""))
+                val live = awaitUntil(2000) { monitor.status.value?.takeIf { it.live } }
+                assertNotNull(live)
+                assertEquals(2, live!!.speedMode)
+                assertEquals(130, live.speedPercent)
+                monitor.setPrintSpeed(mode = 2, percent = null)
+                monitor.setPrintSpeed(mode = 3, percent = 200)
+                val gotBoth = awaitUntil(2000) {
+                    if (cc1Speeds.size >= 2) cc1Speeds.toList() else null
+                }
+                assertEquals(listOf(130, 160), gotBoth)
+            } finally {
+                monitor.shutdown()
+            }
+        }
+    }
+
     // =========================================================================
     // Helpers: COSMOS Klipper macro simulator, INI->G-code renderer, WS server
     // =========================================================================

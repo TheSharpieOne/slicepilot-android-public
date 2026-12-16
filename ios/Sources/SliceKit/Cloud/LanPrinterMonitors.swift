@@ -18,6 +18,7 @@ public protocol LanLiveMonitor: AnyObject, Sendable {
     func stopPrint()
     func setTemperature(extruder: Int?, bed: Int?)
     func setFanSpeed(target: String, speed: Int)
+    func setPrintSpeed(mode: Int, percent: Int?)
     func setLight(on: Bool)
     func setCamera(enable: Bool)
     func armAutoResume()
@@ -423,6 +424,19 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
     public func setFanSpeed(target: String, speed: Int) {
         let clamped = min(255, max(0, speed))
         publishMethod(1030, params: [target: clamped])
+    }
+
+    public func setPrintSpeed(mode: Int, percent: Int?) {
+        let resolved: Int
+        if let percent {
+            if percent <= 75 { resolved = 0 }
+            else if percent <= 125 { resolved = 1 }
+            else if percent <= 175 { resolved = 2 }
+            else { resolved = 3 }
+        } else {
+            resolved = min(3, max(0, mode))
+        }
+        publishMethod(1031, params: ["mode": resolved])
     }
 
     public func setLight(on: Bool) {
@@ -836,6 +850,13 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
         }
         let pct = min(100, max(0, speed * 100 / 255))
         sendCmd(Self.cmdChangeParams, data: ["TargetFanSpeed": [cc1Key: pct]])
+    }
+
+    public func setPrintSpeed(mode: Int, percent: Int?) {
+        let presets = [50, 100, 130, 160]
+        let raw = percent ?? presets[min(3, max(0, mode))]
+        let pct = min(160, max(50, raw))
+        sendCmd(Self.cmdChangeParams, data: ["PrintSpeedPct": pct])
     }
 
     public func setLight(on: Bool) {

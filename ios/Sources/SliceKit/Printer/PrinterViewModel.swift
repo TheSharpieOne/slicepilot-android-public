@@ -1488,6 +1488,90 @@ public final class PrinterViewModel: ObservableObject {
     public func setFanSpeed(_ percent: Int) { setFan(kind: "fan", percent: percent) }
     public func setAuxFanSpeed(_ percent: Int) { setFan(kind: "aux_fan", percent: percent) }
 
+    public func speedModePresets() -> [(name: String, percent: Int)] {
+        if selectedPrinter?.isLocal == true && selectedPrinter?.lanProtocol == .cc1Sdcp {
+            return [("Silent", 50), ("Balanced", 100), ("Sport", 130), ("Ludicrous", 160)]
+        }
+        return [("Silent", 50), ("Balanced", 100), ("Sport", 150), ("Ludicrous", 200)]
+    }
+
+    public func customSpeedPercentRange() -> ClosedRange<Int>? {
+        guard let printer = selectedPrinter else { return nil }
+        if demoMode { return 50...200 }
+        guard printer.isLocal else { return nil }
+        switch printer.lanProtocol {
+        case .moonraker: return 10...300
+        case .cc1Sdcp: return 50...160
+        case .cc2Mqtt: return nil
+        }
+    }
+
+    public func setPrintSpeedMode(_ mode: Int) {
+        guard let printer = selectedPrinter else { return }
+        let clamped = min(3, max(0, mode))
+        let pct = speedModePresets()[clamped].percent
+        if var status = printStatus {
+            status.speedMode = clamped
+            status.reportedSpeedPercent = customSpeedPercentRange() != nil ? pct : nil
+            printStatus = status
+        }
+        if demoMode { return }
+        if printer.isLocal {
+            if let monitor = activeLanMonitor {
+                monitor.setPrintSpeed(mode: clamped, percent: nil)
+                return
+            }
+            if printer.lanProtocol == .moonraker {
+                Task { await LanPrinterClient.sendMoonrakerGcode(printer: printer, script: "M220 S\(pct)") }
+                return
+            }
+        } else {
+            let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
+            if !serial.isEmpty {
+                let payload = Self.encodeJSON(["mode": clamped])
+                let rtm = cloudRtm
+                Task {
+                    let res = await rtm.control(serial: serial, method: 1031, paramsJSON: payload)
+                    if case .failure(let err) = res {
+                        print("CloudRtm: setPrintSpeedMode failed: \(err.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+
+    public func setPrintSpeedPercent(_ percent: Int) {
+        guard let printer = selectedPrinter, let range = customSpeedPercentRange() else { return }
+        let clamped = min(range.upperBound, max(range.lowerBound, percent))
+        let mappedMode: Int
+        if printer.lanProtocol == .cc1Sdcp {
+            if clamped <= 75 { mappedMode = 0 }
+            else if clamped <= 115 { mappedMode = 1 }
+            else if clamped <= 145 { mappedMode = 2 }
+            else { mappedMode = 3 }
+        } else {
+            if clamped <= 75 { mappedMode = 0 }
+            else if clamped <= 125 { mappedMode = 1 }
+            else if clamped <= 175 { mappedMode = 2 }
+            else { mappedMode = 3 }
+        }
+        if var status = printStatus {
+            status.speedMode = mappedMode
+            status.reportedSpeedPercent = clamped
+            printStatus = status
+        }
+        if demoMode { return }
+        if printer.isLocal {
+            if let monitor = activeLanMonitor {
+                monitor.setPrintSpeed(mode: mappedMode, percent: clamped)
+                return
+            }
+            if printer.lanProtocol == .moonraker {
+                Task { await LanPrinterClient.sendMoonrakerGcode(printer: printer, script: "M220 S\(clamped)") }
+            }
+        }
+    }
+
     public func setFan(kind: String, percent: Int) {
         guard let printer = selectedPrinter else { return }
         let clamped = min(max(percent, 0), 100)

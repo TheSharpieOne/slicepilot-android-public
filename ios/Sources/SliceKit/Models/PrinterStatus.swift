@@ -299,6 +299,9 @@ public struct PrintStatus: Hashable, Sendable {
     /// CC2 speed mode: 0=Silent 50%, 1=Balanced 100%, 2=Sport 150%, 3=Ludicrous 200%.
     public var speedMode: Int = 1
 
+    /// Exact speed percentage reported by Moonraker (`speed_factor`) or CC1 (`PrintSpeedPct`); nil on CC2.
+    public var reportedSpeedPercent: Int? = nil
+
     /// Enclosure (chamber) temperature from `ztemperature_sensor` (°C); 0 until seen.
     public var chamberTemp: Float = 0
 
@@ -348,6 +351,7 @@ public struct PrintStatus: Hashable, Sendable {
         bedTemp: Float = 0,
         bedTarget: Float = 0,
         speedMode: Int = 1,
+        reportedSpeedPercent: Int? = nil,
         chamberTemp: Float = 0,
         partFanSpeed: Int = -1,
         auxFanSpeed: Int = -1,
@@ -372,6 +376,7 @@ public struct PrintStatus: Hashable, Sendable {
         self.bedTemp = bedTemp
         self.bedTarget = bedTarget
         self.speedMode = speedMode
+        self.reportedSpeedPercent = reportedSpeedPercent
         self.chamberTemp = chamberTemp
         self.partFanSpeed = partFanSpeed
         self.auxFanSpeed = auxFanSpeed
@@ -385,13 +390,14 @@ public struct PrintStatus: Hashable, Sendable {
         self.currentObject = currentObject
     }
 
-    /// `PrintStatus.speedPercent` — the percentage the `speedMode` code stands for.
+    /// `PrintStatus.speedPercent` — exact reported % when available, else the `speedMode` preset.
     public var speedPercent: Int {
+        if let reportedSpeedPercent { return reportedSpeedPercent }
         switch speedMode {
-        case 0: 50
-        case 2: 150
-        case 3: 200
-        default: 100
+        case 0: return 50
+        case 2: return 150
+        case 3: return 200
+        default: return 100
         }
     }
 

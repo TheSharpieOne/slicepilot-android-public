@@ -117,6 +117,8 @@ data class PrintStatus(
     val bedTarget: Float = 0f,
     /** CC2 speed mode: 0=Silent 50%, 1=Balanced 100%, 2=Sport 150%, 3=Ludicrous 200%. */
     val speedMode: Int = 1,
+    /** Exact speed percentage reported by Moonraker (`speed_factor`) or CC1 (`PrintSpeedPct`); null on CC2. */
+    val reportedSpeedPercent: Int? = null,
     /** Enclosure (chamber) temperature from `ztemperature_sensor` (°C); 0 until seen. */
     val chamberTemp: Float = 0f,
     /** Fan PWM 0-255 from `fans.<name>.speed`; -1 = never reported. */
@@ -143,7 +145,7 @@ data class PrintStatus(
         get() = objects.size > 1 && state.isInProgress && state != PrintJobState.CONNECTING
 
     val speedPercent: Int get() =
-        when (speedMode) {
+        reportedSpeedPercent ?: when (speedMode) {
             0 -> 50
             2 -> 150
             3 -> 200
@@ -188,6 +190,17 @@ interface PrintMonitor {
         target: String,
         speed: Int,
     )
+
+    /**
+     * Adjust live print speed during a print:
+     * - CC2 MQTT: method 1031 `{"mode": 0..3}` (Silent 50% / Balanced 100% / Sport 150% / Ludicrous 200%)
+     * - CC1 SDCP: Cmd 403 `{"PrintSpeedPct": 50..160}`
+     * - Moonraker / Klipper: `M220 S<percent>` (`10..300`)
+     */
+    fun setPrintSpeed(
+        mode: Int,
+        percent: Int? = null,
+    ) {}
 
     fun setLight(on: Boolean)
 
@@ -749,6 +762,28 @@ class LanPrintMonitor : PrintMonitor {
         speed: Int,
     ) {
         publishMethod(1030, JSONObject().put(target, speed.coerceIn(0, 255)))
+    }
+
+    /**
+     * Method 1031 SET_PRINT_SPEED: discrete CC2 speed mode (`0`=Silent 50%, `1`=Balanced 100%,
+     * `2`=Sport 150%, `3`=Ludicrous 200%; verified against `CC2_PROTOCOL.md`).
+     */
+    override fun setPrintSpeed(
+        mode: Int,
+        percent: Int?,
+    ) {
+        val resolvedMode =
+            if (percent != null) {
+                when {
+                    percent <= 75 -> 0
+                    percent <= 125 -> 1
+                    percent <= 175 -> 2
+                    else -> 3
+                }
+            } else {
+                mode.coerceIn(0, 3)
+            }
+        publishMethod(1031, JSONObject().put("mode", resolvedMode))
     }
 
     private var lightRetryJob: Job? = null

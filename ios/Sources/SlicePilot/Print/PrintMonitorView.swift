@@ -406,6 +406,11 @@ struct PrintMonitorView: View {
                     CaseLightRow(vm: printerVM)
                 }
 
+                if status.printing {
+                    BrandSectionLabel(text: "Print speed")
+                    PrintSpeedControls(vm: printerVM, status: status)
+                }
+
                 BrandSectionLabel(text: "Temperature targets")
                 HStack(spacing: Space.sm) {
                     TargetPicker(vm: printerVM, setting: .nozzle)

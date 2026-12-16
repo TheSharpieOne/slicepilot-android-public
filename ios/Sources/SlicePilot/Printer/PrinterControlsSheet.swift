@@ -110,6 +110,13 @@ struct PrinterControlsSheet: View {
                 }
             }
 
+            if status.printing {
+                VStack(alignment: .leading, spacing: 6) {
+                    BrandSectionLabel(text: "Print speed")
+                    PrintSpeedControls(vm: vm, status: status)
+                }
+            }
+
             VStack(alignment: .leading, spacing: 6) {
                 BrandSectionLabel(text: "Temperature targets")
                 HStack(spacing: 10) {
@@ -227,6 +234,94 @@ struct CaseLightRow: View {
             .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Print speed (`ui/PrinterControlsSheet.kt: PrintSpeedControls`)
+
+struct PrintSpeedControls: View {
+    @ObservedObject var vm: PrinterViewModel
+    let status: PrintStatus
+
+    @Environment(\.appColorScheme) private var colors
+    @State private var customOpen = false
+    @State private var customInput = ""
+
+    var body: some View {
+        let presets = vm.speedModePresets()
+        let customRange = vm.customSpeedPercentRange()
+        let currentPct = status.speedPercent
+        let matchedIdx = presets.firstIndex { $0.percent == currentPct }
+        let activeMode = matchedIdx ?? min(3, max(0, status.speedMode))
+        let isCustom = status.reportedSpeedPercent != nil && matchedIdx == nil
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(isCustom
+                    ? "Speed · \(currentPct)% (Custom)"
+                    : "Speed · \(presets[activeMode].name) (\(currentPct)%)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if customRange != nil {
+                    Button("Custom…") {
+                        customInput = String(currentPct)
+                        customOpen = true
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(colors.primary)
+                }
+            }
+
+            HStack(spacing: 6) {
+                ForEach(Array(presets.enumerated()), id: \.offset) { idx, preset in
+                    let selected = !isCustom && activeMode == idx
+                    Button(action: { vm.setPrintSpeedMode(idx) }) {
+                        VStack(spacing: 2) {
+                            Text(preset.name)
+                                .font(.system(size: 11, weight: selected ? .bold : .medium))
+                                .foregroundStyle(selected ? Color.BrandCyan : colors.onSurface)
+                                .lineLimit(1)
+                            Text("\(preset.percent)%")
+                                .font(.system(size: 10))
+                                .foregroundStyle(selected ? Color.BrandCyan : colors.onSurfaceVariant)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 8)
+                        .background(selected ? Color.BrandCyan.opacity(0.16) : colors.surfaceVariant)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                                .strokeBorder(selected ? Color.BrandCyan : Color.LanternGold.opacity(0.18), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .alert("Print speed", isPresented: $customOpen) {
+            TextField(
+                customRange.map { "\($0.lowerBound)–\($0.upperBound)%" } ?? "100%",
+                text: $customInput
+            )
+            .keyboardType(.numberPad)
+            Button("Set") {
+                if let range = customRange,
+                   let parsed = Int(customInput.trimmingCharacters(in: .whitespacesAndNewlines)),
+                   range.contains(parsed)
+                {
+                    vm.setPrintSpeedPercent(parsed)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let range = customRange {
+                Text("Enter a speed between \(range.lowerBound)% and \(range.upperBound)%.")
+            }
+        }
     }
 }
 

@@ -215,9 +215,10 @@ public enum LanStatusMerger {
             if let ticks = ModelBrowserHTTP.intValue(info["CurrentTicks"]) { s.elapsedSec = max(0, ticks) }
             if let pct = ModelBrowserHTTP.intValue(info["Progress"]) { s.progress = min(100, max(0, pct)) }
             if let spdPct = ModelBrowserHTTP.intValue(info["PrintSpeedPct"]) {
-                if spdPct <= 80 { s.speedMode = 0 }
-                else if spdPct <= 100 { s.speedMode = 1 }
-                else if spdPct <= 110 { s.speedMode = 2 }
+                s.reportedSpeedPercent = max(1, spdPct)
+                if spdPct <= 75 { s.speedMode = 0 }
+                else if spdPct <= 115 { s.speedMode = 1 }
+                else if spdPct <= 145 { s.speedMode = 2 }
                 else { s.speedMode = 3 }
             }
             if let code = ModelBrowserHTTP.intValue(info["Status"]) {
@@ -587,6 +588,16 @@ public enum LanStatusMerger {
             if eo.keys.contains("current_object") {
                 s.currentObject = ModelBrowserHTTP.stringValue(eo["current_object"])
             }
+        }
+        if let gm = status["gcode_move"] as? [String: Any],
+           let sf = floatVal(gm["speed_factor"])
+        {
+            let pct = max(1, Int((Double(sf) * 100.0).rounded()))
+            s.reportedSpeedPercent = pct
+            if sf < 0.75 { s.speedMode = 0 }
+            else if sf < 1.25 { s.speedMode = 1 }
+            else if sf < 1.75 { s.speedMode = 2 }
+            else { s.speedMode = 3 }
         }
         s.live = true
         return s
@@ -985,7 +996,7 @@ public enum LanPrinterClient {
     public static func queryMoonrakerStatus(printer: ConnectedPrinter, base: PrintStatus = PrintStatus()) async -> PrintStatus? {
         guard let ip = printer.ip, !ip.isEmpty else { return nil }
         let baseUrl = baseURL(host: ip, port: printer.port)
-        let query = "print_stats&virtual_sdcard&display_status&extruder&heater_bed&fan&fan_generic%20aux_fan&fan_generic%20case_fan&led%20case&temperature_sensor%20chamber&exclude_object"
+        let query = "print_stats&virtual_sdcard&display_status&extruder&heater_bed&fan&gcode_move&fan_generic%20aux_fan&fan_generic%20case_fan&led%20case&temperature_sensor%20chamber&exclude_object"
         guard let obj = await fetchOptionalJSON("\(baseUrl)/printer/objects/query?\(query)", apiKey: printer.apiKey),
               let result = obj["result"] as? [String: Any],
               let status = result["status"] as? [String: Any]

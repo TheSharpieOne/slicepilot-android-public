@@ -1554,6 +1554,106 @@ class AppViewModel(
     /** Method 1030: aux (chamber circulation) fan, 0-100 %. */
     fun setAuxFanSpeed(percent: Int) = setFanSpeed("aux_fan", percent)
 
+    /** Preset speed percentages for the 4 print speed modes (Silent / Balanced / Sport / Ludicrous). */
+    fun speedModePresets(): List<Pair<String, Int>> {
+        val sp = selectedPrinter
+        val isCc1 =
+            sp?.isLocal == true &&
+                sp.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP
+        return if (isCc1) {
+            listOf("Silent" to 50, "Balanced" to 100, "Sport" to 130, "Ludicrous" to 160)
+        } else {
+            listOf("Silent" to 50, "Balanced" to 100, "Sport" to 150, "Ludicrous" to 200)
+        }
+    }
+
+    /** True on Klipper/Moonraker (`M220 S<pct>`) and CC1 SDCP (`PrintSpeedPct`), where arbitrary % works. */
+    fun customSpeedPercentRange(): IntRange? {
+        val sp = selectedPrinter ?: return null
+        if (_demoMode.value) return 50..200
+        if (!sp.isLocal) return null
+        return when (sp.lanPrinter?.protocol) {
+            world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER ->
+                world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.MOONRAKER_SPEED_MIN_PCT..
+                    world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.MOONRAKER_SPEED_MAX_PCT
+
+            world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP ->
+                world.yemyat.slicepilot.cloud.LanPrintMonitorCC1.CC1_SPEED_MIN_PCT..
+                    world.yemyat.slicepilot.cloud.LanPrintMonitorCC1.CC1_SPEED_MAX_PCT
+
+            else -> null
+        }
+    }
+
+    /**
+     * Adjust print speed by discrete mode (0=Silent, 1=Balanced, 2=Sport, 3=Ludicrous):
+     * - CC2 Cloud (Agora RTM) & CC2 LAN (MQTT): method 1031 `{"mode": 0..3}`
+     * - CC1 LAN (SDCP): Cmd 403 `{"PrintSpeedPct": 50|100|130|160}`
+     * - Moonraker / Klipper: `M220 S50|100|150|200`
+     */
+    fun setPrintSpeedMode(mode: Int) {
+        val sp = selectedPrinter ?: return
+        val clamped = mode.coerceIn(0, 3)
+        val pct = speedModePresets()[clamped].second
+        _printStatus.update { cur ->
+            cur?.copy(
+                speedMode = clamped,
+                reportedSpeedPercent = if (customSpeedPercentRange() != null) pct else null,
+            )
+        }
+        EventNotifier.trackEvent(
+            "printer_speed_set",
+            mapOf("mode" to clamped, "percent" to pct, "custom" to false),
+        )
+        if (_demoMode.value) return
+        if (sp.isLocal) {
+            activeLanMonitor.setPrintSpeed(mode = clamped, percent = null)
+        } else {
+            val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id } ?: return
+            viewModelScope.launch {
+                val r = cloudPrint.control(cp, 1031, org.json.JSONObject().put("mode", clamped))
+                if (r is CloudResult.Err) {
+                    android.util.Log.w("AppViewModel", "set print speed failed: ${r.message}")
+                }
+            }
+        }
+    }
+
+    /** Adjust live print speed by exact percentage on Moonraker (`10–300%`) or CC1 SDCP (`50–160%`). */
+    fun setPrintSpeedPercent(percent: Int) {
+        val sp = selectedPrinter ?: return
+        val range = customSpeedPercentRange() ?: return
+        val clamped = percent.coerceIn(range.first, range.last)
+        val isCc1 = sp.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP
+        val mappedMode =
+            if (isCc1) {
+                when {
+                    clamped <= 75 -> 0
+                    clamped <= 115 -> 1
+                    clamped <= 145 -> 2
+                    else -> 3
+                }
+            } else {
+                when {
+                    clamped <= 75 -> 0
+                    clamped <= 125 -> 1
+                    clamped <= 175 -> 2
+                    else -> 3
+                }
+            }
+        _printStatus.update { cur ->
+            cur?.copy(speedMode = mappedMode, reportedSpeedPercent = clamped)
+        }
+        EventNotifier.trackEvent(
+            "printer_speed_set",
+            mapOf("mode" to mappedMode, "percent" to clamped, "custom" to true),
+        )
+        if (_demoMode.value) return
+        if (sp.isLocal) {
+            activeLanMonitor.setPrintSpeed(mode = mappedMode, percent = clamped)
+        }
+    }
+
     @Volatile private var pendingLightState: Boolean? = null
     @Volatile private var pendingLightUntilMs: Long = 0L
     private var lightCommandJob: Job? = null

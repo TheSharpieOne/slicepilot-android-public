@@ -965,6 +965,10 @@ fun DeviceStatusScreen(
                         }
                         Spacer(Modifier.height(4.dp))
                         if (printing) {
+                            PrintSpeedControls(vm = vm, status = status)
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (printing) {
                             // Matrix gates fan control to the idle state (machine status 26);
                             // while printing the firmware auto-controls fans (G-code, chamber
                             // and bed temperature), so mirror it: show speed, no sliders.

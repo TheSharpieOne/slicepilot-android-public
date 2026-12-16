@@ -123,6 +123,13 @@ fun PrinterControlsSheet(
                     }
                 }
 
+                if (current.printing) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BrandSectionLabel("Print speed")
+                        PrintSpeedControls(vm = vm, status = current)
+                    }
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     BrandSectionLabel("Temperature targets")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -457,6 +464,191 @@ private fun TargetPicker(
             },
         )
     }
+}
+
+/** Live print speed mode picker (Silent / Balanced / Sport / Ludicrous + optional Custom %). */
+@Composable
+internal fun PrintSpeedControls(
+    vm: AppViewModel,
+    status: PrintStatus,
+    modifier: Modifier = Modifier,
+) {
+    val presets = vm.speedModePresets()
+    val customRange = vm.customSpeedPercentRange()
+    var customOpen by remember { mutableStateOf(false) }
+    val currentPct = status.speedPercent
+    val matchedPresetIndex = presets.indexOfFirst { it.second == currentPct }
+    val activeMode = if (matchedPresetIndex >= 0) matchedPresetIndex else status.speedMode.coerceIn(0, 3)
+    val isCustom = status.reportedSpeedPercent != null && matchedPresetIndex < 0
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text =
+                    if (isCustom) {
+                        "Speed · $currentPct% (Custom)"
+                    } else {
+                        "Speed · ${presets[activeMode].first} ($currentPct%)"
+                    },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (customRange != null) {
+                TextButton(
+                    onClick = { customOpen = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Custom…", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            presets.forEachIndexed { idx, (name, pct) ->
+                val selected = !isCustom && activeMode == idx
+                Surface(
+                    onClick = { vm.setPrintSpeedMode(idx) },
+                    shape = RoundedCornerShape(Radius.sm),
+                    color =
+                        if (selected) {
+                            BrandCyan.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                    border =
+                        BorderStroke(
+                            1.dp,
+                            if (selected) BrandCyan else LanternGold.copy(alpha = 0.18f),
+                        ),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            name,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) BrandCyan else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "$pct%",
+                            fontSize = 10.sp,
+                            color = if (selected) BrandCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (customOpen && customRange != null) {
+        CustomSpeedDialog(
+            initialPercent = currentPct,
+            minPercent = customRange.first,
+            maxPercent = customRange.last,
+            onDismiss = { customOpen = false },
+            onConfirm = { pct ->
+                customOpen = false
+                vm.setPrintSpeedPercent(pct)
+            },
+        )
+    }
+}
+
+/** Numeric dialog for custom print speed % (Klipper/Moonraker M220 and CC1 SDCP). */
+@Composable
+internal fun CustomSpeedDialog(
+    initialPercent: Int,
+    minPercent: Int,
+    maxPercent: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var text by remember(initialPercent) {
+        mutableStateOf(initialPercent.coerceIn(minPercent, maxPercent).toString())
+    }
+    val parsed = text.trim().toIntOrNull()
+    val valid = parsed != null && parsed in minPercent..maxPercent
+
+    fun step(delta: Int) {
+        val base = parsed ?: initialPercent.coerceIn(minPercent, maxPercent)
+        text = (base + delta).coerceIn(minPercent, maxPercent).toString()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Print speed") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedButton(
+                        onClick = { step(-10) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text("-10%", fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { raw ->
+                            text = raw.filter { it.isDigit() }.take(3)
+                        },
+                        singleLine = true,
+                        suffix = { Text("%") },
+                        isError = text.isNotEmpty() && !valid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = { step(10) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text("+10%", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Text(
+                    text = "Range: $minPercent–$maxPercent%",
+                    fontSize = 12.sp,
+                    color =
+                        if (text.isNotEmpty() && !valid) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = { parsed?.let(onConfirm) },
+            ) {
+                Text("Set", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 /** Shared numeric dialog for custom nozzle or bed temperature (°C) with +/- 5° steppers. */
