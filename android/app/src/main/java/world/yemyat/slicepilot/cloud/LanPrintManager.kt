@@ -1089,7 +1089,7 @@ class LanPrintManager {
             return null
         }
 
-        private fun normalizeColorHex(raw: String?): String? {
+        internal fun normalizeColorHex(raw: String?): String? {
             if (raw.isNullOrBlank()) return null
             var s = raw.trim()
             if (s.startsWith("#")) s = s.substring(1)
@@ -1154,7 +1154,8 @@ class LanPrintManager {
                     hostname.contains("centauri", ignoreCase = true) ||
                     objects.any {
                         it.contains("canvas_filament_sensor", ignoreCase = true) ||
-                            it == "servo case_servo"
+                            it == "servo case_servo" ||
+                            it.startsWith("AFC_canvas", ignoreCase = true)
                     }
             val isCc2 =
                 hostname.contains("cc2", ignoreCase = true) ||

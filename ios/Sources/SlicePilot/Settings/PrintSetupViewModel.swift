@@ -503,7 +503,8 @@ final class PrintSetupViewModel: ObservableObject {
         let isCarbon1 =
             (model.range(of: "Centauri Carbon", options: .caseInsensitive) != nil && !model.contains("2"))
                 || (printer.range(of: "Centauri Carbon", options: .caseInsensitive) != nil && !printer.contains("2"))
-        return isCarbon1 && printSetupMaterials.contains { $0.trayId != nil }
+        let isMoonraker = printerVM.selectedPrinter?.lanProtocol == .moonraker
+        return (isCarbon1 || isMoonraker) && printSetupMaterials.contains { $0.trayId != nil }
     }
 
     /// `isMultiColourActive()` - the model is multi-colour, the switch is on, and the printer can do it.
@@ -1328,8 +1329,24 @@ final class PrintSetupViewModel: ObservableObject {
 
         lines.append("curr_bed_type=\(bedType(for: setupPlate))")
 
-        if printerVM.selectedPrinter?.lanProtocol == .moonraker {
-            lines.append("exclude_object=1")
+        if let sel = printerVM.selectedPrinter, sel.lanProtocol == .moonraker {
+            let isCosmos = CosmosGcodeOverrides.isCosmosTarget(
+                lanProtocol: sel.lanProtocol,
+                printerModel: sel.model,
+                machineProfile: printerName
+            )
+            let hasAfc = !reportedPrinterTrays().isEmpty
+            let slots = (hasAfc || multiColourActive || dualSupport) ? activePrintSlots() : []
+            let filamentCount = multiColourActive ? multiAssignments.count : (dualSupport ? 2 : 1)
+            let cosmosIni = CosmosGcodeOverrides.buildIniOverrides(
+                isCosmos: isCosmos,
+                hasAfc: hasAfc,
+                multiColour: multiColourActive,
+                dualSupport: dualSupport,
+                slots: slots,
+                filamentCount: filamentCount
+            ).trimmingCharacters(in: .newlines)
+            if !cosmosIni.isEmpty { lines.append(cosmosIni) }
         }
 
         return lines.joined(separator: "\n") + "\n"

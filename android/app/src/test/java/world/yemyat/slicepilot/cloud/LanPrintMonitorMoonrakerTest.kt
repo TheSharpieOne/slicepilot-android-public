@@ -414,4 +414,79 @@ class LanPrintMonitorMoonrakerTest {
             }
         }
     }
+
+    @Test
+    fun discoverHardwareMappingAndParseAfcCanvasLanes() {
+        val objects = listOf(
+            "print_stats",
+            "AFC",
+            "AFC_canvas CANVAS_1",
+            "AFC_canvas_lane CANVAS_3",
+            "AFC_canvas_lane CANVAS_1",
+            "AFC_canvas_lane CANVAS_4",
+            "AFC_canvas_lane CANVAS_2",
+            "fan_generic aux_fan",
+        )
+        val hw = LanPrintMonitorMoonraker.discoverHardwareMapping(objects)
+        assertTrue(hw.hasAfc)
+        assertEquals(
+            listOf(
+                "AFC_canvas_lane CANVAS_1",
+                "AFC_canvas_lane CANVAS_2",
+                "AFC_canvas_lane CANVAS_3",
+                "AFC_canvas_lane CANVAS_4",
+            ),
+            hw.afcLaneObjects,
+        )
+
+        val status = JSONObject(
+            """
+            {
+              "AFC": { "current_load": "CANVAS_2" },
+              "AFC_canvas_lane CANVAS_1": { "name": "CANVAS_1", "lane": 1, "map": "T0", "prep": true, "load": true, "tool_loaded": false, "material": "PLA", "color": "#111111" },
+              "AFC_canvas_lane CANVAS_2": { "name": "CANVAS_2", "lane": 2, "map": "T1", "prep": true, "load": true, "tool_loaded": true, "material": "PETG", "color": "FFAA00", "filament_name": "Elegoo PETG" },
+              "AFC_canvas_lane CANVAS_3": { "name": "CANVAS_3", "lane": 3, "map": "T2", "prep": false, "load": false, "tool_loaded": false, "material": "", "color": "" },
+              "AFC_canvas_lane CANVAS_4": { "name": "CANVAS_4", "lane": 4, "map": "T3", "prep": true, "load": false, "tool_loaded": false, "material": "", "color": "" }
+            }
+            """.trimIndent(),
+        )
+        val info = LanPrintMonitorMoonraker.parseAfcFilament(status, hw.afcLaneObjects)
+        assertTrue(info != null && info.present)
+        assertEquals("Elegoo PETG", info!!.name)
+        assertEquals("#FFAA00", info.colorHex)
+        assertEquals(3, info.trays.size)
+        assertEquals(listOf(0, 1, 3), info.trays.map { it.trayId })
+        assertEquals("PLA", info.trays[0].type)
+        assertEquals("#111111", info.trays[0].colorHex)
+        assertEquals("Slot 4", info.trays[2].name)
+    }
+
+    @Test
+    fun fetchAfcFilamentRoundTripsOverHttp() = runBlocking {
+        TinyHttpServer { _, path, _, _ ->
+            when (path) {
+                "/printer/objects/list" -> 200 to """{"result":{"objects":["AFC","AFC_canvas_lane CANVAS_1","AFC_canvas_lane CANVAS_2"]}}"""
+                "/printer/objects/query" -> 200 to """{"result":{"status":{"AFC":{"current_load":"CANVAS_1"},"AFC_canvas_lane CANVAS_1":{"name":"CANVAS_1","lane":1,"map":"T0","prep":true,"load":true,"tool_loaded":true,"material":"PLA","color":"#E53935"},"AFC_canvas_lane CANVAS_2":{"name":"CANVAS_2","lane":2,"map":"T1","prep":true,"load":true,"tool_loaded":false,"material":"PLA","color":"#1E88E5"}}}}"""
+                else -> 404 to "{}"
+            }
+        }.use { server ->
+            val info = LanPrintMonitorMoonraker.fetchAfcFilament("127.0.0.1", server.port)
+            assertTrue(info != null && info.present)
+            assertEquals(2, info!!.trays.size)
+            assertEquals("#E53935", info.colorHex)
+            assertEquals("PLA", info.name)
+        }
+    }
+
+    @Test
+    fun buildMoonrakerPrinterDetectsCosmosCc1WithCanvasWithoutMisclassifyingAsCc2() {
+        val cc1Canvas = LanPrintManager.buildMoonrakerPrinter(
+            host = "192.168.1.51",
+            port = 80,
+            serverInfoResult = JSONObject("""{"klippy_state":"ready","components":["history"]}"""),
+            printerInfoResult = JSONObject("""{"hostname":"my-printer"}"""),
+            objectsListResult = JSONObject("""{"objects":["AFC","AFC_canvas CANVAS_1","AFC_canvas_lane CANVAS_1"]}"""),
+        )
+        assertEquals("Centauri Carbon (COSMOS)", cc1Canvas.model)
+    }
 }

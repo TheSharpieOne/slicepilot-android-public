@@ -393,6 +393,10 @@ public final class PrinterViewModel: ObservableObject {
         if let status = await LanPrinterClient.queryMoonrakerStatus(printer: connected) {
             printStatus = applyIncomingStatus(status, applyGrace: false)
         }
+        if let afc = await LanPrinterClient.queryMoonrakerAfcFilament(printer: connected) {
+            filaments[connected.id] = afc
+            if let ip = connected.ip { filaments[ip] = afc }
+        }
         return connected
     }
 
@@ -745,12 +749,20 @@ public final class PrinterViewModel: ObservableObject {
 
             case .moonraker:
                 watchTask = Task { [weak self] in
+                    var tick = 0
                     while !Task.isCancelled {
                         guard let self, let active = self.selectedPrinter, active.id == printer.id else { break }
                         let base = self.printStatus ?? PrintStatus()
                         if let status = await LanPrinterClient.queryMoonrakerStatus(printer: active, base: base) {
                             self.printStatus = self.applyIncomingStatus(status)
                         }
+                        if tick % 10 == 0,
+                           let afc = await LanPrinterClient.queryMoonrakerAfcFilament(printer: active)
+                        {
+                            self.filaments[active.id] = afc
+                            if let ip = active.ip { self.filaments[ip] = afc }
+                        }
+                        tick += 1
                         try? await Task.sleep(for: .seconds(2))
                     }
                 }

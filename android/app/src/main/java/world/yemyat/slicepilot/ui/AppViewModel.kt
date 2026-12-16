@@ -897,9 +897,10 @@ class AppViewModel(
             viewModelScope.launch {
                 val isCc1 = monitor === lanPrintMonitorCc1
                 val isCc2 = monitor === lanPrintMonitor
+                val isMoonraker = monitor === lanPrintMonitorMoonraker
                 // Canvas/AMS filament arrives on the same live monitor connection (CC1 Cmd 324,
-                // CC2 MQTT method 2005/1002); feed the filament store without opening a separate
-                // throwaway MQTT client that burns a CC2 broker slot.
+                // CC2 MQTT method 2005/1002, COSMOS Moonraker AFC objects); feed the filament
+                // store without opening a separate throwaway client.
                 if (isCc1) {
                     launch {
                         lanPrintMonitorCc1.filament.collect { f ->
@@ -911,6 +912,14 @@ class AppViewModel(
                 } else if (isCc2) {
                     launch {
                         lanPrintMonitor.filament.collect { f ->
+                            if (f != null && (f.present || f.trays.isNotEmpty())) {
+                                applyFilament(resolvedSerial, ip, f)
+                            }
+                        }
+                    }
+                } else if (isMoonraker) {
+                    launch {
+                        lanPrintMonitorMoonraker.filament.collect { f ->
                             if (f != null && (f.present || f.trays.isNotEmpty())) {
                                 applyFilament(resolvedSerial, ip, f)
                             }
@@ -3110,7 +3119,22 @@ class AppViewModel(
 
     fun refreshLanFilament(printer: world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter? = _selectedLanPrinter.value) {
         val p = printer ?: return
-        if (p.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) return
+        if (p.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
+            viewModelScope.launch {
+                val live =
+                    (activeLanMonitor as? world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker)
+                        ?.filament
+                        ?.value
+                val info =
+                    live?.takeIf { it.present || it.trays.isNotEmpty() }
+                        ?: world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker
+                            .fetchAfcFilament(p.ip, p.port, storedAccessCode(p))
+                if (info != null && (info.present || info.trays.isNotEmpty())) {
+                    applyFilament(p.serial, p.ip, info)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             var info: world.yemyat.slicepilot.cloud.FilamentInfo? = null
             val isCc1 =
@@ -4013,11 +4037,12 @@ class AppViewModel(
                 model.contains("Carbon 2", true) || model.contains("CC2", true) ||
                 printer.contains("Carbon 2", true)
         if (multiCapable) return true
-        // CC1 + Canvas: the Canvas report lists trays; without one a swap is impossible.
+        // CC1 + Canvas or Moonraker/COSMOS + AFC: the report lists trays; without one a swap is impossible.
         val isCarbon1 =
             (model.contains("Centauri Carbon", true) && !model.contains("2", true)) ||
                 (printer.contains("Centauri Carbon", true) && !printer.contains("2", true))
-        return isCarbon1 && printSetupMaterials().any { it.trayId != null }
+        val isMoonraker = selectedPrinter?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER
+        return (isCarbon1 || isMoonraker) && printSetupMaterials().any { it.trayId != null }
     }
 
     /**
@@ -4785,11 +4810,31 @@ class AppViewModel(
                     append(buildFlushMatrixOverride(it, cfg.flushPairs))
                 }
                 if (bedType != null) appendLine("curr_bed_type=$bedType")
-                // OpenCentauri COSMOS / Klipper (Moonraker): COSMOS disables Moonraker's
-                // on-printer object processor to save RAM, so emit EXCLUDE_OBJECT_* tags
-                // directly from libslic3r to enable mid-print part skipping.
+                // OpenCentauri COSMOS / Klipper (Moonraker):
+                // - Emit EXCLUDE_OBJECT_* tags directly from libslic3r (COSMOS disables Moonraker's
+                //   on-printer processor to save RAM).
+                // - Replace stock Elegoo start/end/toolchange G-code (M729/M6211/G180 emergency-stop
+                //   in COSMOS) with COSMOS PRINT_START/PRINT_END and AFC T<n> PURGE_LENGTH commands.
                 if (selectedPrinter?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
-                    appendLine("exclude_object=1")
+                    val sp = selectedPrinter
+                    val isCosmos =
+                        world.yemyat.slicepilot.cloud.CosmosGcodeOverrides.isCosmosTarget(
+                            protocol = sp?.lanPrinter?.protocol,
+                            printerModel = sp?.model.orEmpty(),
+                            machineProfile = printer,
+                        )
+                    val hasAfc = lanPrintMonitorMoonraker.hasAfc || reportedPrinterTrays().isNotEmpty()
+                    val slots = if (hasAfc || multiColourActive || dualSupport) currentPrintSlots() else emptyList()
+                    append(
+                        world.yemyat.slicepilot.cloud.CosmosGcodeOverrides.buildIniOverrides(
+                            isCosmos = isCosmos,
+                            hasAfc = hasAfc,
+                            multiColour = multiColourActive,
+                            dualSupport = dualSupport,
+                            slots = slots,
+                            filamentCount = filamentArray.size,
+                        ),
+                    )
                 }
             }
         android.util.Log.i("SliceCore", "config overrides:\n$overrides")

@@ -50,6 +50,8 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         val hasExcludeObject: Boolean = true,
         val hasBedMesh: Boolean = true,
         val lightIsRgbOnly: Boolean = false,
+        val hasAfc: Boolean = false,
+        val afcLaneObjects: List<String> = emptyList(),
     )
 
     private val http = SharedHttpClient.base.newBuilder()
@@ -60,6 +62,10 @@ class LanPrintMonitorMoonraker : PrintMonitor {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _status = MutableStateFlow<PrintStatus?>(null)
     override val status: StateFlow<PrintStatus?> = _status.asStateFlow()
+    private val _filament = MutableStateFlow<FilamentInfo?>(null)
+    val filament: StateFlow<FilamentInfo?> = _filament.asStateFlow()
+    private val afcLaneStates = ConcurrentHashMap<String, JSONObject>()
+    @Volatile private var afcCurrentLoad: String? = null
 
     private val reqSeq = AtomicInteger(1)
     private val pendingRpc = ConcurrentHashMap<Int, String>()
@@ -85,6 +91,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
 
     override val supportsExcludeObject: Boolean get() = hw.hasExcludeObject
     override val supportsBedLeveling: Boolean get() = hw.hasBedMesh
+    val hasAfc: Boolean get() = hw.hasAfc
     override val cameraNeedsArm: Boolean get() = false
     override val cameraWarmupMs: Long get() = 0L
 
@@ -378,6 +385,12 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             val fields = if (light.startsWith("led ")) listOf("color_data") else listOf("value")
             objects.put(light, JSONArray(fields))
         }
+        if (mapping.hasAfc) {
+            objects.put("AFC", JSONObject.NULL)
+            for (laneObj in mapping.afcLaneObjects) {
+                objects.put(laneObj, JSONObject.NULL)
+            }
+        }
         sendRpc("printer.objects.subscribe", JSONObject().put("objects", objects), "subscribe")
     }
 
@@ -393,6 +406,10 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     }
                 }
             }
+        }
+
+        if (hw.hasAfc) {
+            updateAfcFilamentDelta(delta)
         }
 
         val next = mergeMoonrakerStatus(
@@ -519,15 +536,48 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         sendRpc("printer.gcode.script", JSONObject().put("script", script))
     }
 
+    private fun updateAfcFilamentDelta(delta: JSONObject) {
+        var changed = false
+        delta.optJSONObject("AFC")?.let { afcObj ->
+            if (afcObj.has("current_load")) {
+                afcCurrentLoad = afcObj.optString("current_load", "").takeIf { it.isNotBlank() && it != "null" }
+                changed = true
+            }
+        }
+        for (laneKey in hw.afcLaneObjects) {
+            val laneDelta = delta.optJSONObject(laneKey) ?: continue
+            val merged = afcLaneStates[laneKey]?.let { JSONObject(it.toString()) } ?: JSONObject()
+            val keys = laneDelta.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                merged.put(k, laneDelta.get(k))
+            }
+            afcLaneStates[laneKey] = merged
+            changed = true
+        }
+        if (!changed) return
+        val combined = JSONObject()
+        afcCurrentLoad?.let { combined.put("AFC", JSONObject().put("current_load", it)) }
+        for (laneKey in hw.afcLaneObjects) {
+            afcLaneStates[laneKey]?.let { combined.put(laneKey, it) }
+        }
+        parseAfcFilament(combined, hw.afcLaneObjects)?.let { info ->
+            _filament.value = info
+        }
+    }
+
     override fun shutdown() {
         running = false
         levelingInFlight = false
         reconnectJob?.cancel()
         reconnectJob = null
         pendingRpc.clear()
+        afcLaneStates.clear()
+        afcCurrentLoad = null
         try { ws?.close(1000, null) } catch (_: Exception) {}
         ws = null
         _status.value = null
+        _filament.value = null
     }
 
     companion object {
@@ -690,6 +740,14 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                         (it.startsWith("temperature_sensor ") || it.startsWith("temperature_fan ")) &&
                             (it.contains("chamber", true) || it.contains("box", true) || it.contains("enclosure", true))
                     }
+            val afcLanes =
+                objects
+                    .filter { isAfcLaneObject(it) }
+                    .sortedWith(compareBy({ naturalLaneIndex(it) }, { it }))
+            val hasAfc =
+                "AFC" in set ||
+                    afcLanes.isNotEmpty() ||
+                    objects.any { it.startsWith("AFC_canvas ", ignoreCase = true) }
             return HardwareMapping(
                 auxFanObject = auxFan,
                 boxFanObject = boxFan,
@@ -697,8 +755,164 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                 chamberSensorObject = chamber,
                 hasExcludeObject = "exclude_object" in set,
                 hasBedMesh = "bed_mesh" in set,
+                hasAfc = hasAfc,
+                afcLaneObjects = afcLanes,
             )
         }
+
+        internal fun isAfcLaneObject(name: String): Boolean =
+            name.startsWith("AFC_canvas_lane ", ignoreCase = true) ||
+                name.startsWith("AFC_stepper ", ignoreCase = true) ||
+                name.startsWith("AFC_lane ", ignoreCase = true)
+
+        private fun naturalLaneIndex(name: String): Int =
+            Regex("""(\d+)\s*$""").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
+
+        /** Parse a tool map string such as `"T0"`, `"T2"` into a 0-based tray index. */
+        private fun parseToolIndex(mapStr: String?): Int? {
+            if (mapStr.isNullOrBlank()) return null
+            val m = Regex("""^T(\d+)$""", RegexOption.IGNORE_CASE).matchEntire(mapStr.trim()) ?: return null
+            return m.groupValues[1].toIntOrNull()
+        }
+
+        /**
+         * Parse COSMOS CANVAS / AFC Klipper objects (`AFC` + `AFC_canvas_lane CANVAS_1..4` /
+         * `AFC_stepper ...`) into SlicePilot's [FilamentInfo] model for multi-colour AMS mapping.
+         */
+        fun parseAfcFilament(
+            statusObj: JSONObject,
+            afcLaneObjects: List<String>,
+        ): FilamentInfo? {
+            val afcObj = statusObj.optJSONObject("AFC")
+            val currentLoad =
+                afcObj?.optString("current_load", "")
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+            val trays = mutableListOf<LoadedTray>()
+            var active: LoadedTray? = null
+
+            for ((idx, laneKey) in afcLaneObjects.withIndex()) {
+                val lane = statusObj.optJSONObject(laneKey) ?: continue
+                val laneName =
+                    lane.optString("name", "")
+                        .trim()
+                        .ifEmpty { laneKey.substringAfter(' ', laneKey).trim() }
+                val prep = lane.optBoolean("prep", false)
+                val load = lane.optBoolean("load", false)
+                val toolLoaded = lane.optBoolean("tool_loaded", false)
+                val material =
+                    lane.optString("material", "")
+                        .trim()
+                        .takeUnless { it.equals("null", ignoreCase = true) || it.equals("none", ignoreCase = true) }
+                        .orEmpty()
+                val rawColor =
+                    lane.optString("color", "")
+                        .trim()
+                        .takeUnless { it.equals("null", ignoreCase = true) || it.equals("none", ignoreCase = true) }
+                val colorHex = LanPrintManager.normalizeColorHex(rawColor)
+                val filamentName =
+                    lane.optString("filament_name", "")
+                        .trim()
+                        .takeUnless { it.equals("null", ignoreCase = true) || it.equals("none", ignoreCase = true) }
+                        .orEmpty()
+
+                val hasSpool = prep || load || toolLoaded || material.isNotBlank() || filamentName.isNotBlank()
+                if (!hasSpool) continue
+
+                val mapIdx =
+                    parseToolIndex(lane.optString("current_map", ""))
+                        ?: parseToolIndex(lane.optString("map", ""))
+                val laneNum = lane.optInt("lane", -1)
+                val trayId =
+                    mapIdx
+                        ?: if (laneNum > 0) laneNum - 1 else idx
+
+                val resolvedType = material.ifBlank { filamentName.ifBlank { "PLA" } }
+                val resolvedName =
+                    when {
+                        filamentName.isNotBlank() -> filamentName
+                        material.isNotBlank() -> material
+                        else -> "Slot ${trayId + 1}"
+                    }
+
+                val tray =
+                    LoadedTray(
+                        trayId = trayId,
+                        name = resolvedName,
+                        type = resolvedType,
+                        colorHex = colorHex,
+                        canvasId = 0,
+                    )
+                trays.add(tray)
+                if (toolLoaded || (currentLoad != null && laneName.equals(currentLoad, ignoreCase = true))) {
+                    active = tray
+                }
+            }
+
+            if (trays.isEmpty()) return null
+            val sorted = trays.sortedBy { it.trayId }
+            val chosen = active ?: sorted.first()
+            return FilamentInfo(
+                present = true,
+                name = chosen.name,
+                colorHex = chosen.colorHex,
+                trays = sorted,
+            )
+        }
+
+        /**
+         * One-shot HTTP fetch of COSMOS CANVAS / AFC filament trays via Moonraker
+         * (`/printer/objects/list` -> `/printer/objects/query`), used when no live monitor
+         * is running yet (e.g. Home screen / Print setup).
+         */
+        suspend fun fetchAfcFilament(
+            host: String,
+            port: Int,
+            apiKey: String = "",
+        ): FilamentInfo? =
+            withContext(Dispatchers.IO) {
+                val (cleanHost, explicitPort) = parseHostAndPort(host)
+                if (cleanHost.isBlank()) return@withContext null
+                val resolvedPort = explicitPort ?: if (port in 1..65535) port else DEFAULT_PORT
+                val base = if (resolvedPort == 80) "http://$cleanHost" else "http://$cleanHost:$resolvedPort"
+                val trimmedKey = apiKey.trim()
+                val client = SharedHttpClient.base.newBuilder()
+                    .connectTimeout(4, TimeUnit.SECONDS)
+                    .readTimeout(5, TimeUnit.SECONDS)
+                    .build()
+
+                fun getJson(url: String): JSONObject? =
+                    try {
+                        val req = Request.Builder().url(url).apply {
+                            if (trimmedKey.isNotBlank() && trimmedKey != LanPrintManager.CC2_DEFAULT_TOKEN) {
+                                header("X-Api-Key", trimmedKey)
+                            }
+                        }.build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) null
+                            else JSONObject(resp.body?.string().orEmpty())
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+
+                val listJson = getJson("$base/printer/objects/list") ?: return@withContext null
+                val objArr = listJson.optJSONObject("result")?.optJSONArray("objects") ?: return@withContext null
+                val names = mutableListOf<String>()
+                for (i in 0 until objArr.length()) {
+                    objArr.optString(i, "").takeIf { it.isNotBlank() }?.let { names.add(it) }
+                }
+                val mapping = discoverHardwareMapping(names)
+                if (!mapping.hasAfc || mapping.afcLaneObjects.isEmpty()) return@withContext null
+
+                val queryKeys =
+                    (listOf("AFC") + mapping.afcLaneObjects)
+                        .joinToString("&") { it.replace(" ", "%20") }
+                val queryJson = getJson("$base/printer/objects/query?$queryKeys") ?: return@withContext null
+                val statusObj = queryJson.optJSONObject("result")?.optJSONObject("status") ?: return@withContext null
+                parseAfcFilament(statusObj, mapping.afcLaneObjects)
+            }
 
         /** Map Klipper `print_stats.state` to [PrintJobState], preserving transition latching. */
         fun mapKlipperState(state: String?, previous: PrintJobState): PrintJobState {
