@@ -3045,7 +3045,10 @@ class AppViewModel(
                                 if (it.complete || it.failed) {
                                     it
                                 } else {
-                                    it.copy(progress = (it.progress + 0.012f).coerceAtMost(0.92f))
+                                    // Creep only within the current step, so a slow upload can't
+                                    // park the bar at 92% while nothing has been sent yet.
+                                    val cap = printStepTickerCap(it.stepIndex)
+                                    if (it.progress >= cap) it else it.copy(progress = (it.progress + 0.004f).coerceAtMost(cap))
                                 }
                             }
                         }
@@ -3228,12 +3231,20 @@ class AppViewModel(
                 lower.contains("start") -> 3
                 else -> _printSim.value.stepIndex
             }
+        val uploadPercent =
+            if (step == 1) {
+                UPLOAD_PERCENT_REGEX.find(msg)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
+            } else {
+                null
+            }
         val target =
-            when (step) {
-                0 -> 0.18f
-                1 -> 0.55f
-                2 -> 0.78f
-                3 -> 0.92f
+            when {
+                uploadPercent != null -> 0.20f + 0.58f * uploadPercent / 100f
+                lower.contains("upload complete") -> 0.78f
+                step == 0 -> 0.18f
+                step == 1 -> 0.20f
+                step == 2 -> 0.78f
+                step == 3 -> 0.92f
                 else -> _printSim.value.progress
             }
         if (step > _printSim.value.stepIndex) {
@@ -3254,6 +3265,14 @@ class AppViewModel(
             )
         }
     }
+
+    private fun printStepTickerCap(stepIndex: Int): Float =
+        when (stepIndex) {
+            0 -> 0.18f
+            1 -> 0.25f
+            2 -> 0.85f
+            else -> 0.92f
+        }
 
     private suspend fun simulateDemoPrint(sp: ConnectedPrinter) {
         val slots = currentPrintSlots()
@@ -7081,3 +7100,5 @@ internal const val OWNED_CREALITY = "creality"
 internal const val OWNED_ANYCUBIC = "anycubic"
 internal const val OWNED_OTHER = "other"
 internal const val OWNED_NONE = "none_yet"
+
+private val UPLOAD_PERCENT_REGEX = Regex("""(\d{1,3})\s*%""")

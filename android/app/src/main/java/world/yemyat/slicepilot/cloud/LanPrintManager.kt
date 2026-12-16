@@ -18,7 +18,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -162,7 +161,8 @@ class LanPrintManager {
         SharedHttpClient.base.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            // The last chunk is answered only after the printer has MD5-checked the whole file.
+            .readTimeout(120, TimeUnit.SECONDS)
             .build()
     }
 
@@ -182,7 +182,7 @@ class LanPrintManager {
                 "size_bytes" to gcode.length(),
             ),
         )
-        val up = uploadCc1(printer.ip, gcode, onStatus)
+        val up = uploadCc1(printer.ip, cc1UploadPorts(printer.port), gcode, onStatus)
         if (up is CloudResult.Err) {
             EventNotifier.trackError(
                 "http_upload_failed",
@@ -243,7 +243,7 @@ class LanPrintManager {
      * same Uuid for the transfer. Success per chunk: `{"code":"000000"}`.
      * (Framing from Elegoo's open-source elegoo-link SDK, confirmed by community probes.)
      */
-    private fun uploadCc1(ip: String, gcode: File, onStatus: (String) -> Unit): CloudResult<Unit> {
+    private fun uploadCc1(ip: String, ports: List<Int>, gcode: File, onStatus: (String) -> Unit): CloudResult<Unit> {
         val total = gcode.length()
         if (total <= 0) return CloudResult.Err("Sliced file is empty")
         val md5 = MessageDigest.getInstance("MD5").let { d ->
@@ -259,6 +259,7 @@ class LanPrintManager {
         }
         val uuid = UUID.randomUUID().toString()
         val chunkSize = 1024 * 1024
+        var portIndex = 0
         RandomAccessFile(gcode, "r").use { raf ->
             var offset = 0L
             while (offset < total) {
@@ -279,7 +280,9 @@ class LanPrintManager {
                         chunk.toRequestBody("application/octet-stream".toMediaType()),
                     )
                     .build()
-                val request = Request.Builder().url("http://$ip/uploadFile/upload").post(body).build()
+                val port = ports[portIndex]
+                val hostPart = if (port == 80) ip else "$ip:$port"
+                val request = Request.Builder().url("http://$hostPart/uploadFile/upload").post(body).build()
                 try {
                     cc1Http.newCall(request).execute().use { resp ->
                         val text = resp.body?.string().orEmpty()
@@ -287,6 +290,15 @@ class LanPrintManager {
                             return CloudResult.Err("CC1 upload failed (HTTP ${resp.code}): ${text.take(120)}")
                         }
                     }
+                } catch (e: java.net.ConnectException) {
+                    // Nothing listening on this port: SDCP v3 documents the upload on 3030, while
+                    // stock CC1 also serves it on 80. Only switch before the first chunk landed.
+                    if (offset == 0L && portIndex + 1 < ports.size) {
+                        Log.w(TAG, "CC1 upload: port $port refused (${e.message}), trying ${ports[portIndex + 1]}")
+                        portIndex++
+                        continue
+                    }
+                    return CloudResult.Err("CC1 upload failed: ${e.message}")
                 } catch (e: Exception) {
                     return CloudResult.Err("CC1 upload failed: ${e.message}")
                 }
@@ -310,7 +322,10 @@ class LanPrintManager {
         SharedHttpClient.base.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(180, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            // With print=true Moonraker answers only after it has parsed the file's metadata
+            // (and run object processing when enabled), which takes minutes for a large file on
+            // COSMOS' CC1 SoC; a 60 s read timeout failed uploads that had actually landed.
+            .readTimeout(MOONRAKER_UPLOAD_RESPONSE_TIMEOUT_S, TimeUnit.SECONDS)
             .build()
     }
 
@@ -359,7 +374,13 @@ class LanPrintManager {
             .addFormDataPart(
                 "file",
                 gcode.name,
-                gcode.asRequestBody("application/octet-stream".toMediaType()),
+                ProgressFileRequestBody(gcode, "application/octet-stream".toMediaType()) { sent ->
+                    if (sent >= total) {
+                        onStatus("Upload complete — waiting for the printer to process the file…")
+                    } else {
+                        onStatus("Uploading G-code… ${(sent * 100 / total).toInt()}%")
+                    }
+                },
             )
             .build()
         val reqBuilder = Request.Builder().url(url).post(body)
@@ -1082,6 +1103,12 @@ class LanPrintManager {
         const val CC1_DISCOVERY_PORT = 3000
         const val CC2_DEFAULT_TOKEN = "123456"
         private const val UPLOAD_CHUNK_ATTEMPTS = 3
+        internal const val MOONRAKER_UPLOAD_RESPONSE_TIMEOUT_S = 300L
+        private const val CC1_SDCP_HTTP_PORT = 3030
+
+        /** HTTP ports to try for the CC1 upload: the configured one (default 80), then SDCP's 3030. */
+        internal fun cc1UploadPorts(configuredPort: Int): List<Int> =
+            listOf(if (configuredPort in 1..65535) configuredPort else 80, CC1_SDCP_HTTP_PORT).distinct()
 
         /** True when the printer refused the MQTT login because the access code (password) was wrong. */
         internal fun isMqttAuthFailure(e: Throwable): Boolean {
