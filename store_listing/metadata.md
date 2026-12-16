@@ -92,6 +92,11 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.19.2)
+• Fixed missing filaments on Centauri Carbon 2 Canvas when a spool is actively loaded or printing, and kept Canvas trays intact during live status updates
+• Fixed live status, camera, and controls on OpenCentauri patched Centauri Carbon 1 printers
+• Added OpenCentauri COSMOS + CANVAS slicing support and live multi-colour lane syncing over Moonraker
+
 ## What's new (1.19.1)
 • Fixed "too many clients" errors when starting local Wi-Fi prints on the Centauri Carbon 2: SlicePilot now shares one local connection for status, filament sync, and starting prints, and waits if a slot is clearing
 • Fixed the print screen showing "Working…" next to a failed step instead of "Failed"
