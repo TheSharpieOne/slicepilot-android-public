@@ -12,7 +12,7 @@ struct OrbitCamera3D {
     var target: SIMD3<Float> = SIMD3<Float>(128, 128, 15)
     var distance: Float = 260
     var azimuth: Float = -0.68      // radians around Z (front-right 3/4 view)
-    var elevation: Float = 0.50     // radians above XY bed plane
+    var elevation: Float = 0.50     // radians above XY bed plane (negative = below it)
     var minDistance: Float = 12
     var maxDistance: Float = 1200
 
@@ -29,9 +29,14 @@ struct OrbitCamera3D {
         elevation = 0.48
     }
 
+    /// Android `OrbitCamera.PHI_MIN/PHI_MAX` (0.08 rad off either pole), as an elevation: the
+    /// camera can swing under the plate to look at a model's underside, stopping just short of
+    /// straight up/down where the `lookAt` up vector would degenerate.
+    static let maxElevation: Float = .pi / 2 - 0.08
+
     mutating func orbit(deltaX: Float, deltaY: Float) {
         azimuth -= deltaX * 0.009
-        elevation = min(1.48, max(0.06, elevation + deltaY * 0.009))
+        elevation = min(Self.maxElevation, max(-Self.maxElevation, elevation + deltaY * 0.009))
     }
 
     mutating func zoom(scale: Float) {
@@ -42,7 +47,10 @@ struct OrbitCamera3D {
     mutating func pan(deltaX: Float, deltaY: Float) {
         let factor = distance * 0.0014
         let right = SIMD3<Float>(-sin(azimuth), cos(azimuth), 0)
-        let forward = SIMD3<Float>(-cos(azimuth), -sin(azimuth), 0)
+        // Screen-up's horizontal part points away from the camera above the plate and towards it
+        // below, so the drag would invert under the plate without the flip (Android `plateDelta`).
+        let below: Float = elevation < 0 ? -1 : 1
+        let forward = SIMD3<Float>(-cos(azimuth), -sin(azimuth), 0) * below
         target += right * (-deltaX * factor) + forward * (deltaY * factor)
     }
 
