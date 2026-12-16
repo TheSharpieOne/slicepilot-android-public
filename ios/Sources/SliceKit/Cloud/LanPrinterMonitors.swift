@@ -596,7 +596,7 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
     public static let cmdSubscribe = 512
 
     private let ip: String
-    private let mainboardId: String
+    private var mainboardId: String
     private let port: Int
 
     private let lock = NSLock()
@@ -876,9 +876,23 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
         else { return }
         let topic = ModelBrowserHTTP.stringValue(json["Topic"]) ?? ""
         let payloadData = json["Data"] as? [String: Any]
+        if let discoveredId = ModelBrowserHTTP.stringValue(json["MainboardID"])
+            ?? ModelBrowserHTTP.stringValue(payloadData?["MainboardID"]),
+           !discoveredId.isEmpty
+        {
+            lock.withLock {
+                if mainboardId.isEmpty { mainboardId = discoveredId }
+            }
+        }
 
-        if topic.contains("/attributes/") {
-            let fw = ModelBrowserHTTP.stringValue((payloadData?["Attributes"] as? [String: Any])?["FirmwareVersion"]) ?? ""
+        if topic.contains("/attributes/") || json["Attributes"] != nil {
+            let attrs = Self.extractAttributesObject(from: json)
+            if let attrId = ModelBrowserHTTP.stringValue(attrs?["MainboardID"]), !attrId.isEmpty {
+                lock.withLock {
+                    if mainboardId.isEmpty { mainboardId = attrId }
+                }
+            }
+            let fw = ModelBrowserHTTP.stringValue(attrs?["FirmwareVersion"]) ?? ""
             if Self.supportsCanvas(firmwareVersion: fw) {
                 lock.withLock { canvasSupported = true }
                 sendCmd(Self.cmdGetCanvas, data: [:])
@@ -893,8 +907,8 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
             }
             return
         }
-        guard topic.contains("/status/"),
-              let statusObj = payloadData?["Status"] as? [String: Any]
+        guard (topic.contains("/status/") || json["Status"] != nil),
+              let statusObj = Self.extractStatusObject(from: json)
         else { return }
 
         let (merged, shouldAutoResume): (PrintStatus, Bool) = lock.withLock {
@@ -919,15 +933,31 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
         }
     }
 
+    /// Extracts the SDCP `Status` dictionary from either the real CC1 wire shape (top-level
+    /// `{"Status": {...}, "Topic": "sdcp/status/..."}`) or the wrapped `{"Data": {"Status": {...}}}` form.
+    public static func extractStatusObject(from json: [String: Any]) -> [String: Any]? {
+        if let top = json["Status"] as? [String: Any] { return top }
+        return (json["Data"] as? [String: Any])?["Status"] as? [String: Any]
+    }
+
+    /// Extracts the SDCP `Attributes` dictionary from either top-level `{"Attributes": {...}}`
+    /// or wrapped `{"Data": {"Attributes": {...}}}`.
+    public static func extractAttributesObject(from json: [String: Any]) -> [String: Any]? {
+        if let top = json["Attributes"] as? [String: Any] { return top }
+        return (json["Data"] as? [String: Any])?["Attributes"] as? [String: Any]
+    }
+
     private func sendCmd(_ cmd: Int, data: [String: Any]) {
-        let envelope = Self.buildSdcpEnvelope(mainboardId: mainboardId, cmd: cmd, data: data)
+        let mbId = lock.withLock { mainboardId }
+        let envelope = Self.buildSdcpEnvelope(mainboardId: mbId, cmd: cmd, data: data)
         Task.detached(priority: .utility) { [weak self] in
             try? await self?.sendRawEnvelopeAsync(envelope)
         }
     }
 
     private func sendCmdAsync(_ cmd: Int, data: [String: Any]) async throws {
-        let envelope = Self.buildSdcpEnvelope(mainboardId: mainboardId, cmd: cmd, data: data)
+        let mbId = lock.withLock { mainboardId }
+        let envelope = Self.buildSdcpEnvelope(mainboardId: mbId, cmd: cmd, data: data)
         try await sendRawEnvelopeAsync(envelope)
     }
 

@@ -222,17 +222,24 @@ class LanPrintMonitorCC1 : PrintMonitor {
         val json = try { JSONObject(text) } catch (_: Exception) { return }
         val topic = json.optString("Topic", "")
         val data = json.optJSONObject("Data")
-        if (topic.contains("/attributes/")) {
-            val fw = data?.optJSONObject("Attributes")?.optString("FirmwareVersion", "").orEmpty()
-            // SDK gate (elegoo-link): Canvas/filament mapping exists for FW > 1.1.x.
-            val ver = Regex("""(\d+)\.(\d+)""").find(fw)
-            if (ver != null) {
-                val major = ver.groupValues[1].toIntOrNull() ?: 0
-                val minor = ver.groupValues[2].toIntOrNull() ?: 0
-                if (major > 1 || (major == 1 && minor > 1)) {
-                    canvasSupported = true
-                    queryCanvas()
+        if (mainboardId.isBlank()) {
+            val discoveredId =
+                json.optString("MainboardID", "").ifBlank {
+                    data?.optString("MainboardID", "").orEmpty()
                 }
+            if (discoveredId.isNotBlank()) mainboardId = discoveredId
+        }
+        if (topic.contains("/attributes/") || json.has("Attributes")) {
+            val attrs = extractAttributesObject(json)
+            if (mainboardId.isBlank()) {
+                val id = attrs?.optString("MainboardID", "").orEmpty()
+                if (id.isNotBlank()) mainboardId = id
+            }
+            val fw = attrs?.optString("FirmwareVersion", "").orEmpty()
+            // SDK gate (elegoo-link): Canvas/filament mapping exists for FW > 1.1.x.
+            if (supportsCanvasFirmware(fw)) {
+                canvasSupported = true
+                queryCanvas()
             }
             return
         }
@@ -240,8 +247,8 @@ class LanPrintMonitorCC1 : PrintMonitor {
             if (data?.optInt("Cmd", -1) == CMD_GET_CANVAS) handleCanvasResponse(data)
             return
         }
-        if (!topic.contains("/status/")) return
-        val status = data?.optJSONObject("Status") ?: return
+        if (!topic.contains("/status/") && !json.has("Status")) return
+        val status = extractStatusObject(json) ?: return
         _status.value = mapCc1Status(_status.value ?: PrintStatus(), status)
         val st = _status.value
         if (st?.state == PrintJobState.PAUSED) {
@@ -605,13 +612,9 @@ class LanPrintMonitorCC1 : PrintMonitor {
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         val json = try { JSONObject(text) } catch (_: Exception) { return }
                         val topic = json.optString("Topic")
-                        if (topic.contains("/attributes/")) {
-                            val fw = json.optJSONObject("Data")
-                                ?.optJSONObject("Attributes")?.optString("FirmwareVersion", "").orEmpty()
-                            val ver = Regex("""(\d+)\.(\d+)""").find(fw)
-                            val major = ver?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                            val minor = ver?.groupValues?.get(2)?.toIntOrNull() ?: 0
-                            if (major > 1 || (major == 1 && minor > 1)) sendCmd(CMD_GET_CANVAS)
+                        if (topic.contains("/attributes/") || json.has("Attributes")) {
+                            val fw = extractAttributesObject(json)?.optString("FirmwareVersion", "").orEmpty()
+                            if (supportsCanvasFirmware(fw)) sendCmd(CMD_GET_CANVAS)
                             else if (!done.isCompleted) done.complete(null)
                         } else if (topic.contains("/response/")) {
                             val data = json.optJSONObject("Data") ?: return
@@ -673,7 +676,30 @@ class LanPrintMonitorCC1 : PrintMonitor {
             }
         }
 
-        /** Merge a CC1 `Data.Status` object into the shared [PrintStatus] model. */
+        /**
+         * Extract the SDCP `Status` object from either the real CC1 wire format (top-level
+         * `{"Status": {...}, "Topic": "sdcp/status/..."}`, confirmed in Elegoo's elegoo-link SDK
+         * and OpenCentauri patched firmware) or the wrapped `{"Data": {"Status": {...}}}` form.
+         */
+        internal fun extractStatusObject(json: JSONObject): JSONObject? =
+            json.optJSONObject("Status") ?: json.optJSONObject("Data")?.optJSONObject("Status")
+
+        /**
+         * Extract the SDCP `Attributes` object from either top-level `{"Attributes": {...}}`
+         * (real CC1 stock & OpenCentauri wire format) or `{"Data": {"Attributes": {...}}}`.
+         */
+        internal fun extractAttributesObject(json: JSONObject): JSONObject? =
+            json.optJSONObject("Attributes") ?: json.optJSONObject("Data")?.optJSONObject("Attributes")
+
+        /** SDK gate (elegoo-link): Canvas/filament mapping (Cmd 324) exists for FW > 1.1.x. */
+        internal fun supportsCanvasFirmware(fw: String): Boolean {
+            val ver = Regex("""(\d+)\.(\d+)""").find(fw) ?: return false
+            val major = ver.groupValues[1].toIntOrNull() ?: 0
+            val minor = ver.groupValues[2].toIntOrNull() ?: 0
+            return major > 1 || (major == 1 && minor > 1)
+        }
+
+        /** Merge a CC1 SDCP `Status` object into the shared [PrintStatus] model. */
         fun mapCc1Status(base: PrintStatus, status: JSONObject): PrintStatus {
             var s = base
             fun temp(actualKey: String, targetKey: String, set: (PrintStatus, Float, Float) -> PrintStatus) {
@@ -687,7 +713,10 @@ class LanPrintMonitorCC1 : PrintMonitor {
                 s = s.copy(chamberTemp = status.optDouble("TempOfBox", s.chamberTemp.toDouble()).toFloat())
             }
             status.optJSONObject("CurrentFanSpeed")?.let { fans ->
-                if (fans.has("ModelFan")) s = s.copy(partFanSpeed = fans.optInt("ModelFan") * 255 / 100)
+                when {
+                    fans.has("ModelFan") -> s = s.copy(partFanSpeed = fans.optInt("ModelFan") * 255 / 100)
+                    fans.has("ModeFan") -> s = s.copy(partFanSpeed = fans.optInt("ModeFan") * 255 / 100)
+                }
                 if (fans.has("AuxiliaryFan")) s = s.copy(auxFanSpeed = fans.optInt("AuxiliaryFan") * 255 / 100)
                 if (fans.has("BoxFan")) s = s.copy(boxFanSpeed = fans.optInt("BoxFan") * 255 / 100)
             }
@@ -723,8 +752,8 @@ class LanPrintMonitorCC1 : PrintMonitor {
                     s = s.copy(remainingSec = rem.coerceAtLeast(0))
                 }
             }
-            // Standalone CC1 machine status: CurrentStatus array containing 5 = LEVELING.
-            status.optJSONArray("CurrentStatus")?.let { cs ->
+            // Standalone CC1 machine status: CurrentStatus (or typo CurrenStatus) array containing 5 = LEVELING.
+            (status.optJSONArray("CurrentStatus") ?: status.optJSONArray("CurrenStatus"))?.let { cs ->
                 var machineLeveling = false
                 for (i in 0 until cs.length()) {
                     if (cs.optInt(i, -1) == 5) {

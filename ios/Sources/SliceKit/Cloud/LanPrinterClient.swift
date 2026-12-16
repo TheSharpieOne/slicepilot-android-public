@@ -197,7 +197,9 @@ public enum LanStatusMerger {
             s.chamberTemp = box
         }
         if let fans = status["CurrentFanSpeed"] as? [String: Any] {
-            if let m = ModelBrowserHTTP.intValue(fans["ModelFan"]) { s.partFanSpeed = m * 255 / 100 }
+            if let m = ModelBrowserHTTP.intValue(fans["ModelFan"]) ?? ModelBrowserHTTP.intValue(fans["ModeFan"]) {
+                s.partFanSpeed = m * 255 / 100
+            }
             if let a = ModelBrowserHTTP.intValue(fans["AuxiliaryFan"]) { s.auxFanSpeed = a * 255 / 100 }
             if let b = ModelBrowserHTTP.intValue(fans["BoxFan"]) { s.boxFanSpeed = b * 255 / 100 }
         }
@@ -228,6 +230,14 @@ public enum LanStatusMerger {
                let currentTicks = ModelBrowserHTTP.intValue(info["CurrentTicks"])
             {
                 s.remainingSec = max(0, totalTicks - currentTicks)
+            }
+        }
+        if let cs = (status["CurrentStatus"] as? [Any]) ?? (status["CurrenStatus"] as? [Any]) {
+            let machineLeveling = cs.contains { ModelBrowserHTTP.intValue($0) == 5 }
+            if machineLeveling {
+                s.isLeveling = true
+            } else if status["PrintInfo"] == nil {
+                s.isLeveling = false
             }
         }
         s.live = true
@@ -357,6 +367,92 @@ public enum LanStatusMerger {
         default: mapped = nil
         }
         return mapped.map { latchState($0, previous: previous) }
+    }
+
+    /// Parses COSMOS CANVAS / AFC Klipper objects (`AFC` + `AFC_canvas_lane CANVAS_1..4` /
+    /// `AFC_stepper ...`) into SlicePilot's `FilamentInfo` (`LanPrintMonitorMoonraker.parseAfcFilament`).
+    public static func isAfcLaneObject(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasPrefix("afc_canvas_lane ")
+            || lower.hasPrefix("afc_stepper ")
+            || lower.hasPrefix("afc_lane ")
+    }
+
+    public static func parseMoonrakerAfcFilament(
+        status: [String: Any],
+        laneObjects: [String]
+    ) -> FilamentInfo? {
+        func cleanString(_ raw: Any?) -> String {
+            let s = (ModelBrowserHTTP.stringValue(raw) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if s.caseInsensitiveCompare("null") == .orderedSame || s.caseInsensitiveCompare("none") == .orderedSame {
+                return ""
+            }
+            return s
+        }
+        func parseToolIndex(_ raw: Any?) -> Int? {
+            let s = cleanString(raw)
+            guard s.count >= 2, s.first == "T" || s.first == "t" else { return nil }
+            return Int(s.dropFirst())
+        }
+        func boolVal(_ raw: Any?) -> Bool {
+            if let b = raw as? Bool { return b }
+            if let n = raw as? NSNumber { return n.intValue != 0 }
+            if let s = raw as? String { return s.lowercased() == "true" || s == "1" }
+            return false
+        }
+
+        let afcObj = status["AFC"] as? [String: Any]
+        let currentLoad = cleanString(afcObj?["current_load"])
+
+        var trays: [LoadedTray] = []
+        var active: LoadedTray? = nil
+
+        for (idx, laneKey) in laneObjects.enumerated() {
+            guard let lane = status[laneKey] as? [String: Any] else { continue }
+            let defaultName = laneKey.split(separator: " ", maxSplits: 1).dropFirst().first.map(String.init) ?? laneKey
+            let laneName = cleanString(lane["name"]).isEmpty ? defaultName : cleanString(lane["name"])
+            let prep = boolVal(lane["prep"])
+            let load = boolVal(lane["load"])
+            let toolLoaded = boolVal(lane["tool_loaded"])
+            let material = cleanString(lane["material"])
+            let filamentName = cleanString(lane["filament_name"])
+            let color = normalizeHexColor(cleanString(lane["color"]))
+
+            guard prep || load || toolLoaded || !material.isEmpty || !filamentName.isEmpty else { continue }
+
+            let mapIdx = parseToolIndex(lane["current_map"]) ?? parseToolIndex(lane["map"])
+            let laneNum = ModelBrowserHTTP.intValue(lane["lane"]) ?? -1
+            let trayId = mapIdx ?? (laneNum > 0 ? laneNum - 1 : idx)
+
+            let resolvedType = !material.isEmpty ? material : (!filamentName.isEmpty ? filamentName : "PLA")
+            let resolvedName: String = {
+                if !filamentName.isEmpty { return filamentName }
+                if !material.isEmpty { return material }
+                return "Slot \(trayId + 1)"
+            }()
+
+            let tray = LoadedTray(
+                trayId: trayId,
+                name: resolvedName,
+                type: resolvedType,
+                colorHex: color,
+                canvasId: 0
+            )
+            trays.append(tray)
+            if toolLoaded || (!currentLoad.isEmpty && laneName.caseInsensitiveCompare(currentLoad) == .orderedSame) {
+                active = tray
+            }
+        }
+
+        guard !trays.isEmpty else { return nil }
+        let sorted = trays.sorted { $0.trayId < $1.trayId }
+        let chosen = active ?? sorted[0]
+        return FilamentInfo(
+            present: true,
+            name: chosen.name,
+            colorHex: chosen.colorHex,
+            trays: sorted
+        )
     }
 
     /// Merges a Moonraker `printer.objects.query` `status` dictionary into a `PrintStatus`.
@@ -580,15 +676,26 @@ public enum LanPrinterClient {
                 let printerInfo = await fetchOptionalJSON("\(base)/printer/info", apiKey: trimmedKey)?["result"] as? [String: Any]
                 let hostname = ModelBrowserHTTP.stringValue(printerInfo?["hostname"]) ?? ""
                 let objects = (await fetchOptionalJSON("\(base)/printer/objects/list", apiKey: trimmedKey)?["result"] as? [String: Any])?["objects"] as? [String] ?? []
-                let isCosmos = hostname.lowercased().contains("cosmos")
-                    || hostname.lowercased().contains("centauri")
-                    || objects.contains(where: { $0.lowercased().contains("cosmos") })
-                let displayName = hostname.isEmpty ? (isCosmos ? "Centauri Carbon (COSMOS)" : "Klipper (\(host))") : hostname
+                let components = serverResult["components"] as? [String] ?? []
+                let isCosmos = components.contains(where: { $0.range(of: "swu", options: .caseInsensitive) != nil })
+                    || hostname.localizedCaseInsensitiveContains("cosmos")
+                    || hostname.localizedCaseInsensitiveContains("centauri")
+                    || objects.contains(where: {
+                        $0.localizedCaseInsensitiveContains("cosmos")
+                            || $0.localizedCaseInsensitiveContains("canvas_filament_sensor")
+                            || $0 == "servo case_servo"
+                            || $0.lowercased().hasPrefix("afc_canvas")
+                    })
+                let isCc2 = hostname.localizedCaseInsensitiveContains("cc2")
+                    || hostname.localizedCaseInsensitiveContains("carbon-2")
+                    || hostname.localizedCaseInsensitiveContains("carbon2")
+                    || hostname.localizedCaseInsensitiveContains("carbon 2")
+                    || objects.contains(where: { $0 == "servo case_servo" || $0 == "canvas_filament_sensor" })
+                let displayName = hostname.isEmpty ? (isCosmos ? (isCc2 ? "Centauri Carbon 2 (COSMOS)" : "Centauri Carbon (COSMOS)") : "Klipper (\(host))") : hostname
                 let model: String = {
-                    if hostname.lowercased().contains("cc2") || hostname.lowercased().contains("carbon 2") {
-                        return "Centauri Carbon 2"
-                    }
-                    if isCosmos { return "Centauri Carbon" }
+                    if isCosmos && isCc2 { return "Centauri Carbon 2 (COSMOS)" }
+                    if isCosmos { return "Centauri Carbon (COSMOS)" }
+                    if isCc2 { return "Centauri Carbon 2" }
                     return "Klipper / Moonraker"
                 }()
                 return DiscoveredPrinter(
@@ -853,6 +960,34 @@ public enum LanPrinterClient {
               let status = result["status"] as? [String: Any]
         else { return nil }
         return LanStatusMerger.mergeMoonrakerStatus(base: base, status: status)
+    }
+
+    /// Queries COSMOS CANVAS / AFC lanes from Moonraker (`/printer/objects/list` + `/printer/objects/query`).
+    public static func queryMoonrakerAfcFilament(printer: ConnectedPrinter) async -> FilamentInfo? {
+        guard let ip = printer.ip, !ip.isEmpty else { return nil }
+        let baseUrl = baseURL(host: ip, port: printer.port)
+        guard let listObj = await fetchOptionalJSON("\(baseUrl)/printer/objects/list", apiKey: printer.apiKey),
+              let listResult = listObj["result"] as? [String: Any],
+              let objects = listResult["objects"] as? [String]
+        else { return nil }
+
+        let laneObjects = objects
+            .filter { LanStatusMerger.isAfcLaneObject($0) }
+            .sorted { a, b in
+                let na = Int(a.split(whereSeparator: { !$0.isNumber }).last ?? "") ?? Int.max
+                let nb = Int(b.split(whereSeparator: { !$0.isNumber }).last ?? "") ?? Int.max
+                return na != nb ? na < nb : a < b
+            }
+        guard !laneObjects.isEmpty else { return nil }
+
+        let queryKeys = (["AFC"] + laneObjects)
+            .map { $0.replacingOccurrences(of: " ", with: "%20") }
+            .joined(separator: "&")
+        guard let qObj = await fetchOptionalJSON("\(baseUrl)/printer/objects/query?\(queryKeys)", apiKey: printer.apiKey),
+              let qResult = qObj["result"] as? [String: Any],
+              let status = qResult["status"] as? [String: Any]
+        else { return nil }
+        return LanStatusMerger.parseMoonrakerAfcFilament(status: status, laneObjects: laneObjects)
     }
 
     public static func levelBedMoonraker(printer: ConnectedPrinter) async {
