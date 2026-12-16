@@ -14,6 +14,10 @@ enum class WhatsNewIcon {
     PRINTABLES_SIGN_IN,
     SLICE_WITHOUT_PRINTER,
     FLUSH_COLOURS,
+    MULTI_PRINTER_LAN,
+    MULTI_VENDOR_PROFILES,
+    LIVE_TEMP_SPEED,
+    CAMERA_AND_SIGNIN,
 }
 
 data class WhatsNewEntry(
@@ -46,6 +50,47 @@ object WhatsNewCatalog {
 
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
+            WhatsNewEntry(
+                versionCode = 82,
+                versionLabel = "v1.20",
+                title = "Multi-Printer Wi-Fi Support",
+                description =
+                    "Connect directly over Wi-Fi to Bambu Lab, Creality OS, PrusaLink, FlashForge, Anycubic, " +
+                        "OctoPrint, and Klipper/Moonraker printers including Snapmaker U1.",
+                icon = WhatsNewIcon.MULTI_PRINTER_LAN,
+                badge = "NEW",
+            ),
+            WhatsNewEntry(
+                versionCode = 82,
+                versionLabel = "v1.20",
+                title = "Multi-Vendor Slicer Profiles",
+                description =
+                    "Bundled OrcaSlicer profiles for Snapmaker U1, Bambu Lab, Creality, Prusa, FlashForge, " +
+                        "Anycubic, Voron, Qidi, and Generic Klipper — with a searchable Slicer profile picker " +
+                        "and accurate nozzle sizes on the Printer tab and Print setup.",
+                icon = WhatsNewIcon.MULTI_VENDOR_PROFILES,
+                badge = "NEW",
+            ),
+            WhatsNewEntry(
+                versionCode = 82,
+                versionLabel = "v1.20",
+                title = "Custom Temps & Live Speed",
+                description =
+                    "Dial in exact custom nozzle and bed temperatures during a print or in slice settings, " +
+                        "and adjust print speed percentage live without pausing.",
+                icon = WhatsNewIcon.LIVE_TEMP_SPEED,
+                badge = "NEW",
+            ),
+            WhatsNewEntry(
+                versionCode = 82,
+                versionLabel = "v1.20",
+                title = "Klipper Cameras & MakerWorld 2FA",
+                description =
+                    "Live camera feeds now work across Snapmaker U1 and Klipper/Moonraker setups, and " +
+                        "MakerWorld sign-in smoothly handles CAPTCHA challenges and 2FA codes.",
+                icon = WhatsNewIcon.CAMERA_AND_SIGNIN,
+                badge = "IMPROVED",
+            ),
             WhatsNewEntry(
                 versionCode = 79,
                 versionLabel = "v1.19",

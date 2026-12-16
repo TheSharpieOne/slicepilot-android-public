@@ -41,6 +41,30 @@ class WhatsNewCatalogTest {
     }
 
     @Test
+    fun upgradeFrom1192To1200ShowsMultiPrinterReleaseHighlights() {
+        val result =
+            WhatsNewCatalog.resolve(
+                currentVersionCode = 82,
+                currentVersionName = "1.20.0-android",
+                previousVersionCode = 81,
+                previousVersionName = "1.19.2-android",
+                isUpgradedFromUntrackedVersion = false,
+            )
+        assertNotNull(result)
+        assertEquals("1.20.0", result!!.currentVersionName)
+        assertEquals(listOf(82, 82, 82, 82), result.entries.map { it.versionCode })
+        assertEquals(
+            listOf(
+                WhatsNewIcon.MULTI_PRINTER_LAN,
+                WhatsNewIcon.MULTI_VENDOR_PROFILES,
+                WhatsNewIcon.LIVE_TEMP_SPEED,
+                WhatsNewIcon.CAMERA_AND_SIGNIN,
+            ),
+            result.entries.map { it.icon },
+        )
+    }
+
+    @Test
     fun upgradeFrom1183To1190ShowsFlushControls() {
         val result =
             WhatsNewCatalog.resolve(

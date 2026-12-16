@@ -26,10 +26,14 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -300,4 +304,8 @@ private fun WhatsNewIcon.toVector(): ImageVector =
         WhatsNewIcon.PRINTABLES_SIGN_IN -> Icons.Filled.CloudDownload
         WhatsNewIcon.SLICE_WITHOUT_PRINTER -> Icons.Filled.ContentCut
         WhatsNewIcon.FLUSH_COLOURS -> Icons.Filled.Palette
+        WhatsNewIcon.MULTI_PRINTER_LAN -> Icons.Filled.Wifi
+        WhatsNewIcon.MULTI_VENDOR_PROFILES -> Icons.Filled.Print
+        WhatsNewIcon.LIVE_TEMP_SPEED -> Icons.Filled.Speed
+        WhatsNewIcon.CAMERA_AND_SIGNIN -> Icons.Filled.Videocam
     }

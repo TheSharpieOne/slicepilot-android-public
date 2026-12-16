@@ -1,5 +1,6 @@
 # Play Store listing
 
+**v1.20.0 (82) is on the internal track since 2026-12-16** (Play edit `11141011561869973472`, bundle sha1 `c7d5ca349b890313451221c6ab8190e4b1f2deb9`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds multi-printer LAN protocols for Bambu Lab, Creality OS, PrusaLink, FlashForge, Anycubic, OctoPrint, and Klipper/Moonraker, bundles 10 new OrcaSlicer vendor profiles including Snapmaker U1 with searchable Slicer profile picker and multi-vendor bed-volume/nozzle selectors, adds custom nozzle/bed temperature controls and live print speed adjustments, fixes Snapmaker U1 / Klipper live cameras, and adds interactive MakerWorld CAPTCHA & 2FA sign-in).
 **v1.18.0 (75) went to production at 100 % on 2026-12-10** (Play edit `01047939358864430724`, `inAppUpdatePriority: 3` flexible; internal upload edit `17757318454645405888`, bundle sha1 `32c337b791a0e3170926153966f9978c46b3ecd1`; tag `v1.18.0`, GitHub release; production users jump from v1.16.0 (73), so the What's new dialog shows both the v1.18 and v1.17 entries).
 **v1.18.0 (75) is on the internal track since 2026-12-10** (Play edit `17757318454645405888`, bundle sha1 `32c337b791a0e3170926153966f9978c46b3ecd1`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds slicing and saving G-code without a printer ("Just slice it"), a first-launch "Which printer do you have?" question that sets the slicing profile, one-tap Google/Facebook reconnect after an Elegoo Cloud session ends, CC1 LAN monitor reconnect with backoff, and fixes for the single-filament prime-tower out-of-bounds read and the ASCII STL `freopen` abort, on top of v1.17.0's curved-surface text).
 **v1.15.3 (72) went to production at 100 % on 2026-12-07** (Play edit `00956721343778823951`, `inAppUpdatePriority: 3` flexible; internal upload edit `07002329772062427339`, bundle sha1 `16865ba36d48d6b892830ea589ca47476ca3e5fe`, ProGuard mapping + Play native symbols + Crashlytics NDK symbols uploaded; adds Firebase Remote Config runtime overrides for Elegoo Cloud `clientId`, MQTT prefix, and Agora source with throttled emergency refresh on session eviction, on top of v1.15.2's web `account` session slot, Android MQTT client ID, and Connect Wi-Fi tip).
@@ -91,6 +92,12 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 - Open STL/3MF files directly from your Files app
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
+
+## What's new (1.20.0)
+• Added LAN support for Bambu Lab, Creality OS, PrusaLink, FlashForge, Anycubic, OctoPrint, and Klipper/Moonraker printers
+• Bundled OrcaSlicer profiles for Snapmaker U1, Bambu Lab, Creality, Prusa, FlashForge, Anycubic, Voron, Qidi, and Generic Klipper, plus a searchable Slicer profile picker
+• Added custom nozzle & bed temperature controls and live print speed adjustments
+• Fixed Snapmaker U1 / Klipper live cameras and added interactive MakerWorld CAPTCHA & 2FA sign-in
 
 ## What's new (1.19.2)
 • Fixed missing filaments on Centauri Carbon 2 Canvas when a spool is actively loaded or printing, and kept Canvas trays intact during live status updates
