@@ -57,13 +57,13 @@ object CosmosGcodeOverrides {
 
                     hasRemap ->
                         buildConditionalExpr(
-                            variable = "initial_no_support_extruder",
+                            variable = "initial_extruder",
                             slots = validSlots,
                             valuePrefix = "",
-                            fallback = "[initial_no_support_extruder]",
+                            fallback = "[initial_extruder]",
                         )
 
-                    else -> "[initial_no_support_extruder]"
+                    else -> "[initial_extruder]"
                 }
 
             val startLines =

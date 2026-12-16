@@ -51,7 +51,7 @@ class CosmosGcodeOverridesTest {
             )
         assertTrue(ini.contains("exclude_object=1"))
         assertTrue(ini.contains("machine_start_gcode=M104 S0\\nM140 S0\\n"))
-        assertTrue(ini.contains("PRINT_START EXTRUDER={nozzle_temperature_initial_layer[initial_extruder]} BED=[bed_temperature_initial_layer_single] CHAMBER={chamber_temperature[initial_extruder]} TOOL=[initial_no_support_extruder]"))
+        assertTrue(ini.contains("PRINT_START EXTRUDER={nozzle_temperature_initial_layer[initial_extruder]} BED=[bed_temperature_initial_layer_single] CHAMBER={chamber_temperature[initial_extruder]} TOOL=[initial_extruder]"))
         assertTrue(ini.contains("machine_end_gcode=PRINT_END"))
         assertTrue(ini.contains("change_filament_gcode=M600"))
         assertTrue(ini.contains("filament_start_gcode=\"\""))
@@ -90,7 +90,7 @@ class CosmosGcodeOverridesTest {
                 ),
                 filamentCount = 2,
             )
-        assertTrue(ini.contains("TOOL={if initial_no_support_extruder == 0}2{elsif initial_no_support_extruder == 1}0{else}[initial_no_support_extruder]{endif}"))
+        assertTrue(ini.contains("TOOL={if initial_extruder == 0}2{elsif initial_extruder == 1}0{else}[initial_extruder]{endif}"))
         assertTrue(ini.contains("{if next_extruder == 0}T2{elsif next_extruder == 1}T0{else}T[next_extruder]{endif} PURGE_LENGTH=[flush_length]"))
         assertTrue(ini.contains("purge_in_prime_tower=0"))
         assertTrue(ini.contains("filament_start_gcode=\"\";\"\""))

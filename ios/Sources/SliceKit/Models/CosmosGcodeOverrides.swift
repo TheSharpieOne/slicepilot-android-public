@@ -51,13 +51,13 @@ public enum CosmosGcodeOverrides {
             initialToolExpr = "\(validSlots[0].trayId)"
         } else if hasRemap {
             initialToolExpr = buildConditionalExpr(
-                variable: "initial_no_support_extruder",
+                variable: "initial_extruder",
                 slots: validSlots,
                 valuePrefix: "",
-                fallback: "[initial_no_support_extruder]"
+                fallback: "[initial_extruder]"
             )
         } else {
-            initialToolExpr = "[initial_no_support_extruder]"
+            initialToolExpr = "[initial_extruder]"
         }
 
         let startLines = [

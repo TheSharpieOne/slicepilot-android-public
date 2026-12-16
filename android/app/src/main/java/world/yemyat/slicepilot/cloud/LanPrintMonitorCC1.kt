@@ -43,7 +43,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
         .pingInterval(20, TimeUnit.SECONDS)
         .connectTimeout(6, TimeUnit.SECONDS)
         .build()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _status = MutableStateFlow<PrintStatus?>(null)
     override val status: StateFlow<PrintStatus?> = _status.asStateFlow()
 
@@ -53,6 +53,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
     private var reconnectJob: Job? = null
     @Volatile private var running = false
     @Volatile private var currentIp = ""
+    @Volatile internal var wsPort: Int = CC1_WS_PORT
     private var mainboardId = ""
 
     // Canvas/AMS filament (Cmd 324 GET_CANVAS_STATUS; the SDK enables it for
@@ -116,7 +117,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
         try {
             ws?.close(1000, null)
         } catch (_: Exception) {}
-        val request = Request.Builder().url("ws://$ip:$CC1_WS_PORT/websocket").build()
+        val request = Request.Builder().url("ws://$ip:$wsPort/websocket").build()
         val socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 // A handshake that finishes after connectOnce gave up, or after shutdown(),
@@ -582,6 +583,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
             ip: String,
             mainboard: String,
             timeoutMs: Long = 10_000,
+            wsPort: Int = CC1_WS_PORT,
         ): FilamentInfo? = withContext(Dispatchers.IO) {
             val client = oneShotHttp
             val done = CompletableDeferred<FilamentInfo?>()
@@ -603,7 +605,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
                 webSocket?.send(msg.toString())
             }
             webSocket = client.newWebSocket(
-                Request.Builder().url("ws://$ip:$CC1_WS_PORT/websocket").build(),
+                Request.Builder().url("ws://$ip:$wsPort/websocket").build(),
                 object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         sendCmd(CMD_GET_ATTRIBUTES)
