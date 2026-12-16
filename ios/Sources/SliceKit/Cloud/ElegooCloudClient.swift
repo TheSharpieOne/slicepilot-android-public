@@ -14,12 +14,29 @@ public struct CloudPrinter: Hashable, Identifiable, Sendable {
     public let name: String
     public let model: String
     public let online: Bool
+    public let provider: CloudProvider
+    public let nozzleDiameter: Float?
+    public let accessCode: String
+    public let modelCode: String
 
-    public init(id: String, name: String, model: String, online: Bool) {
+    public init(
+        id: String,
+        name: String,
+        model: String,
+        online: Bool,
+        provider: CloudProvider = .elegoo,
+        nozzleDiameter: Float? = nil,
+        accessCode: String = "",
+        modelCode: String = ""
+    ) {
         self.id = id
         self.name = name
         self.model = model
         self.online = online
+        self.provider = provider
+        self.nozzleDiameter = nozzleDiameter
+        self.accessCode = accessCode
+        self.modelCode = modelCode
     }
 
     public func toConnectedPrinter() -> ConnectedPrinter {
@@ -30,7 +47,10 @@ public struct CloudPrinter: Hashable, Identifiable, Sendable {
             online: online,
             isLocal: false,
             ip: nil,
-            serial: id
+            serial: id,
+            cloudProvider: provider,
+            nozzleDiameter: nozzleDiameter,
+            modelCode: modelCode
         )
     }
 }

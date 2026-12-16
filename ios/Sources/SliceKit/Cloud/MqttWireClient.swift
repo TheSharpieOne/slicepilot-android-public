@@ -321,6 +321,8 @@ public enum MqttTransportEndpoint: Sendable {
     case tcp(host: String, port: UInt16)
     /// TLSv1.2 MQTT accepting LAN self-signed certs (Bambu Lab :8883, Anycubic LAN :9883).
     case tls(host: String, port: UInt16)
+    /// System-CA verified TLS MQTT (Bambu Lab Cloud `us.mqtt.bambulab.com:8883` / `cn.mqtt.bambulab.com:8883`).
+    case tlsVerified(host: String, port: UInt16)
     /// WebSocket MQTT (`wss://` or `ws://`, used by Elegoo Cloud MQTT).
     case webSocket(url: URL)
 }
@@ -370,9 +372,11 @@ public final class MqttWireClient: @unchecked Sendable {
     public func connect(timeoutSeconds: TimeInterval = 10) async throws {
         switch endpoint {
         case .tcp(let host, let port):
-            try await openTCP(host: host, port: port, useTLS: false, timeoutSeconds: timeoutSeconds)
+            try await openTCP(host: host, port: port, useTLS: false, verifyTLS: false, timeoutSeconds: timeoutSeconds)
         case .tls(let host, let port):
-            try await openTCP(host: host, port: port, useTLS: true, timeoutSeconds: timeoutSeconds)
+            try await openTCP(host: host, port: port, useTLS: true, verifyTLS: false, timeoutSeconds: timeoutSeconds)
+        case .tlsVerified(let host, let port):
+            try await openTCP(host: host, port: port, useTLS: true, verifyTLS: true, timeoutSeconds: timeoutSeconds)
         case .webSocket(let url):
             try openWebSocket(url: url)
         }
@@ -481,7 +485,7 @@ public final class MqttWireClient: @unchecked Sendable {
 
     // MARK: - Transport open & send
 
-    private func openTCP(host: String, port: UInt16, useTLS: Bool = false, timeoutSeconds: TimeInterval) async throws {
+    private func openTCP(host: String, port: UInt16, useTLS: Bool = false, verifyTLS: Bool = false, timeoutSeconds: TimeInterval) async throws {
         guard !host.isEmpty, let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw MqttClientError.invalidEndpoint("\(host):\(port)")
         }
@@ -494,19 +498,21 @@ public final class MqttWireClient: @unchecked Sendable {
             let tls = NWProtocolTLS.Options()
             let so = tls.securityProtocolOptions
             sec_protocol_options_set_min_tls_protocol_version(so, .TLSv12)
-            sec_protocol_options_set_max_tls_protocol_version(so, .TLSv12)
-            sec_protocol_options_set_verify_block(so, { _, trust, done in
-                let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
-                if let chain = SecTrustCopyCertificateChain(secTrust) as? [SecCertificate],
-                   let leaf = chain.first
-                {
-                    var name: CFString?
-                    if SecCertificateCopyCommonName(leaf, &name) == errSecSuccess, let n = name as String? {
-                        cnBox.set(n)
+            if !verifyTLS {
+                sec_protocol_options_set_max_tls_protocol_version(so, .TLSv12)
+                sec_protocol_options_set_verify_block(so, { _, trust, done in
+                    let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
+                    if let chain = SecTrustCopyCertificateChain(secTrust) as? [SecCertificate],
+                       let leaf = chain.first
+                    {
+                        var name: CFString?
+                        if SecCertificateCopyCommonName(leaf, &name) == errSecSuccess, let n = name as String? {
+                            cnBox.set(n)
+                        }
                     }
-                }
-                done(true)
-            }, DispatchQueue.global(qos: .userInitiated))
+                    done(true)
+                }, DispatchQueue.global(qos: .userInitiated))
+            }
             params = NWParameters(tls: tls, tcp: tcp)
         } else {
             params = NWParameters(tls: nil, tcp: tcp)

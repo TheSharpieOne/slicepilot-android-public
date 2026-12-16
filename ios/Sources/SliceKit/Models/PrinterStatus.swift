@@ -47,6 +47,11 @@ public enum PrinterProtocol: String, Hashable, Sendable, CaseIterable {
     }
 }
 
+public enum CloudProvider: String, Hashable, Codable, Sendable {
+    case elegoo = "ELEGOO"
+    case bambu = "BAMBU"
+}
+
 public struct ConnectedPrinter: Hashable, Identifiable, Sendable {
     public let id: String
     public let name: String
@@ -61,11 +66,18 @@ public struct ConnectedPrinter: Hashable, Identifiable, Sendable {
     public var port: Int
     public var lanProtocol: PrinterProtocol
     public var apiKey: String
+    public var cloudProvider: CloudProvider
+    public var nozzleDiameter: Float?
+    public var modelCode: String
 
     /// Cloud serial, the key the filament and status maps are actually indexed by.
     /// `AppViewModel.ConnectedPrinter.serial` — Kotlin looks filament up by `id`, then `serial`,
     /// then `ip`, which is why the port needs the field even though no row prints it.
     public var serial: String?
+
+    public var isBambuCloud: Bool {
+        !isLocal && cloudProvider == .bambu
+    }
 
     public init(
         id: String,
@@ -77,7 +89,10 @@ public struct ConnectedPrinter: Hashable, Identifiable, Sendable {
         serial: String? = nil,
         port: Int = 80,
         lanProtocol: PrinterProtocol = .moonraker,
-        apiKey: String = ""
+        apiKey: String = "",
+        cloudProvider: CloudProvider = .elegoo,
+        nozzleDiameter: Float? = nil,
+        modelCode: String = ""
     ) {
         self.id = id
         self.name = name
@@ -89,6 +104,9 @@ public struct ConnectedPrinter: Hashable, Identifiable, Sendable {
         self.port = port
         self.lanProtocol = lanProtocol
         self.apiKey = apiKey
+        self.cloudProvider = cloudProvider
+        self.nozzleDiameter = nozzleDiameter
+        self.modelCode = modelCode
     }
 }
 

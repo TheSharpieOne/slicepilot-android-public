@@ -16,11 +16,20 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.SecureRandom
 
+enum class CloudProvider {
+    ELEGOO,
+    BAMBU,
+}
+
 data class CloudPrinter(
     val id: String,
     val name: String,
     val model: String,
     val online: Boolean,
+    val provider: CloudProvider = CloudProvider.ELEGOO,
+    val nozzleDiameter: Float? = null,
+    val accessCode: String = "",
+    val modelCode: String = "",
 )
 
 class CloudUser(

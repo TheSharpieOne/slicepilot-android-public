@@ -271,7 +271,14 @@ data class ConnectedPrinter(
     val serial: String? = null,
     val cloudPrinter: CloudPrinter? = null,
     val lanPrinter: world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter? = null,
-)
+    val cloudProvider: world.yemyat.slicepilot.cloud.CloudProvider = world.yemyat.slicepilot.cloud.CloudProvider.ELEGOO,
+) {
+    val isBambuCloud: Boolean
+        get() =
+            !isLocal &&
+                (cloudProvider == world.yemyat.slicepilot.cloud.CloudProvider.BAMBU ||
+                    cloudPrinter?.provider == world.yemyat.slicepilot.cloud.CloudProvider.BAMBU)
+}
 
 fun CloudPrinter.toConnectedPrinter(): ConnectedPrinter =
     ConnectedPrinter(
@@ -280,7 +287,9 @@ fun CloudPrinter.toConnectedPrinter(): ConnectedPrinter =
         model = this.model,
         online = this.online,
         isLocal = false,
+        serial = this.id,
         cloudPrinter = this,
+        cloudProvider = this.provider,
     )
 
 fun world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter.toConnectedPrinter(): ConnectedPrinter =

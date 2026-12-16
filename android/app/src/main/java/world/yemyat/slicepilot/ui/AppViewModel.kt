@@ -778,6 +778,33 @@ class AppViewModel(
 
     private val _printers = MutableStateFlow<List<CloudPrinter>>(emptyList())
     val printers: StateFlow<List<CloudPrinter>> = _printers.asStateFlow()
+
+    // ---- Bambu Lab Cloud ----
+    val bambuCloud = world.yemyat.slicepilot.cloud.BambuCloudClient(prefs)
+    private val bambuCloudMqtt = world.yemyat.slicepilot.cloud.BambuCloudMqttManager()
+    private val bambuCloudPrint = world.yemyat.slicepilot.cloud.BambuCloudPrintManager(bambuCloud)
+    private var bambuCloudLoopbackServer: world.yemyat.slicepilot.repo.BambuLoopbackServer? = null
+
+    private val _bambuPrinters = MutableStateFlow<List<CloudPrinter>>(emptyList())
+    val bambuPrinters: StateFlow<List<CloudPrinter>> = _bambuPrinters.asStateFlow()
+    private val _bambuCloudLoggedIn = MutableStateFlow(bambuCloud.isLoggedIn)
+    val bambuCloudLoggedIn: StateFlow<Boolean> = _bambuCloudLoggedIn.asStateFlow()
+    private val _bambuCloudSigningIn = MutableStateFlow(false)
+    val bambuCloudSigningIn: StateFlow<Boolean> = _bambuCloudSigningIn.asStateFlow()
+    private val _bambuCloudNeedsCode = MutableStateFlow(false)
+    val bambuCloudNeedsCode: StateFlow<Boolean> = _bambuCloudNeedsCode.asStateFlow()
+    private val _bambuCloudPendingEmail = MutableStateFlow("")
+    val bambuCloudPendingEmail: StateFlow<String> = _bambuCloudPendingEmail.asStateFlow()
+    private val _bambuCloudPendingTfaKey = MutableStateFlow("")
+    val bambuCloudPendingTfaKey: StateFlow<String> = _bambuCloudPendingTfaKey.asStateFlow()
+    private val _bambuCloudNeedsWebChallenge = MutableStateFlow(false)
+    val bambuCloudNeedsWebChallenge: StateFlow<Boolean> = _bambuCloudNeedsWebChallenge.asStateFlow()
+    private val _bambuCloudError = MutableStateFlow<String?>(null)
+    val bambuCloudError: StateFlow<String?> = _bambuCloudError.asStateFlow()
+    private val _bambuCloudRegion = MutableStateFlow(bambuCloud.region)
+    val bambuCloudRegion: StateFlow<String> = _bambuCloudRegion.asStateFlow()
+    private val _bambuCloudUser = MutableStateFlow(bambuCloud.displayName.ifBlank { bambuCloud.email })
+    val bambuCloudUser: StateFlow<String> = _bambuCloudUser.asStateFlow()
     private val _cloudMessage = MutableStateFlow<String?>(null)
     val cloudMessage: StateFlow<String?> = _cloudMessage.asStateFlow()
     private val _cloudReconnectNeeded = MutableStateFlow(false)
@@ -1003,7 +1030,7 @@ class AppViewModel(
 
     /**
      * Cloud prints: snapshot the last reported status, then follow live cloud MQTT
-     * updates for the printer (the cloud relays the same CC2 status schema).
+     * updates for the printer (Elegoo Cloud or Bambu Lab Cloud).
      */
     private fun startCloudPrintMonitoring(
         sp: ConnectedPrinter,
@@ -1011,6 +1038,10 @@ class AppViewModel(
     ) {
         val serial = sp.cloudPrinter?.id ?: sp.id
         if (serial.isBlank()) return
+        if (sp.isBambuCloud) {
+            startBambuCloudMonitoring(serial, justStarted)
+            return
+        }
         // Already actively monitoring this exact printer: reuse the running monitor
         // instead of tearing it down and flashing "Connecting…".
         if (!justStarted && cloudMonitorJob?.isActive == true && monitoredCloudSerial == serial) {
@@ -1213,6 +1244,10 @@ class AppViewModel(
             _printStatus.update { it?.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.PAUSED) }
         } else if (selectedPrinter?.isLocal == true) {
             activeLanMonitor.pausePrint()
+        } else if (selectedPrinter?.isBambuCloud == true) {
+            val serial = selectedPrinter?.cloudPrinter?.id ?: selectedPrinter?.id ?: return
+            _printStatus.update { it?.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.PAUSING) }
+            bambuCloudMqtt.pausePrint(serial)
         } else {
             cloudControl(1021, { it == world.yemyat.slicepilot.cloud.PrintJobState.PAUSED }) {
                 it.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.PAUSING)
@@ -1236,6 +1271,10 @@ class AppViewModel(
             _printStatus.update { it?.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.PRINTING) }
         } else if (selectedPrinter?.isLocal == true) {
             activeLanMonitor.resumePrint()
+        } else if (selectedPrinter?.isBambuCloud == true) {
+            val serial = selectedPrinter?.cloudPrinter?.id ?: selectedPrinter?.id ?: return
+            _printStatus.update { it?.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.RESUMING) }
+            bambuCloudMqtt.resumePrint(serial)
         } else {
             cloudControl(1023, { it == world.yemyat.slicepilot.cloud.PrintJobState.PRINTING }) {
                 it.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.RESUMING)
@@ -1257,6 +1296,10 @@ class AppViewModel(
             _printStatus.update { it?.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.STOPPED) }
         } else if (selectedPrinter?.isLocal == true) {
             activeLanMonitor.stopPrint()
+        } else if (selectedPrinter?.isBambuCloud == true) {
+            val serial = selectedPrinter?.cloudPrinter?.id ?: selectedPrinter?.id ?: return
+            _printStatus.update { it?.copy(state = world.yemyat.slicepilot.cloud.PrintJobState.STOPPING) }
+            bambuCloudMqtt.stopPrint(serial)
         } else {
             cloudControl(
                 1022,
@@ -1341,6 +1384,7 @@ class AppViewModel(
             .putString("print_session_protocol", protocol.name)
             .putInt("print_session_port", port)
             .putString("print_session_cloud_id", sp.cloudPrinter?.id ?: sp.id)
+            .putString("print_session_cloud_provider", sp.cloudProvider.name)
             .apply()
         val nextPlate = NextPlateStore.computeNext(modelPath, _modelPlates.value, _selectedPlateIndex.value)
         _nextPlateAfterPrint.value = nextPlate
@@ -1378,11 +1422,25 @@ class AppViewModel(
         val name = prefs.getString("print_session_name", "Centauri Carbon 2").orEmpty()
         if (prefs.getString("print_session_type", "lan") == "cloud") {
             val cloudId = prefs.getString("print_session_cloud_id", "").orEmpty()
-            if (_printers.value.isEmpty()) refreshPrinters()
+            val providerName = prefs.getString("print_session_cloud_provider", null)
+            val isBambu = providerName == world.yemyat.slicepilot.cloud.CloudProvider.BAMBU.name
             val cp =
-                _printers.value.firstOrNull { it.id == cloudId }
-                    ?: _printers.value.firstOrNull { it.name == name }
-                    ?: return false
+                if (isBambu) {
+                    if (_bambuPrinters.value.isEmpty() && bambuCloud.isLoggedIn) {
+                        when (val r = bambuCloud.listPrinters()) {
+                            is CloudResult.Ok -> _bambuPrinters.value = r.value
+                            is CloudResult.Err -> Unit
+                        }
+                    }
+                    _bambuPrinters.value.firstOrNull { it.id == cloudId }
+                        ?: _bambuPrinters.value.firstOrNull { it.name == name }
+                        ?: return false
+                } else {
+                    if (_printers.value.isEmpty()) refreshPrinters()
+                    _printers.value.firstOrNull { it.id == cloudId }
+                        ?: _printers.value.firstOrNull { it.name == name }
+                        ?: return false
+                }
             val sp = cp.toConnectedPrinter()
             _selectedPrinter.value = sp
             _printSim.update { it.copy(progress = 1f, complete = true, message = "Print started on ${sp.name}") }
@@ -1579,6 +1637,9 @@ class AppViewModel(
         if (_demoMode.value) return
         if (sp.isLocal) {
             activeLanMonitor.setTemperature(extruder, bed)
+        } else if (sp.isBambuCloud) {
+            val serial = sp.cloudPrinter?.id ?: sp.id
+            bambuCloudMqtt.setTemperature(serial, extruder, bed)
         } else {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id } ?: return
             val params = org.json.JSONObject()
@@ -1602,6 +1663,9 @@ class AppViewModel(
     /** Preset speed percentages for the active printer's speed modes. */
     fun speedModePresets(): List<Pair<String, Int>> {
         val sp = selectedPrinter
+        if (sp?.isBambuCloud == true) {
+            return listOf("Silent" to 50, "Standard" to 100, "Sport" to 124, "Ludicrous" to 166)
+        }
         val proto = if (sp?.isLocal == true) sp.lanPrinter?.protocol else null
         return when (proto) {
             world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP ->
@@ -1657,6 +1721,9 @@ class AppViewModel(
         if (_demoMode.value) return
         if (sp.isLocal) {
             activeLanMonitor.setPrintSpeed(mode = clamped, percent = null)
+        } else if (sp.isBambuCloud) {
+            val serial = sp.cloudPrinter?.id ?: sp.id
+            bambuCloudMqtt.setPrintSpeed(serial, mode = clamped)
         } else {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id } ?: return
             viewModelScope.launch {
@@ -1743,6 +1810,9 @@ class AppViewModel(
         if (_demoMode.value) return
         if (sp.isLocal) {
             activeLanMonitor.setLight(on)
+        } else if (sp.isBambuCloud) {
+            val serial = sp.cloudPrinter?.id ?: sp.id
+            bambuCloudMqtt.setLight(serial, on)
         } else {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id } ?: return
             lightCommandJob?.cancel()
@@ -2546,6 +2616,9 @@ class AppViewModel(
                         stopCamera(preserveError = true)
                     }
                 }
+        } else if (sp.isBambuCloud) {
+            _cameraOn.value = false
+            _cameraError.value = "Live camera is not supported over Bambu Cloud. Use LAN Developer Mode for camera streaming."
         } else {
             if (_printStatus.value?.cameraConnected == false) {
                 _cameraError.value = "No camera detected on this printer"
@@ -2756,6 +2829,9 @@ class AppViewModel(
         if (_demoMode.value) return
         if (sp.isLocal) {
             activeLanMonitor.setFanSpeed(target, speed)
+        } else if (sp.isBambuCloud) {
+            val serial = sp.cloudPrinter?.id ?: sp.id
+            bambuCloudMqtt.setFanSpeed(serial, target, speed)
         } else {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id } ?: return
             viewModelScope.launch {
@@ -3025,6 +3101,39 @@ class AppViewModel(
                                 }
                             }
                             local
+                        } else if (sp.isBambuCloud) {
+                            val cp = sp.cloudPrinter ?: _bambuPrinters.value.firstOrNull { it.id == sp.id }
+                            if (cp == null || !bambuCloud.isLoggedIn) {
+                                ticker.cancel()
+                                failPrint("Sign in to Bambu Lab Cloud to print on ${sp.name}")
+                                return@launch
+                            }
+                            if (!cp.online) {
+                                ticker.cancel()
+                                EventNotifier.trackEvent("print_skipped_printer_offline")
+                                _printSim.update {
+                                    it.copy(
+                                        message = "${sp.name} is offline. Wake it up and try again.",
+                                        failed = true,
+                                        complete = false,
+                                    )
+                                }
+                                return@launch
+                            }
+                            when (
+                                val r =
+                                    bambuCloudPrint.print(
+                                        printer = cp,
+                                        gcode = File(gp),
+                                        slots = slots,
+                                        bedLeveling = _bedLeveling.value,
+                                        estimatedSeconds = _gcodeStats.value?.estimatedSeconds?.toInt() ?: 0,
+                                        estimatedGrams = _gcodeStats.value?.filamentGrams ?: 0f,
+                                    ) { msg -> applyPrintStatus(msg) }
+                            ) {
+                                is CloudResult.Ok -> CloudResult.Ok(Unit)
+                                is CloudResult.Err -> r
+                            }
                         } else {
                             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id }
                             if (cp == null || !cloudLoggedIn) {
@@ -3656,6 +3765,28 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
+            bambuCloudMqtt.filaments.collect { live ->
+                if (live.isNotEmpty()) {
+                    val merged = _filaments.value.toMutableMap()
+                    for ((code, incoming) in live) {
+                        merged[code] = incoming
+                    }
+                    _filaments.value = merged
+                }
+            }
+        }
+        viewModelScope.launch {
+            bambuCloudMqtt.commandError.collect { err ->
+                if (!err.isNullOrBlank()) {
+                    _cloudMessage.value = err
+                    bambuCloudMqtt.clearCommandError()
+                }
+            }
+        }
+        if (bambuCloud.isLoggedIn) {
+            refreshBambuPrinters()
+        }
+        viewModelScope.launch {
             mqtt.onlineStatuses.collect { map ->
                 if (map.isEmpty()) return@collect
                 var changed = false
@@ -3698,17 +3829,17 @@ class AppViewModel(
         }
     }
 
-    /** Printers whose live status the Home print banner probes (CC1/CC2 + COSMOS/Moonraker). */
+    /** Printers whose live status the Home print banner probes (CC1/CC2 + COSMOS/Moonraker + Bambu Cloud). */
     private fun isPrintBannerPrinter(sp: ConnectedPrinter): Boolean =
-        sp.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER ||
+        sp.isBambuCloud ||
+            sp.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER ||
             sp.model.contains("Centauri", true) ||
             sp.model.contains("CC1", true) || sp.model.contains("CC2", true)
 
     /**
-     * Prints started outside SlicePilot (Matrix app / cloud): open the same
-     * idle monitor the device-status view uses for the selected CC1/CC2
-     * printer, so the home print banner shows the live job. Idle monitoring
-     * is dropped when the app is backgrounded, as for the device-status view.
+     * Prints started outside SlicePilot (Matrix app / cloud / Bambu Handy): open the same
+     * idle monitor the device-status view uses for the selected printer, so the home print
+     * banner shows the live job. Idle monitoring is dropped when the app is backgrounded.
      */
     private suspend fun probeSelectedPrinterStatus() {
         if (_demoMode.value) return
@@ -3723,6 +3854,8 @@ class AppViewModel(
         if (sp.isLocal) {
             val lp = sp.lanPrinter ?: _selectedLanPrinter.value ?: return
             startPrintMonitoring(sp, storedAccessCode(lp))
+        } else if (sp.isBambuCloud) {
+            startCloudPrintMonitoring(sp)
         } else {
             var cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id }
             if (cp == null && cloudLoggedIn) {
@@ -3762,13 +3895,22 @@ class AppViewModel(
         auto: Boolean = false,
     ) {
         setDisconnectedByUser(false)
+        val isBambu = p.provider == world.yemyat.slicepilot.cloud.CloudProvider.BAMBU
         _selectedPrinterId.value = p.id
         _selectedPrinter.value = p.toConnectedPrinter()
         prefs
             .edit()
-            .putString("selected_printer_type", "cloud")
+            .putString("selected_printer_type", if (isBambu) "bambu_cloud" else "cloud")
             .putString("cloud_printer_id", p.id)
             .apply()
+        if (isBambu) {
+            p.nozzleDiameter?.takeIf { it > 0f }?.let { d ->
+                val formatted = "%.1f".format(java.util.Locale.US, d)
+                _selectedNozzle.value = formatted
+                prefs.edit().putString("nozzle_size", formatted).apply()
+            }
+            bambuCloudMqtt.setActiveSerial(p.id)
+        }
         recomputeAvailablePrinters()
         syncPrinterProfileToConfig()
         openQueuedPrintSetup()
@@ -3776,7 +3918,7 @@ class AppViewModel(
             EventNotifier.trackEvent(
                 "printer_selected",
                 mapOf(
-                    "type" to "cloud",
+                    "type" to if (isBambu) "bambu_cloud" else "cloud",
                     "model" to p.model,
                     "online" to p.online,
                 ),
@@ -3784,6 +3926,7 @@ class AppViewModel(
             EventNotifier.trackEvent(
                 "cloud_printer_selected",
                 mapOf(
+                    "provider" to p.provider.name.lowercase(),
                     "model" to p.model,
                     "online" to p.online,
                 ),
@@ -5496,8 +5639,11 @@ class AppViewModel(
                             }
                             if (autoPrint) {
                                 val p = selectedPrinter
-                                if (p?.cloudPrinter != null && cloudLoggedIn) {
-                                    sendToPrinter(p.cloudPrinter)
+                                val authed =
+                                    p?.cloudPrinter != null &&
+                                        ((p.isBambuCloud && bambuCloud.isLoggedIn) || (!p.isBambuCloud && cloudLoggedIn))
+                                if (authed) {
+                                    sendToPrinter(p!!.cloudPrinter!!)
                                 } else {
                                     _cloudMessage.value = "Sliced. Connect a printer to print."
                                 }
@@ -5915,7 +6061,8 @@ class AppViewModel(
     }
 
     private fun handleCloudSignedOut(message: String? = null) {
-        val wasCloudSelected = _selectedPrinter.value?.isLocal == false
+        val sel = _selectedPrinter.value
+        val wasCloudSelected = sel != null && !sel.isLocal && !sel.isBambuCloud
         val hadCloudState = wasCloudSelected || _printers.value.isNotEmpty() || cloud.auth.isLoggedIn
         if (!hadCloudState && message.isNullOrBlank()) return
 
@@ -5993,7 +6140,407 @@ class AppViewModel(
                 list.add(cp.toConnectedPrinter())
             }
         }
+        for (bp in _bambuPrinters.value) {
+            val key = "bambu:${bp.id}"
+            if (seen.add(key)) {
+                list.add(bp.toConnectedPrinter())
+            }
+        }
         _availablePrinters.value = list
+    }
+
+    // ---- Bambu Lab Cloud Auth, Printers & Live MQTT ----
+
+    private fun startBambuCloudMonitoring(
+        serial: String,
+        justStarted: Boolean,
+    ) {
+        if (!justStarted && cloudMonitorJob?.isActive == true && monitoredCloudSerial == serial) {
+            bambuCloudMqtt.setActiveSerial(serial)
+            return
+        }
+        EventNotifier.trackEvent("print_monitor_started", mapOf("transport" to "bambu_cloud"))
+        val switchingPrinter = monitoredCloudSerial != null && monitoredCloudSerial != serial
+        if (justStarted || switchingPrinter || _printStatus.value == null) {
+            _printStatus.value =
+                world.yemyat.slicepilot.cloud.PrintStatus(
+                    state = world.yemyat.slicepilot.cloud.PrintJobState.CONNECTING,
+                )
+        }
+        monitoredCloudSerial = serial
+        cloudMonitorJob?.cancel()
+        cloudMonitorJob =
+            viewModelScope.launch {
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                var sawActive = false
+
+                fun freshEnough(state: world.yemyat.slicepilot.cloud.PrintJobState): Boolean {
+                    if (state == world.yemyat.slicepilot.cloud.PrintJobState.PRINTING ||
+                        state == world.yemyat.slicepilot.cloud.PrintJobState.PAUSED
+                    ) {
+                        sawActive = true
+                        return true
+                    }
+                    return !(
+                        justStarted && state.isTerminal && !sawActive &&
+                            android.os.SystemClock.elapsedRealtime() - startedAt < 30_000
+                    )
+                }
+
+                startBambuCloudMqtt(serial)
+                bambuCloudMqtt.printStatuses
+                    .map { it[serial] }
+                    .filterNotNull()
+                    .collect { incoming ->
+                        if (freshEnough(incoming.state)) {
+                            _printStatus.value = applyLightHold(_printStatus.value, incoming)
+                        }
+                    }
+            }
+    }
+
+    private suspend fun startBambuCloudMqtt(activeSerial: String? = null) {
+        if (!bambuCloud.isLoggedIn) return
+        val uid = bambuCloud.resolveUidAndProfile()
+        _bambuCloudUser.value = bambuCloud.displayName.ifBlank { bambuCloud.email }
+        if (uid.isBlank()) return
+        val serials = buildList {
+            addAll(_bambuPrinters.value.map { it.id })
+            if (!activeSerial.isNullOrBlank()) add(activeSerial)
+        }
+        bambuCloudMqtt.start(
+            host = bambuCloud.mqttHost,
+            uid = uid,
+            accessToken = bambuCloud.accessToken,
+            serials = serials,
+        )
+        if (!activeSerial.isNullOrBlank()) {
+            bambuCloudMqtt.setActiveSerial(activeSerial)
+        }
+    }
+
+    fun setBambuCloudRegion(region: String) {
+        bambuCloud.region = region
+        _bambuCloudRegion.value = bambuCloud.region
+        _bambuCloudError.value = null
+    }
+
+    /** Picks up a Bambu session created in MakerWorld (Browse tab) or clears state if signed out. */
+    fun syncBambuAuthFromPrefs() {
+        val loggedIn = bambuCloud.isLoggedIn
+        val changed = _bambuCloudLoggedIn.value != loggedIn
+        _bambuCloudLoggedIn.value = loggedIn
+        _bambuCloudUser.value = bambuCloud.displayName.ifBlank { bambuCloud.email }
+        if (loggedIn && (changed || _bambuPrinters.value.isEmpty())) {
+            refreshBambuPrinters()
+        }
+    }
+
+    fun adoptBambuCloudSession(
+        access: String,
+        refresh: String = "",
+        uid: String = "",
+        email: String = "",
+        name: String = "",
+    ) {
+        if (access.isBlank()) return
+        bambuCloud.adoptSession(access, refresh, uid, email, name)
+        _bambuCloudLoggedIn.value = true
+        _bambuCloudSigningIn.value = false
+        _bambuCloudNeedsCode.value = false
+        _bambuCloudPendingEmail.value = ""
+        _bambuCloudPendingTfaKey.value = ""
+        _bambuCloudNeedsWebChallenge.value = false
+        _bambuCloudError.value = null
+        _bambuCloudUser.value = bambuCloud.displayName.ifBlank { bambuCloud.email }
+        EventNotifier.trackEvent("bambu_cloud_login_success")
+        refreshBambuPrinters()
+    }
+
+    fun bambuCloudLogin(
+        email: String,
+        password: String,
+    ) {
+        if (_bambuCloudSigningIn.value) return
+        _bambuCloudSigningIn.value = true
+        _bambuCloudError.value = null
+        _bambuCloudNeedsWebChallenge.value = false
+        viewModelScope.launch {
+            when (val res = bambuCloud.login(email, password)) {
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.SignedIn -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudLoggedIn.value = true
+                    _bambuCloudNeedsCode.value = false
+                    _bambuCloudPendingEmail.value = ""
+                    _bambuCloudPendingTfaKey.value = ""
+                    _bambuCloudUser.value = bambuCloud.displayName.ifBlank { bambuCloud.email }
+                    EventNotifier.trackEvent("bambu_cloud_login_success", mapOf("method" to "password"))
+                    refreshBambuPrinters()
+                }
+
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.VerifyCodeRequired -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudNeedsCode.value = true
+                    _bambuCloudPendingEmail.value = res.email
+                    _bambuCloudPendingTfaKey.value = ""
+                    _bambuCloudError.value = null
+                }
+
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.TfaRequired -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudNeedsCode.value = true
+                    _bambuCloudPendingEmail.value = res.email
+                    _bambuCloudPendingTfaKey.value = res.tfaKey
+                    _bambuCloudError.value = null
+                }
+
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.CaptchaRequired -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudNeedsCode.value = false
+                    _bambuCloudPendingTfaKey.value = ""
+                    _bambuCloudNeedsWebChallenge.value = true
+                    _bambuCloudError.value = null
+                }
+
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.Error -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudError.value = res.message
+                }
+            }
+        }
+    }
+
+    fun bambuCloudVerifyCode(code: String) {
+        if (_bambuCloudSigningIn.value) return
+        val email = _bambuCloudPendingEmail.value
+        val tfaKey = _bambuCloudPendingTfaKey.value
+        _bambuCloudSigningIn.value = true
+        _bambuCloudError.value = null
+        viewModelScope.launch {
+            val res =
+                if (tfaKey.isNotBlank()) {
+                    bambuCloud.loginWithTfa(email, tfaKey, code)
+                } else {
+                    bambuCloud.loginWithCode(email, code)
+                }
+            when (res) {
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.SignedIn -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudLoggedIn.value = true
+                    _bambuCloudNeedsCode.value = false
+                    _bambuCloudPendingEmail.value = ""
+                    _bambuCloudPendingTfaKey.value = ""
+                    _bambuCloudUser.value = bambuCloud.displayName.ifBlank { bambuCloud.email }
+                    EventNotifier.trackEvent(
+                        "bambu_cloud_login_success",
+                        mapOf("method" to if (tfaKey.isNotBlank()) "tfa" else "email_code"),
+                    )
+                    refreshBambuPrinters()
+                }
+
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.CaptchaRequired -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudNeedsCode.value = false
+                    _bambuCloudPendingTfaKey.value = ""
+                    _bambuCloudNeedsWebChallenge.value = true
+                    _bambuCloudError.value = null
+                }
+
+                is world.yemyat.slicepilot.cloud.BambuCloudClient.LoginResult.Error -> {
+                    _bambuCloudSigningIn.value = false
+                    _bambuCloudError.value = res.message
+                }
+
+                else -> {
+                    _bambuCloudSigningIn.value = false
+                }
+            }
+        }
+    }
+
+    fun bambuCloudSendEmailCode(
+        email: String,
+        onResult: (Boolean, String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            when (val r = bambuCloud.sendEmailVerificationCode(email)) {
+                is CloudResult.Ok -> {
+                    _bambuCloudPendingEmail.value = email.trim()
+                    _bambuCloudPendingTfaKey.value = ""
+                    _bambuCloudNeedsCode.value = true
+                    _bambuCloudError.value = null
+                    onResult(true, null)
+                }
+
+                is CloudResult.Err -> {
+                    _bambuCloudError.value = r.message
+                    onResult(false, r.message)
+                }
+            }
+        }
+    }
+
+    fun bambuCloudCancelVerification() {
+        _bambuCloudNeedsCode.value = false
+        _bambuCloudPendingEmail.value = ""
+        _bambuCloudPendingTfaKey.value = ""
+        _bambuCloudNeedsWebChallenge.value = false
+        _bambuCloudError.value = null
+    }
+
+    fun bambuCloudConsumeWebChallenge() {
+        _bambuCloudNeedsWebChallenge.value = false
+    }
+
+    fun bambuCloudStartGoogleSignIn(context: Context) {
+        if (_bambuCloudSigningIn.value) return
+        bambuCloudLoopbackServer?.close()
+        val server =
+            try {
+                world.yemyat.slicepilot.repo.BambuLoopbackServer { result ->
+                    bambuCloudLoopbackServer = null
+                    viewModelScope.launch {
+                        when (result) {
+                            is world.yemyat.slicepilot.repo.BambuSocialLogin.CallbackResult.Ticket -> {
+                                _bambuCloudSigningIn.value = true
+                                _bambuCloudError.value = null
+                                try {
+                                    val session =
+                                        world.yemyat.slicepilot.repo.BambuSocialLogin.exchangeTicketWithRetry(result.ticket)
+                                    adoptBambuCloudSession(session.accessToken, session.refreshToken, session.uid)
+                                    EventNotifier.trackEvent("bambu_cloud_login_success", mapOf("method" to "google"))
+                                } catch (e: Exception) {
+                                    _bambuCloudSigningIn.value = false
+                                    _bambuCloudError.value = e.message ?: "Bambu Google sign-in failed"
+                                }
+                            }
+
+                            is world.yemyat.slicepilot.repo.BambuSocialLogin.CallbackResult.DirectToken -> {
+                                _bambuCloudSigningIn.value = true
+                                _bambuCloudError.value = null
+                                world.yemyat.slicepilot.repo.BambuSocialLogin.awaitAppReturn()
+                                val uid =
+                                    withContext(Dispatchers.IO) {
+                                        world.yemyat.slicepilot.repo.BambuSocialLogin.fetchProfileUid(result.accessToken)
+                                    }
+                                adoptBambuCloudSession(result.accessToken, result.refreshToken, uid)
+                                EventNotifier.trackEvent("bambu_cloud_login_success", mapOf("method" to "google"))
+                            }
+
+                            is world.yemyat.slicepilot.repo.BambuSocialLogin.CallbackResult.Error -> {
+                                _bambuCloudSigningIn.value = false
+                                _bambuCloudError.value = result.message
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                _bambuCloudError.value = "Could not start Google sign-in: ${e.message}"
+                return
+            }
+        bambuCloudLoopbackServer = server
+        val authUrl =
+            world.yemyat.slicepilot.repo.BambuSocialLogin.thirdPartySignInUrl(
+                server.baseUrl,
+                world.yemyat.slicepilot.repo.BambuSocialLogin.PROVIDER_GOOGLE,
+            )
+        try {
+            world.yemyat.slicepilot.repo.BambuSocialLogin.armAppReturnSignal()
+            CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(authUrl))
+            EventNotifier.trackEvent("bambu_cloud_social_sign_in_started", mapOf("provider" to "google"))
+        } catch (_: ActivityNotFoundException) {
+            world.yemyat.slicepilot.repo.BambuSocialLogin.notifyAppReturned()
+            server.close()
+            bambuCloudLoopbackServer = null
+            _bambuCloudError.value = "No browser on this device for Google sign-in — use email and password."
+        }
+    }
+
+    fun refreshBambuPrinters() {
+        if (!bambuCloud.isLoggedIn) {
+            _bambuCloudLoggedIn.value = false
+            _bambuPrinters.value = emptyList()
+            recomputeAvailablePrinters()
+            return
+        }
+        viewModelScope.launch {
+            bambuCloud.resolveUidAndProfile()
+            _bambuCloudUser.value = bambuCloud.displayName.ifBlank { bambuCloud.email }
+            when (val r = bambuCloud.listPrinters()) {
+                is CloudResult.Ok -> {
+                    _bambuPrinters.value = r.value
+                    _bambuCloudError.value = null
+                    EventNotifier.trackEvent(
+                        "bambu_cloud_printers_refreshed",
+                        mapOf(
+                            "count" to r.value.size,
+                            "online_count" to r.value.count { it.online },
+                        ),
+                    )
+                    recomputeAvailablePrinters()
+                    val printerType = prefs.getString("selected_printer_type", null)
+                    if (!disconnectedByUser && (_selectedPrinter.value == null || printerType == "bambu_cloud")) {
+                        val savedId = _selectedPrinterId.value
+                        val match =
+                            r.value.firstOrNull { it.id == savedId }
+                                ?: r.value.firstOrNull { it.online }
+                                ?: r.value.firstOrNull()
+                        if (match != null) {
+                            val cur = _selectedPrinter.value
+                            val unchanged =
+                                cur != null &&
+                                    cur.isBambuCloud &&
+                                    cur.id == match.id &&
+                                    cur.name == match.name &&
+                                    cur.model == match.model &&
+                                    cur.online == match.online
+                            if (!unchanged) selectCloudPrinter(match, auto = true)
+                        }
+                    }
+                    startBambuCloudMqtt(_selectedPrinter.value?.takeIf { it.isBambuCloud }?.id)
+                }
+
+                is CloudResult.Err -> {
+                    android.util.Log.w("AppViewModel", "refreshBambuPrinters failed: ${r.message}")
+                    if (bambuCloud.isAuthFailure(r.message)) {
+                        bambuCloudSignOut(message = "Bambu Lab session expired — please sign in again.")
+                    } else {
+                        _bambuCloudError.value = r.message
+                    }
+                }
+            }
+        }
+    }
+
+    fun bambuCloudSignOut(message: String? = "Signed out of Bambu Lab Cloud") {
+        val sel = _selectedPrinter.value
+        val wasBambuSelected = sel?.isBambuCloud == true
+        bambuCloudMqtt.stop()
+        bambuCloudLoopbackServer?.close()
+        bambuCloudLoopbackServer = null
+        _bambuCloudLoggedIn.value = false
+        _bambuCloudSigningIn.value = false
+        _bambuCloudNeedsCode.value = false
+        _bambuCloudPendingEmail.value = ""
+        _bambuCloudPendingTfaKey.value = ""
+        _bambuCloudNeedsWebChallenge.value = false
+        _bambuCloudError.value = null
+        _bambuCloudUser.value = ""
+        _bambuPrinters.value = emptyList()
+        if (wasBambuSelected) {
+            stopPrintMonitoring()
+            _selectedPrinter.value = null
+            _selectedPrinterId.value = null
+            prefs
+                .edit()
+                .remove("cloud_printer_id")
+                .remove("selected_printer_type")
+                .apply()
+        }
+        recomputeAvailablePrinters()
+        viewModelScope.launch { bambuCloud.logout() }
+        EventNotifier.trackEvent("bambu_cloud_sign_out")
+        if (!message.isNullOrBlank()) _cloudMessage.value = message
     }
 
     fun refreshPrinters() {
@@ -6413,9 +6960,28 @@ class AppViewModel(
                 return@launch
             }
             _cloudMessage.value = "Preparing print…"
-            when (val r = cloudPrint.print(printer, File(gp), currentPrintSlots()) { msg -> _cloudMessage.value = msg }) {
+            val printRes =
+                if (printer.provider == world.yemyat.slicepilot.cloud.CloudProvider.BAMBU) {
+                    when (
+                        val r =
+                            bambuCloudPrint.print(
+                                printer = printer,
+                                gcode = File(gp),
+                                slots = currentPrintSlots(),
+                                bedLeveling = _bedLeveling.value,
+                                estimatedSeconds = _gcodeStats.value?.estimatedSeconds?.toInt() ?: 0,
+                                estimatedGrams = _gcodeStats.value?.filamentGrams ?: 0f,
+                            ) { msg -> _cloudMessage.value = msg }
+                    ) {
+                        is CloudResult.Ok -> CloudResult.Ok(Unit)
+                        is CloudResult.Err -> r
+                    }
+                } else {
+                    cloudPrint.print(printer, File(gp), currentPrintSlots()) { msg -> _cloudMessage.value = msg }
+                }
+            when (printRes) {
                 is CloudResult.Ok -> _cloudMessage.value = "Print started on ${printer.name}"
-                is CloudResult.Err -> _cloudMessage.value = r.message
+                is CloudResult.Err -> _cloudMessage.value = printRes.message
             }
         }
     }
@@ -6469,6 +7035,13 @@ class AppViewModel(
                     }
                 }
             }
+        } else if (sp.isBambuCloud) {
+            val cp = sp.cloudPrinter ?: _bambuPrinters.value.firstOrNull { it.id == sp.id }
+            if (cp == null || !bambuCloud.isLoggedIn) {
+                _cloudMessage.value = "Sign in to Bambu Lab Cloud to print on ${sp.name}"
+                return
+            }
+            sendToPrinter(cp)
         } else {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id }
             if (cp == null || !cloudLoggedIn) {
@@ -6482,6 +7055,9 @@ class AppViewModel(
     override fun onCleared() {
         cloudRtc.stop()
         cloudPrint.release()
+        bambuCloudMqtt.stop()
+        bambuCloudLoopbackServer?.close()
+        bambuCloudLoopbackServer = null
         lanPrintMonitor.shutdown()
         lanPrintMonitorCc1.shutdown()
         lanPrintMonitorMoonraker.shutdown()

@@ -397,6 +397,7 @@ class MainActivity : ComponentActivity() {
         androidx.activity.compose.BackHandler(enabled = screen != Screen.Home) { vm.goBack() }
         var showConnect by remember { mutableStateOf(false) }
         var showAddPrinter by remember { mutableStateOf(false) }
+        var showBambuCloudWebSignIn by remember { mutableStateOf(false) }
         var showQrScanner by remember { mutableStateOf(false) }
         var expandedSource by remember { mutableStateOf<world.yemyat.slicepilot.repo.ModelSource?>(null) }
         // The PIN is the only thing worth typing; the machine line keeps the pcode or serial a scan
@@ -846,6 +847,27 @@ class MainActivity : ComponentActivity() {
                     pairingVia = "pin"
                     showAddPrinter = true
                 },
+                onOpenBambuWebSignIn = {
+                    showConnect = false
+                    showBambuCloudWebSignIn = true
+                },
+            )
+        }
+        if (showBambuCloudWebSignIn) {
+            world.yemyat.slicepilot.ui.MakerWorldWebViewScreen(
+                url = vm.bambuCloud.signInPageUrl,
+                onBack = {
+                    showBambuCloudWebSignIn = false
+                    showConnect = true
+                },
+                onSession = { access, refresh, uid ->
+                    vm.adoptBambuCloudSession(access, refresh, uid)
+                    browser.bambuAdoptSession(access, refresh, uid)
+                    showBambuCloudWebSignIn = false
+                    showConnect = true
+                },
+                bannerHint = "Sign in to your Bambu Lab account to connect your printers.",
+                signInMode = true,
             )
         }
         // Pairing lives above the sheet rather than inside it: the QR scanner needs a full-screen

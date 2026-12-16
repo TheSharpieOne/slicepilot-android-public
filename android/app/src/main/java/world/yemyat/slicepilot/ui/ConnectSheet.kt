@@ -73,6 +73,7 @@ private data class PrinterBrand(
 private val supportedPrinterBrands =
     listOf(
         PrinterBrand("elegoo", "Elegoo"),
+        PrinterBrand("bambu", "Bambu Lab"),
     )
 
 private const val ELEGOO_TERMS_URL = "https://www.elegoo.com/pages/terms-of-service"
@@ -84,14 +85,18 @@ fun ConnectSheet(
     vm: AppViewModel,
     onDismiss: () -> Unit,
     onAddPrinter: () -> Unit = {},
+    onOpenBambuWebSignIn: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val printers by vm.printers.collectAsStateWithLifecycle()
+    val bambuPrinters by vm.bambuPrinters.collectAsStateWithLifecycle()
     val filaments by vm.filaments.collectAsStateWithLifecycle()
     val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
 
     var selectedBrand by rememberSaveable {
-        mutableStateOf(supportedPrinterBrands.first().id)
+        mutableStateOf(
+            if (vm.selectedPrinter?.isBambuCloud == true) "bambu" else supportedPrinterBrands.first().id,
+        )
     }
     var selectedTab by rememberSaveable {
         mutableIntStateOf(
@@ -99,9 +104,14 @@ fun ConnectSheet(
         )
     }
 
+    LaunchedEffect(Unit) {
+        vm.syncBambuAuthFromPrefs()
+    }
+
     LaunchedEffect(selectedPrinter) {
-        if (selectedPrinter != null) {
-            selectedBrand = supportedPrinterBrands.first().id
+        val sp = selectedPrinter
+        if (sp != null && !sp.isLocal) {
+            selectedBrand = if (sp.isBambuCloud) "bambu" else "elegoo"
         }
     }
 
@@ -197,34 +207,44 @@ fun ConnectSheet(
             } else {
                 Text("Connect your printer", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Connect your Elegoo printer over Cloud or local Wi-Fi.",
+                    "Connect your printer over Cloud (Elegoo or Bambu Lab) or local Wi-Fi.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
                 )
             }
 
-            if (supportedPrinterBrands.size > 1) {
-                BrandSectionLabel("Printer brand")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    supportedPrinterBrands.forEach { brand ->
-                        FilterChip(
-                            selected = selectedBrand == brand.id,
-                            onClick = { selectedBrand = brand.id },
-                            label = { Text(brand.label) },
+            SegmentedControl(
+                options = listOf("Cloud", "Local Network"),
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+            )
+
+            if (selectedTab == 0) {
+                if (supportedPrinterBrands.size > 1) {
+                    val brandIdx =
+                        supportedPrinterBrands.indexOfFirst { it.id == selectedBrand }.coerceAtLeast(0)
+                    SegmentedControl(
+                        options = supportedPrinterBrands.map { it.label },
+                        selectedIndex = brandIdx,
+                        onSelect = { idx ->
+                            selectedBrand = supportedPrinterBrands[idx].id
+                        },
+                    )
+                }
+
+                when (selectedBrand) {
+                    "bambu" -> {
+                        BambuCloudSection(
+                            vm = vm,
+                            printers = bambuPrinters,
+                            filaments = filaments,
+                            selectedPrinter = selectedPrinter,
+                            onOpenWebSignIn = onOpenBambuWebSignIn,
+                            onSwitchToLocalNetwork = { selectedTab = 1 },
                         )
                     }
-                }
-            }
 
-            when (selectedBrand) {
-                "elegoo" -> {
-                    SegmentedControl(
-                        options = listOf("Cloud", "Local Network"),
-                        selectedIndex = selectedTab,
-                        onSelect = { selectedTab = it },
-                    )
-
-                    if (selectedTab == 0) {
+                    else -> {
                         CloudSection(
                             vm = vm,
                             printers = printers,
@@ -233,22 +253,14 @@ fun ConnectSheet(
                             onAddPrinter = onAddPrinter,
                             onSwitchToLocalNetwork = { selectedTab = 1 },
                         )
-                    } else {
-                        LocalNetworkSection(
-                            vm = vm,
-                            selectedPrinter = selectedPrinter,
-                            filaments = filaments,
-                        )
                     }
                 }
-
-                else -> {
-                    Text(
-                        "More printer brands coming soon.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.sp,
-                    )
-                }
+            } else {
+                LocalNetworkSection(
+                    vm = vm,
+                    selectedPrinter = selectedPrinter,
+                    filaments = filaments,
+                )
             }
 
             Spacer(Modifier.height(16.dp))
@@ -989,7 +1001,7 @@ private fun CloudSection(
             BrandSectionLabel("Cloud printers")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 printers.forEach { p ->
-                    val isSelected = selectedPrinter?.let { !it.isLocal && it.id == p.id } == true
+                    val isSelected = selectedPrinter?.let { !it.isLocal && !it.isBambuCloud && it.id == p.id } == true
                     PrinterRow(
                         p = p,
                         filament = filaments[p.id],
@@ -1017,6 +1029,344 @@ private fun CloudSection(
                 Icon(Icons.Filled.CloudOff, null)
                 Spacer(Modifier.width(6.dp))
                 Text(if (demoMode) "Exit demo" else "Sign out")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BambuCloudSection(
+    vm: AppViewModel,
+    printers: List<CloudPrinter>,
+    filaments: Map<String, world.yemyat.slicepilot.cloud.FilamentInfo>,
+    selectedPrinter: ConnectedPrinter?,
+    onOpenWebSignIn: () -> Unit,
+    onSwitchToLocalNetwork: () -> Unit,
+) {
+    val loggedIn by vm.bambuCloudLoggedIn.collectAsStateWithLifecycle()
+    val signingIn by vm.bambuCloudSigningIn.collectAsStateWithLifecycle()
+    val needsCode by vm.bambuCloudNeedsCode.collectAsStateWithLifecycle()
+    val pendingEmail by vm.bambuCloudPendingEmail.collectAsStateWithLifecycle()
+    val pendingTfaKey by vm.bambuCloudPendingTfaKey.collectAsStateWithLifecycle()
+    val needsWebChallenge by vm.bambuCloudNeedsWebChallenge.collectAsStateWithLifecycle()
+    val error by vm.bambuCloudError.collectAsStateWithLifecycle()
+    val region by vm.bambuCloudRegion.collectAsStateWithLifecycle()
+    val userLabel by vm.bambuCloudUser.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LaunchedEffect(needsWebChallenge) {
+        if (needsWebChallenge) {
+            vm.bambuCloudConsumeWebChallenge()
+            onOpenWebSignIn()
+        }
+    }
+
+    if (!loggedIn) {
+        var email by rememberSaveable { mutableStateOf(vm.bambuCloud.email) }
+        var password by rememberSaveable { mutableStateOf("") }
+        var showPassword by rememberSaveable { mutableStateOf(false) }
+        var code by rememberSaveable { mutableStateOf("") }
+        var sendingCode by remember { mutableStateOf(false) }
+        var codeCooldown by rememberSaveable { mutableIntStateOf(0) }
+
+        LaunchedEffect(codeCooldown) {
+            if (codeCooldown > 0) {
+                delay(1000L)
+                codeCooldown -= 1
+            }
+        }
+
+        Text(
+            "Sign in with your Bambu Lab account to view your printers and print over Bambu Cloud.",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            shape = RoundedCornerShape(Radius.md),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Wifi,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    "Using LAN-Only Developer Mode? Connect directly over Wi-Fi without signing in.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onSwitchToLocalNetwork,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Use Wi-Fi", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        SegmentedControl(
+            options = listOf("Global", "China"),
+            selectedIndex = if (region == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) 1 else 0,
+            onSelect = { idx ->
+                vm.setBambuCloudRegion(
+                    if (idx == 1) {
+                        world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA
+                    } else {
+                        world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_GLOBAL
+                    },
+                )
+            },
+        )
+
+        if (!needsCode) {
+            if (region != world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) {
+                OutlinedButton(
+                    onClick = { vm.bambuCloudStartGoogleSignIn(context) },
+                    enabled = !signingIn,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_google),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("Sign in with Google", fontSize = 16.sp)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    Text(" or ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Bambu Lab email") },
+                singleLine = true,
+                enabled = !signingIn,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                enabled = !signingIn,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions =
+                    KeyboardActions(
+                        onDone = {
+                            if (email.isNotBlank() && password.isNotBlank() && !signingIn) {
+                                vm.bambuCloudLogin(email, password)
+                            }
+                        },
+                    ),
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        Icon(
+                            imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (showPassword) "Hide password" else "Show password",
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!error.isNullOrBlank()) {
+                Text(
+                    error.orEmpty(),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            BrandButton(
+                text = if (signingIn) "Signing in…" else "Sign in",
+                onClick = { vm.bambuCloudLogin(email, password) },
+                enabled = !signingIn && email.isNotBlank() && password.isNotBlank(),
+                loading = signingIn,
+                height = ButtonSize.Large,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BrandButton(
+                text = "Sign in via browser (Apple / Facebook / SSO)",
+                onClick = onOpenWebSignIn,
+                enabled = !signingIn,
+                role = ButtonRole.Secondary,
+                height = ButtonSize.Medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            val isTfa = pendingTfaKey.isNotBlank()
+            Text(
+                if (isTfa) {
+                    "Enter the 6-digit code from your authenticator app for $pendingEmail."
+                } else {
+                    "Enter the 6-digit verification code sent to $pendingEmail."
+                },
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter(Char::isDigit).take(8) },
+                label = { Text(if (isTfa) "Authenticator code" else "Verification code") },
+                placeholder = { Text("6-digit code") },
+                singleLine = true,
+                enabled = !signingIn,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions =
+                    KeyboardActions(
+                        onDone = {
+                            if (code.length >= 6 && !signingIn) {
+                                vm.bambuCloudVerifyCode(code)
+                            }
+                        },
+                    ),
+                trailingIcon =
+                    if (!isTfa) {
+                        {
+                            TextButton(
+                                onClick = {
+                                    if (!sendingCode && codeCooldown == 0 && pendingEmail.isNotBlank()) {
+                                        sendingCode = true
+                                        vm.bambuCloudSendEmailCode(pendingEmail) { ok, _ ->
+                                            sendingCode = false
+                                            if (ok) codeCooldown = 60
+                                        }
+                                    }
+                                },
+                                enabled = !sendingCode && codeCooldown == 0,
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                            ) {
+                                Text(
+                                    when {
+                                        sendingCode -> "Sending…"
+                                        codeCooldown > 0 -> "${codeCooldown}s"
+                                        else -> "Resend"
+                                    },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!error.isNullOrBlank()) {
+                Text(
+                    error.orEmpty(),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            BrandButton(
+                text = if (signingIn) "Verifying…" else "Verify & Sign in",
+                onClick = { vm.bambuCloudVerifyCode(code) },
+                enabled = !signingIn && code.length >= 6,
+                loading = signingIn,
+                height = ButtonSize.Large,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(
+                onClick = {
+                    code = ""
+                    vm.bambuCloudCancelVerification()
+                },
+                enabled = !signingIn,
+            ) {
+                Text("Back to sign-in")
+            }
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    userLabel.ifBlank { "Bambu Lab account" },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                )
+                Text(
+                    "Bambu Cloud (${if (region == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) "China" else "Global"})",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = { vm.refreshBambuPrinters() }) {
+                Icon(Icons.Filled.Refresh, "Refresh Bambu printers")
+            }
+        }
+        if (!error.isNullOrBlank()) {
+            Text(
+                error.orEmpty(),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (printers.isNotEmpty()) {
+            BrandSectionLabel("Bambu Cloud printers")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                printers.forEach { p ->
+                    val isSelected = selectedPrinter?.let { it.isBambuCloud && it.id == p.id } == true
+                    PrinterRow(
+                        p = p,
+                        filament = filaments[p.id],
+                        isSelected = isSelected,
+                        onClick = { vm.selectCloudPrinter(p) },
+                    )
+                }
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "No printers found in your Bambu Lab account yet. Bind your printer in Bambu Handy or Bambu Studio, then tap Refresh.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = { vm.bambuCloudSignOut() }) {
+                Icon(Icons.Filled.CloudOff, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Sign out")
             }
         }
     }

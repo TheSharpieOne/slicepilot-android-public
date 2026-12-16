@@ -56,6 +56,9 @@ public final class PrinterViewModel: ObservableObject {
     public let cloudMqtt: CloudMqttManager
     public let cloudRtm: CloudRtmManager
     private let cloudRtc: CloudRtcCamera
+    public let bambuCloud: BambuCloudClient
+    public let bambuCloudMqtt: BambuCloudMqttManager
+    public let bambuCloudPrint: BambuCloudPrintManager
     public let printNotifications: PrintNotificationManager
 
     @Published public var cloudLoggedIn: Bool = false {
@@ -68,6 +71,19 @@ public final class PrinterViewModel: ObservableObject {
     @Published public var cloudEmail: String = ""
     @Published public var cloudMqttConnected: Bool = false
     @Published public var cloudPrinters: [CloudPrinter] = []
+
+    @Published public var bambuCloudLoggedIn: Bool = false
+    @Published public var bambuCloudSigningIn: Bool = false
+    @Published public var bambuCloudNeedsCode: Bool = false
+    @Published public var bambuCloudPendingEmail: String = ""
+    @Published public var bambuCloudPendingTfaKey: String = ""
+    @Published public var bambuCloudNeedsWebChallenge: Bool = false
+    @Published public var bambuCloudError: String?
+    @Published public var bambuCloudRegion: String = BambuCloudClient.regionGlobal
+    @Published public var bambuCloudUser: String = ""
+    @Published public var bambuCloudMqttConnected: Bool = false
+    @Published public var bambuCloudPrinters: [CloudPrinter] = []
+
     @Published public var lanPrinters: [DiscoveredPrinter] = []
     @Published public var scanningLan: Bool = false
 
@@ -84,14 +100,20 @@ public final class PrinterViewModel: ObservableObject {
     private var cloudCameraSerial: String?
     private var activeLanMonitor: LanLiveMonitor?
 
-    public init(cloudClient: ElegooCloudClient = .shared) {
+    public init(cloudClient: ElegooCloudClient = .shared, bambuCloud: BambuCloudClient = .shared) {
         self.cloudClient = cloudClient
         self.cloudMqtt = CloudMqttManager()
         self.cloudRtm = CloudRtmManager(cloud: cloudClient)
         self.cloudRtc = CloudRtcCamera()
+        self.bambuCloud = bambuCloud
+        self.bambuCloudMqtt = BambuCloudMqttManager()
+        self.bambuCloudPrint = BambuCloudPrintManager(cloud: bambuCloud)
         self.printNotifications = PrintNotificationManager()
         self.cloudLoggedIn = cloudClient.isLoggedIn
         self.cloudEmail = cloudClient.email
+        self.bambuCloudLoggedIn = bambuCloud.isLoggedIn
+        self.bambuCloudRegion = bambuCloud.region
+        self.bambuCloudUser = bambuCloud.displayName.isEmpty ? bambuCloud.email : bambuCloud.displayName
         self.capturedPhotoCount = Self.countSavedPhotos()
         self.printNotifications.onControlAction = { [weak self] action in
             switch action {
@@ -101,10 +123,16 @@ public final class PrinterViewModel: ObservableObject {
             }
         }
         wireCloudMqttCallbacks()
+        wireBambuCloudMqttCallbacks()
         if cloudClient.isLoggedIn {
             Task { [weak self] in
                 await self?.refreshCloudPrinters()
                 await self?.startCloudMqttIfNeeded()
+            }
+        }
+        if bambuCloud.isLoggedIn {
+            Task { [weak self] in
+                await self?.refreshBambuPrinters()
             }
         }
     }
@@ -331,7 +359,244 @@ public final class PrinterViewModel: ObservableObject {
         cloudEmail = ""
         cloudMqttConnected = false
         cloudPrinters = []
-        if let sel = selectedPrinter, !sel.isLocal, !demoMode {
+        if let sel = selectedPrinter, !sel.isLocal, !sel.isBambuCloud, !demoMode {
+            clearSelectedPrinter()
+        }
+    }
+
+    // MARK: - Bambu Lab Cloud Auth, Printers & Live MQTT
+
+    private func wireBambuCloudMqttCallbacks() {
+        bambuCloudMqtt.onConnectionChange = { [weak self] connected in
+            Task { @MainActor [weak self] in
+                self?.bambuCloudMqttConnected = connected
+            }
+        }
+        bambuCloudMqtt.onStatusUpdate = { [weak self] serial, status in
+            Task { @MainActor [weak self] in
+                guard let self, let active = self.selectedPrinter, active.isBambuCloud, !self.demoMode else { return }
+                if active.id == serial || active.serial == serial {
+                    self.printStatus = self.applyIncomingStatus(status)
+                }
+            }
+        }
+        bambuCloudMqtt.onFilamentUpdate = { [weak self] serial, info in
+            Task { @MainActor [weak self] in
+                self?.filaments[serial] = info
+            }
+        }
+        bambuCloudMqtt.onCommandError = { [weak self] err in
+            Task { @MainActor [weak self] in
+                self?.cloudMessage = err
+            }
+        }
+    }
+
+    public func setBambuCloudRegion(_ region: String) {
+        bambuCloud.region = region
+        bambuCloudRegion = bambuCloud.region
+        bambuCloudError = nil
+    }
+
+    public func syncBambuAuthFromDefaults() {
+        let logged = bambuCloud.isLoggedIn
+        let changed = bambuCloudLoggedIn != logged
+        bambuCloudLoggedIn = logged
+        bambuCloudUser = bambuCloud.displayName.isEmpty ? bambuCloud.email : bambuCloud.displayName
+        if logged && (changed || bambuCloudPrinters.isEmpty) {
+            Task { [weak self] in
+                await self?.refreshBambuPrinters()
+            }
+        }
+    }
+
+    public func adoptBambuCloudSession(accessToken: String, refreshToken: String = "", uid: String = "", email: String = "", name: String = "") {
+        guard !accessToken.isEmpty else { return }
+        bambuCloud.adoptSession(accessToken: accessToken, refreshToken: refreshToken, uid: uid, email: email, name: name)
+        bambuCloudLoggedIn = true
+        bambuCloudSigningIn = false
+        bambuCloudNeedsCode = false
+        bambuCloudPendingEmail = ""
+        bambuCloudPendingTfaKey = ""
+        bambuCloudNeedsWebChallenge = false
+        bambuCloudError = nil
+        bambuCloudUser = bambuCloud.displayName.isEmpty ? bambuCloud.email : bambuCloud.displayName
+        Task { [weak self] in
+            await self?.refreshBambuPrinters()
+        }
+    }
+
+    public func bambuCloudLogin(email: String, password: String) async {
+        guard !bambuCloudSigningIn else { return }
+        bambuCloudSigningIn = true
+        bambuCloudError = nil
+        bambuCloudNeedsWebChallenge = false
+        let res = await bambuCloud.login(email: email, password: password)
+        bambuCloudSigningIn = false
+        switch res {
+        case .signedIn:
+            bambuCloudLoggedIn = true
+            bambuCloudNeedsCode = false
+            bambuCloudPendingEmail = ""
+            bambuCloudPendingTfaKey = ""
+            bambuCloudUser = bambuCloud.displayName.isEmpty ? bambuCloud.email : bambuCloud.displayName
+            await refreshBambuPrinters()
+        case .verifyCodeRequired(let pending, _):
+            bambuCloudNeedsCode = true
+            bambuCloudPendingEmail = pending
+            bambuCloudPendingTfaKey = ""
+        case .tfaRequired(let pending, let key, _):
+            bambuCloudNeedsCode = true
+            bambuCloudPendingEmail = pending
+            bambuCloudPendingTfaKey = key
+        case .captchaRequired:
+            bambuCloudNeedsCode = false
+            bambuCloudPendingTfaKey = ""
+            bambuCloudNeedsWebChallenge = true
+        case .error(let msg):
+            bambuCloudError = msg
+        }
+    }
+
+    public func bambuCloudVerifyCode(_ code: String) async {
+        guard !bambuCloudSigningIn else { return }
+        let email = bambuCloudPendingEmail
+        let tfaKey = bambuCloudPendingTfaKey
+        bambuCloudSigningIn = true
+        bambuCloudError = nil
+        let res = tfaKey.isEmpty
+            ? await bambuCloud.loginWithCode(email: email, code: code)
+            : await bambuCloud.loginWithTfa(email: email, tfaKey: tfaKey, tfaCode: code)
+        bambuCloudSigningIn = false
+        switch res {
+        case .signedIn:
+            bambuCloudLoggedIn = true
+            bambuCloudNeedsCode = false
+            bambuCloudPendingEmail = ""
+            bambuCloudPendingTfaKey = ""
+            bambuCloudUser = bambuCloud.displayName.isEmpty ? bambuCloud.email : bambuCloud.displayName
+            await refreshBambuPrinters()
+        case .captchaRequired:
+            bambuCloudNeedsCode = false
+            bambuCloudPendingTfaKey = ""
+            bambuCloudNeedsWebChallenge = true
+        case .error(let msg):
+            bambuCloudError = msg
+        default:
+            break
+        }
+    }
+
+    public func bambuCloudSendEmailCode(email: String) async -> Bool {
+        do {
+            try await bambuCloud.sendEmailVerificationCode(email: email)
+            bambuCloudPendingEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+            bambuCloudPendingTfaKey = ""
+            bambuCloudNeedsCode = true
+            bambuCloudError = nil
+            return true
+        } catch {
+            bambuCloudError = error.localizedDescription
+            return false
+        }
+    }
+
+    public func bambuCloudCancelVerification() {
+        bambuCloudNeedsCode = false
+        bambuCloudPendingEmail = ""
+        bambuCloudPendingTfaKey = ""
+        bambuCloudNeedsWebChallenge = false
+        bambuCloudError = nil
+    }
+
+    public func bambuCloudConsumeWebChallenge() {
+        bambuCloudNeedsWebChallenge = false
+    }
+
+    public func bambuCompleteSocialCallback(_ result: BambuCallbackResult) async {
+        bambuCloudSigningIn = true
+        bambuCloudError = nil
+        switch result {
+        case .ticket(let ticket):
+            do {
+                let sess = try await BambuSocialLogin.exchangeTicket(ticket)
+                adoptBambuCloudSession(accessToken: sess.accessToken, refreshToken: sess.refreshToken, uid: sess.uid)
+            } catch {
+                bambuCloudSigningIn = false
+                bambuCloudError = error.localizedDescription
+            }
+        case .directToken(let access, let refresh):
+            let uid = await BambuSocialLogin.fetchProfileUid(accessToken: access)
+            adoptBambuCloudSession(accessToken: access, refreshToken: refresh, uid: uid)
+        case .error(let msg):
+            bambuCloudSigningIn = false
+            bambuCloudError = msg
+        }
+    }
+
+    public func refreshBambuPrinters() async {
+        guard bambuCloud.isLoggedIn else {
+            bambuCloudLoggedIn = false
+            bambuCloudPrinters = []
+            return
+        }
+        _ = await bambuCloud.resolveUidAndProfile()
+        bambuCloudUser = bambuCloud.displayName.isEmpty ? bambuCloud.email : bambuCloud.displayName
+        do {
+            let list = try await bambuCloud.listPrinters()
+            bambuCloudPrinters = list
+            bambuCloudError = nil
+            for cp in list {
+                let connected = cp.toConnectedPrinter()
+                if let idx = availablePrinters.firstIndex(where: { $0.id == connected.id }) {
+                    availablePrinters[idx] = connected
+                } else {
+                    availablePrinters.append(connected)
+                }
+            }
+            if selectedPrinter == nil, let first = list.first(where: \.online) ?? list.first {
+                selectPrinter(first.toConnectedPrinter())
+            }
+            await startBambuCloudMqttIfNeeded()
+        } catch {
+            if BambuCloudClient.isAuthFailure(error.localizedDescription) {
+                bambuCloudLogout()
+                cloudMessage = "Bambu Lab session expired — please sign in again."
+            } else {
+                bambuCloudError = error.localizedDescription
+            }
+        }
+    }
+
+    public func startBambuCloudMqttIfNeeded() async {
+        guard bambuCloud.isLoggedIn else { return }
+        let uid = await bambuCloud.resolveUidAndProfile()
+        guard !uid.isEmpty else { return }
+        var serials = bambuCloudPrinters.map(\.id)
+        if let sel = selectedPrinter, sel.isBambuCloud {
+            let sn = (sel.serial?.isEmpty == false ? sel.serial! : sel.id)
+            if !serials.contains(sn) { serials.append(sn) }
+            bambuCloudMqtt.setActiveSerial(sn)
+        }
+        bambuCloudMqtt.start(host: bambuCloud.mqttHost, uid: uid, accessToken: bambuCloud.accessToken, serials: serials)
+    }
+
+    public func bambuCloudLogout() {
+        bambuCloudMqtt.stop()
+        bambuCloud.logout()
+        bambuCloudLoggedIn = false
+        bambuCloudSigningIn = false
+        bambuCloudNeedsCode = false
+        bambuCloudPendingEmail = ""
+        bambuCloudPendingTfaKey = ""
+        bambuCloudNeedsWebChallenge = false
+        bambuCloudError = nil
+        bambuCloudUser = ""
+        bambuCloudMqttConnected = false
+        let removedIds = Set(bambuCloudPrinters.map(\.id))
+        bambuCloudPrinters = []
+        availablePrinters.removeAll { !$0.isLocal && removedIds.contains($0.id) }
+        if let sel = selectedPrinter, sel.isBambuCloud, !demoMode {
             clearSelectedPrinter()
         }
     }
@@ -640,6 +905,35 @@ public final class PrinterViewModel: ObservableObject {
                 activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
             }
+        } else if printer.isBambuCloud {
+            guard bambuCloud.isLoggedIn else {
+                throw LanPrinterError.message("Sign in to Bambu Lab Cloud to print on \(printer.name).")
+            }
+            guard printer.online else {
+                throw LanPrinterError.message("Printer is offline — power it on and wait for it to reconnect.")
+            }
+            let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
+            _ = try await bambuCloudPrint.sendPrintJob(
+                printer: printer,
+                gcodeURL: gcodeURL,
+                slots: slots,
+                bedLeveling: bedLeveling,
+                estimatedSeconds: estimatedSeconds ?? 0,
+                onStatus: onStatus
+            )
+            justStartedPrintUntil = Date().addingTimeInterval(30)
+            remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
+            bambuCloudMqtt.resetForNewPrint(
+                serial: serial,
+                filename: gcodeURL.lastPathComponent,
+                totalLayers: totalLayers,
+                estimatedSeconds: estimatedSeconds
+            )
+            printStatus = optimisticPrintStatus(
+                file: gcodeURL.lastPathComponent,
+                totalLayers: totalLayers,
+                estimatedSeconds: estimatedSeconds
+            )
         } else {
             guard printer.online else {
                 throw LanPrinterError.message("Printer is offline — power it on and wait for it to reconnect.")
@@ -957,6 +1251,11 @@ public final class PrinterViewModel: ObservableObject {
                 activeLanMonitor = monitor
                 watchTask = Task { _ = await monitor.start() }
             }
+        } else if printer.isBambuCloud, let serial = printer.serial ?? Optional(printer.id), !serial.isEmpty {
+            bambuCloudMqtt.setActiveSerial(serial)
+            watchTask = Task { [weak self] in
+                await self?.startBambuCloudMqttIfNeeded()
+            }
         } else if let serial = printer.serial, !serial.isEmpty {
             // Cloud printer: combine live MQTT 5.0 push with periodic REST full-snapshot resync
             // so deltas never clobber totalLayer / filename / light state.
@@ -989,6 +1288,9 @@ public final class PrinterViewModel: ObservableObject {
     public func onAppForegrounded(cameraVisible: Bool = false) {
         if cloudClient.isLoggedIn, !demoMode {
             Task { [weak self] in await self?.refreshCloudPrinters() }
+        }
+        if bambuCloud.isLoggedIn, !demoMode {
+            Task { [weak self] in await self?.refreshBambuPrinters() }
         }
         if selectedPrinter != nil {
             if printStatus?.live != true {
@@ -1158,6 +1460,9 @@ public final class PrinterViewModel: ObservableObject {
                     return
                 }
             }
+        } else if printer.isBambuCloud {
+            cameraOn = false
+            cameraError = "Live camera is not supported over Bambu Cloud. Use LAN Developer Mode for camera streaming."
         } else {
             startCloudCamera(printer: printer, gen: gen)
         }
@@ -1665,6 +1970,14 @@ public final class PrinterViewModel: ObservableObject {
                 case .resume: printStatus?.state = .resuming
                 case .stop: printStatus?.state = .stopping
                 }
+                if printer.isBambuCloud {
+                    switch command {
+                    case .pause: bambuCloudMqtt.pausePrint(serial: serial)
+                    case .resume: bambuCloudMqtt.resumePrint(serial: serial)
+                    case .stop: bambuCloudMqtt.stopPrint(serial: serial)
+                    }
+                    return
+                }
                 let rtm = cloudRtm
                 let method = command.method
                 Task {
@@ -1708,6 +2021,10 @@ public final class PrinterViewModel: ObservableObject {
         if !demoMode {
             let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
             if !serial.isEmpty {
+                if printer.isBambuCloud {
+                    bambuCloudMqtt.setTemperature(serial: serial, extruder: extruder, bed: bed)
+                    return
+                }
                 var params: [String: Any] = [:]
                 if let extruder { params["extruder"] = extruder }
                 if let bed { params["heater_bed"] = bed }
@@ -1727,6 +2044,9 @@ public final class PrinterViewModel: ObservableObject {
     public func setAuxFanSpeed(_ percent: Int) { setFan(kind: "aux_fan", percent: percent) }
 
     public func speedModePresets() -> [(name: String, percent: Int)] {
+        if selectedPrinter?.isBambuCloud == true {
+            return [("Silent", 50), ("Standard", 100), ("Sport", 124), ("Ludicrous", 166)]
+        }
         guard selectedPrinter?.isLocal == true, let proto = selectedPrinter?.lanProtocol else {
             return [("Silent", 50), ("Balanced", 100), ("Sport", 150), ("Ludicrous", 200)]
         }
@@ -1777,6 +2097,10 @@ public final class PrinterViewModel: ObservableObject {
         } else {
             let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
             if !serial.isEmpty {
+                if printer.isBambuCloud {
+                    bambuCloudMqtt.setPrintSpeed(serial: serial, mode: clamped)
+                    return
+                }
                 let payload = Self.encodeJSON(["mode": clamped])
                 let rtm = cloudRtm
                 Task {
@@ -1849,6 +2173,10 @@ public final class PrinterViewModel: ObservableObject {
         if !demoMode {
             let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
             if !serial.isEmpty {
+                if printer.isBambuCloud {
+                    bambuCloudMqtt.setFanSpeed(serial: serial, target: kind, speed: speed)
+                    return
+                }
                 let payload = Self.encodeJSON([kind: speed])
                 let rtm = cloudRtm
                 Task {
@@ -1882,6 +2210,10 @@ public final class PrinterViewModel: ObservableObject {
         if !demoMode {
             let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
             if !serial.isEmpty {
+                if printer.isBambuCloud {
+                    bambuCloudMqtt.setLight(serial: serial, on: on)
+                    return
+                }
                 let payload = Self.encodeJSON([
                     "power": on ? 1 : 0,
                     "brightness": on ? 255 : 0,
