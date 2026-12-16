@@ -121,13 +121,14 @@ struct ModelDetailView: View {
                 }
             }
             .fullScreenCover(isPresented: $showMakerWorldWebSignIn) {
-                if let loginURL = URL(string: "https://makerworld.com/en/login") {
+                if let loginURL = URL(string: BambuSocialLogin.signInURL) {
                     MakerWorldWebViewScreen(
                         url: loginURL,
                         title: "Sign in to MakerWorld",
                         bannerHint: webSignInFromCaptcha
                             ? "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically."
                             : "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically.",
+                        signInMode: true,
                         customizer: browser.customizer,
                         onCookies: { browser.customizer.setWebCookies($0) },
                         onWebSession: { access, refresh, uid in

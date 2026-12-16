@@ -35,6 +35,11 @@ public enum BambuCallbackResult: Sendable {
 }
 
 public enum BambuSocialLogin {
+    /// Bambu Lab's global sign-in page (supports Google, Apple, Facebook, and email).
+    public static let signInURL = "https://bambulab.com/en/sign-in"
+    /// UA fragment Bambu's sign-in page checks before enabling `get_localhost_url` /
+    /// `thirdparty_login` / `user_ticket_login` over the `wx` bridge.
+    public static let slicerUserAgentToken = "BBL-Slicer/v02.08.01.55 (light) BBL-Language/en"
     public static let providerGoogle = "google"
     public static let defaultLoopbackPort: UInt16 = 13618
     public static let appCallbackScheme = "world.yemyat.slicepilot"
@@ -98,6 +103,21 @@ public enum BambuSocialLogin {
             return .error(err)
         }
         return nil
+    }
+
+    /// Rewrites Bambu's default port (`13618`) inside a third-party OAuth URL when our loopback
+    /// server bound an ephemeral port instead (`BambuSocialLogin.kt:233`).
+    public static func rewriteLoopbackURL(_ url: String, port: UInt16) -> String {
+        guard port > 0, port != defaultLoopbackPort else { return url }
+        let oldPort = String(defaultLoopbackPort)
+        let newPort = String(port)
+        return url
+            .replacingOccurrences(of: "http://localhost:\(oldPort)", with: "http://localhost:\(newPort)")
+            .replacingOccurrences(of: "http://127.0.0.1:\(oldPort)", with: "http://127.0.0.1:\(newPort)")
+            .replacingOccurrences(of: "http%3A%2F%2Flocalhost%3A\(oldPort)", with: "http%3A%2F%2Flocalhost%3A\(newPort)")
+            .replacingOccurrences(of: "http%3A%2F%2F127.0.0.1%3A\(oldPort)", with: "http%3A%2F%2F127.0.0.1%3A\(newPort)")
+            .replacingOccurrences(of: "http%3a%2f%2flocalhost%3a\(oldPort)", with: "http%3a%2f%2flocalhost%3a\(newPort)")
+            .replacingOccurrences(of: "http%3a%2f%2f127.0.0.1%3a\(oldPort)", with: "http%3a%2f%2f127.0.0.1%3a\(newPort)")
     }
 
     /// Exchanges a single-use Bambu OAuth ticket for an access/refresh token pair (`BambuSocialLogin.kt:171`).
