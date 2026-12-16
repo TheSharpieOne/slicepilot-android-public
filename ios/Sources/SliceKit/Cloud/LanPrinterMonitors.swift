@@ -11,6 +11,9 @@ public protocol LanLiveMonitor: AnyObject, Sendable {
     var cameraNeedsArm: Bool { get }
     var cameraWarmupMs: Int { get }
     var cameraStreamURL: String { get }
+    var cameraSnapshotURL: String? { get }
+    var cameraApiKey: String { get }
+    var cameraDigestCredentials: (user: String, pass: String)? { get }
 
     func start() async -> Bool
     func pausePrint()
@@ -21,9 +24,17 @@ public protocol LanLiveMonitor: AnyObject, Sendable {
     func setPrintSpeed(mode: Int, percent: Int?)
     func setLight(on: Bool)
     func setCamera(enable: Bool)
+    func excludeObject(_ name: String)
     func armAutoResume()
     func resetForNewPrint(filename: String, totalLayers: Int, estimatedSeconds: Int?)
     func shutdown()
+}
+
+public extension LanLiveMonitor {
+    var cameraSnapshotURL: String? { nil }
+    var cameraApiKey: String { "" }
+    var cameraDigestCredentials: (user: String, pass: String)? { nil }
+    func excludeObject(_ name: String) {}
 }
 
 // MARK: - Elegoo CC2 LAN MQTT Live Monitor (`LanPrintMonitor.kt`)
@@ -602,6 +613,7 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
     public static let cmdGetStatus = 0
     public static let cmdGetAttributes = 1
     public static let cmdGetCanvas = 324
+    public static let cmdVideoStream = 386
     public static let cmdStartPrint = 128
     public static let cmdPause = 129
     public static let cmdStop = 130
@@ -623,6 +635,7 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
     private var reconnectAttempt: Int = 0
     private var running: Bool = false
     private var canvasSupported: Bool = false
+    private var discoveredVideoURL: String? = nil
     private var autoResumeStart: Bool = false
     private var autoResumeEnd: Bool = false
     private var autoResumeDeadline: Date = .distantPast
@@ -633,7 +646,9 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     public var cameraNeedsArm: Bool { false }
     public var cameraWarmupMs: Int { 0 }
-    public var cameraStreamURL: String { "http://\(ip):3031/video" }
+    public var cameraStreamURL: String {
+        lock.withLock { discoveredVideoURL } ?? "http://\(ip):3031/video"
+    }
 
     public init(ip: String, serial: String, wsPort: Int = CC1LanMonitor.wsPort) {
         self.ip = ip
@@ -711,6 +726,7 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
         do {
             try await sendCmdAsync(Self.cmdSubscribe, data: ["TimePeriod": 1000])
             try await sendCmdAsync(Self.cmdGetAttributes, data: [:])
+            try? await sendCmdAsync(Self.cmdVideoStream, data: ["Enable": 1])
         } catch {
             dropSocket(ws)
             return false
@@ -863,7 +879,9 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
         sendCmd(Self.cmdChangeParams, data: ["LightStatus": ["SecondLight": on ? 1 : 0]])
     }
 
-    public func setCamera(enable _: Bool) {}
+    public func setCamera(enable: Bool) {
+        sendCmd(Self.cmdVideoStream, data: ["Enable": enable ? 1 : 0])
+    }
 
     public func shutdown() {
         let (r, p, cr, ws, sess) = lock.withLock { () -> (Task<Void, Never>?, Task<Void, Never>?, Task<Void, Never>?, URLSessionWebSocketTask?, URLSession?) in
@@ -921,10 +939,13 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
             return
         }
         if topic.contains("/response/") {
-            if let payloadData, ModelBrowserHTTP.intValue(payloadData["Cmd"]) == Self.cmdGetCanvas,
-               let info = LanStatusMerger.parseCC1CanvasPayload(data: payloadData)
-            {
-                onFilament?(info)
+            if let payloadData {
+                let cmd = ModelBrowserHTTP.intValue(payloadData["Cmd"])
+                if cmd == Self.cmdGetCanvas, let info = LanStatusMerger.parseCC1CanvasPayload(data: payloadData) {
+                    onFilament?(info)
+                } else if cmd == Self.cmdVideoStream, let url = Self.parseVideoUrlResponse(data: payloadData, ip: ip) {
+                    lock.withLock { discoveredVideoURL = url }
+                }
             }
             return
         }
@@ -1027,6 +1048,18 @@ public final class CC1LanMonitor: LanLiveMonitor, @unchecked Sendable {
               let s = String(data: d, encoding: .utf8)
         else { return "{}" }
         return s
+    }
+
+    /// Parses SDCP `Cmd 386` dynamic camera `VideoUrl`, falling back cleanly on relative/bare strings.
+    public static func parseVideoUrlResponse(data: [String: Any], ip: String) -> String? {
+        let inner = (data["Data"] as? [String: Any]) ?? data
+        let raw = (inner["VideoUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !raw.isEmpty else { return nil }
+        let lower = raw.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return raw }
+        if raw.hasPrefix("/") { return "http://\(ip):3031\(raw)" }
+        if raw.hasPrefix(":") { return "http://\(ip)\(raw)" }
+        return "http://\(raw)"
     }
 
     /// SDK gate (`elegoo-link`): Canvas/AMS Cmd 324 exists for firmware > 1.1.x.

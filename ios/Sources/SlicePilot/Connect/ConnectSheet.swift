@@ -562,16 +562,35 @@ struct ConnectSheet: View {
                 .background(colors.surfaceVariant.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .circular))
             }
 
-            BrandSectionLabel(text: "Direct IP connect")
+            BrandSectionLabel(text: "Connect by IP / Protocol")
             VStack(alignment: .leading, spacing: 10) {
-                SegmentedControl(
-                    options: ["COSMOS / Klipper", "CC2 LAN", "CC1 SDCP"],
-                    selectedIndex: directProtocolIdx,
-                    onSelect: {
-                        directProtocolIdx = $0
-                        lanError = nil
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(Self.directProtocols.enumerated()), id: \.offset) { idx, proto in
+                            let active = idx == directProtocolIdx
+                            Button {
+                                directProtocolIdx = idx
+                                lanError = nil
+                            } label: {
+                                Text(proto.displayName)
+                                    .font(.system(size: 12, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? colors.onPrimary : colors.onSurface)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        active ? colors.primary : colors.surface,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .circular)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .circular)
+                                            .strokeBorder(active ? Color.clear : colors.outline.opacity(0.4), lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(moonrakerBusy)
+                        }
                     }
-                )
+                }
 
                 Text(directProtocolHint)
                     .font(.system(size: 12))
@@ -589,8 +608,8 @@ struct ConnectSheet: View {
                             .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
                     )
 
-                if directProtocolIdx == 2 {
-                    TextField("Mainboard ID", text: $directSerial)
+                if selectedDirectProtocol == .cc1Sdcp || selectedDirectProtocol == .flashforge || selectedDirectProtocol == .bambuLan {
+                    TextField(directSerialPlaceholder, text: $directSerial)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(12)
@@ -601,19 +620,16 @@ struct ConnectSheet: View {
                         )
                 }
 
-                if showApiKey || directProtocolIdx == 1 {
-                    TextField(
-                        directProtocolIdx == 1 ? "Access code (default 123456)" : "Moonraker API key (optional)",
-                        text: $moonrakerApiKey
-                    )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(12)
-                    .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                            .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
-                    )
+                if alwaysShowsCredentialField || (selectedDirectProtocol == .moonraker && showApiKey) {
+                    TextField(directCredentialPlaceholder, text: $moonrakerApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                                .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
+                        )
                 }
 
                 if let lanError {
@@ -632,7 +648,7 @@ struct ConnectSheet: View {
                         height: ButtonSize.Small,
                         fullWidth: true
                     )
-                    if directProtocolIdx == 0 {
+                    if selectedDirectProtocol == .moonraker {
                         Button(showApiKey ? "Hide key" : "API key") {
                             showApiKey.toggle()
                         }
@@ -677,22 +693,74 @@ struct ConnectSheet: View {
         }
     }
 
+    private static let directProtocols: [PrinterProtocol] = [
+        .moonraker, .cc2Mqtt, .cc1Sdcp, .octoprint, .prusalink, .flashforge, .crealityWs, .bambuLan, .anycubicLan,
+    ]
+
+    private var selectedDirectProtocol: PrinterProtocol {
+        Self.directProtocols[min(Self.directProtocols.count - 1, max(0, directProtocolIdx))]
+    }
+
+    private var alwaysShowsCredentialField: Bool {
+        switch selectedDirectProtocol {
+        case .cc2Mqtt, .octoprint, .prusalink, .flashforge, .bambuLan: return true
+        default: return false
+        }
+    }
+
+    private var directSerialPlaceholder: String {
+        switch selectedDirectProtocol {
+        case .cc1Sdcp: return "Mainboard ID"
+        case .flashforge: return "Serial number"
+        case .bambuLan: return "Serial number (optional — auto-detected)"
+        default: return "Serial number"
+        }
+    }
+
+    private var directCredentialPlaceholder: String {
+        switch selectedDirectProtocol {
+        case .cc2Mqtt: return "Access code (default 123456)"
+        case .octoprint: return "OctoPrint API key"
+        case .prusalink: return "PrusaLink password or API key"
+        case .flashforge: return "Check code"
+        case .bambuLan: return "LAN Access Code (8 chars)"
+        default: return "Moonraker API key (optional)"
+        }
+    }
+
     private var directProtocolHint: String {
-        switch directProtocolIdx {
-        case 1:
+        switch selectedDirectProtocol {
+        case .cc2Mqtt:
             return "Enter your Centauri Carbon 2 IP address and optional access code — serial number is detected automatically."
-        case 2:
+        case .cc1Sdcp:
             return "Connect directly to an Elegoo Centauri Carbon 1 over SDCP WebSocket (port 3030) and HTTP upload."
-        default:
-            return "Enter your printer's IP address or hostname to connect to OpenCentauri COSMOS or any Moonraker/Klipper printer."
+        case .octoprint:
+            return "Connect to OctoPrint over HTTP (port 80 or 5000) using your Application API key."
+        case .prusalink:
+            return "Prusa MK4 / CORE One / XL / MINI+ with PrusaLink. Enter your PrusaLink password (or user:password)."
+        case .flashforge:
+            return "FlashForge Adventurer 5M / 5M Pro / AD5X / Creator 5 LAN mode (port 8898). Enter Serial Number and Check Code."
+        case .crealityWs:
+            return "Unrooted Creality OS (K1 / K2 / Hi / Ender-3 V3 / K3) over WebSocket port 9999."
+        case .bambuLan:
+            return "Bambu Lab LAN-Only Developer Mode (P1 / A1 / X1 / H2 / P2S). Serial auto-detects from the printer if left blank."
+        case .anycubicLan:
+            return "Anycubic LAN Mode (Kobra 3 / S1 / X stock firmware) on port 18910."
+        case .moonraker:
+            return "OpenCentauri COSMOS, Snapmaker U1, or any Klipper / Moonraker printer (ports 80 or 7125)."
         }
     }
 
     private var directHostPlaceholder: String {
-        switch directProtocolIdx {
-        case 1: return "192.168.1.42 or 192.168.1.42:1883"
-        case 2: return "192.168.1.42 or 192.168.1.42:3030"
-        default: return "192.168.1.42 or cosmos.local"
+        switch selectedDirectProtocol {
+        case .cc2Mqtt: return "192.168.1.42 or 192.168.1.42:1883"
+        case .cc1Sdcp: return "192.168.1.42 or 192.168.1.42:3030"
+        case .octoprint: return "192.168.1.42 or octopi.local:5000"
+        case .flashforge: return "192.168.1.42 (port 8898)"
+        case .crealityWs: return "192.168.1.42 (port 9999)"
+        case .bambuLan: return "192.168.1.42 (port 8883)"
+        case .anycubicLan: return "192.168.1.42 (port 18910)"
+        default: return "192.168.1.42 or printer.local"
         }
     }
 
@@ -771,12 +839,8 @@ struct ConnectSheet: View {
         guard !raw.isEmpty else { return }
         moonrakerBusy = true
         lanError = nil
-        let proto: PrinterProtocol = switch directProtocolIdx {
-        case 1: .cc2Mqtt
-        case 2: .cc1Sdcp
-        default: .moonraker
-        }
-        let serial = directProtocolIdx == 2 ? directSerial : ""
+        let proto = selectedDirectProtocol
+        let serial = (proto == .cc1Sdcp || proto == .flashforge || proto == .bambuLan) ? directSerial : ""
         let code = moonrakerApiKey
         Task {
             do {

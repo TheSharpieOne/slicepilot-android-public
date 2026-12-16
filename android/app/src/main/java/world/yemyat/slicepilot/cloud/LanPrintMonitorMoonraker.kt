@@ -147,6 +147,13 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         }
     }
 
+    override fun onCameraStale(url: String) {
+        if (snapmakerWakeSupported == false) return
+        if (isSnapmakerMonitorUrl(url) || isSnapmakerU1 || cameraPlan?.needsSnapmakerWake == true) {
+            sendSnapmakerWakeOnce()
+        }
+    }
+
     override fun onCameraStopped() {
         snapmakerWakeJob?.cancel()
         snapmakerWakeJob = null
@@ -463,6 +470,9 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                 objects.put(laneObj, JSONObject.NULL)
             }
         }
+        if (isSnapmakerU1) {
+            objects.put("print_task_config", JSONObject.NULL)
+        }
         sendRpc("printer.objects.subscribe", JSONObject().put("objects", objects), "subscribe")
     }
 
@@ -482,6 +492,8 @@ class LanPrintMonitorMoonraker : PrintMonitor {
 
         if (hw.hasAfc) {
             updateAfcFilamentDelta(delta)
+        } else if (isSnapmakerU1) {
+            parseSnapmakerU1Filament(delta)?.let { _filament.value = it }
         }
 
         val next = mergeMoonrakerStatus(
@@ -849,6 +861,16 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     break
                 }
             }
+            // Snapmaker U1 Extended Firmware (`paxx12/v4l2-mpp`) and mjpg-streamer variants:
+            // if a webcam advertises `.../snapshot.jpg`, try sibling `.../stream.mjpg` first.
+            for (suffix in listOf("/snapshot.jpg", "/snapshot.jpeg", "/snapshot")) {
+                if (lower.endsWith(suffix)) {
+                    val base = clean.substring(0, clean.length - suffix.length)
+                    out.add("$base/stream.mjpg")
+                    out.add("$base/stream")
+                    break
+                }
+            }
             return out.toList()
         }
 
@@ -910,6 +932,13 @@ class LanPrintMonitorMoonraker : PrintMonitor {
 
                 val streamIsSnapshot = streamResolved.all { isSnapshotLikeUrl(it) }
                 if (streamIsSnapshot) {
+                    if (isSnapmakerU1) {
+                        for (url in streamResolved) {
+                            if (!isSnapmakerMonitorUrl(url)) {
+                                streams.addAll(deriveMjpegSiblingUrls(url))
+                            }
+                        }
+                    }
                     snapshots.addAll(streamResolved)
                 } else if (isMjpegService(picked.service)) {
                     streams.addAll(streamResolved)
@@ -918,6 +947,13 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                         streams.addAll(deriveMjpegSiblingUrls(url))
                     }
                     streams.addAll(streamResolved)
+                }
+                if (isSnapmakerU1 || !streamIsSnapshot) {
+                    for (url in snapshotResolved) {
+                        if (!isSnapmakerMonitorUrl(url)) {
+                            streams.addAll(deriveMjpegSiblingUrls(url))
+                        }
+                    }
                 }
                 snapshots.addAll(snapshotResolved)
                 if (streamResolved.any { isSnapmakerMonitorUrl(it) } ||
@@ -1053,6 +1089,61 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         }
 
         /**
+         * Parse Snapmaker U1's `print_task_config` object (4 toolheads) into [FilamentInfo].
+         * Supports both `filament_type`/`filament_color` string arrays and `filament_color_rgba` hex arrays.
+         */
+        fun parseSnapmakerU1Filament(statusObj: JSONObject): FilamentInfo? {
+            val cfg = statusObj.optJSONObject("print_task_config") ?: return null
+            val types = cfg.optJSONArray("filament_type")
+            val vendors = cfg.optJSONArray("filament_vendor")
+            val colors = cfg.optJSONArray("filament_color") ?: cfg.optJSONArray("filament_color_rgba")
+            val exists = cfg.optJSONArray("filament_exist")
+            val count = maxOf(types?.length() ?: 0, colors?.length() ?: 0, exists?.length() ?: 0)
+            if (count <= 0) return null
+            val trays = mutableListOf<LoadedTray>()
+            for (i in 0 until minOf(count, 8)) {
+                if (exists != null && !exists.optBoolean(i, true) && exists.optInt(i, 1) == 0) continue
+                val type = types?.optString(i, "")?.trim()
+                    ?.takeUnless { it.equals("NONE", true) || it.equals("UNKNOWN", true) || it.equals("null", true) }
+                    .orEmpty()
+                val vendor = vendors?.optString(i, "")?.trim()
+                    ?.takeUnless { it.equals("NONE", true) || it.equals("GENERIC", true) || it.equals("null", true) }
+                    .orEmpty()
+                val colorRaw = colors?.optString(i, "")?.trim().orEmpty()
+                val colorHex = normalizeU1ColorHex(colorRaw)
+                if (type.isBlank() && colorHex == null) continue
+                val mat = type.ifBlank { "PLA" }
+                val label = if (vendor.isNotBlank() && !mat.startsWith(vendor, true)) "$vendor $mat" else mat
+                trays.add(
+                    LoadedTray(
+                        trayId = i,
+                        name = label,
+                        type = mat,
+                        colorHex = colorHex,
+                        canvasId = 0,
+                    ),
+                )
+            }
+            if (trays.isEmpty()) return null
+            val first = trays.first()
+            return FilamentInfo(
+                present = true,
+                name = first.name,
+                colorHex = first.colorHex,
+                trays = trays,
+            )
+        }
+
+        private fun normalizeU1ColorHex(raw: String): String? {
+            val s = raw.trim().removePrefix("#")
+            return when {
+                s.length == 8 && s.matches(Regex("^[0-9a-fA-F]{8}$")) -> "#${s.substring(0, 6)}"
+                s.length == 6 && s.matches(Regex("^[0-9a-fA-F]{6}$")) -> "#$s"
+                else -> LanPrintManager.normalizeColorHex(raw)
+            }
+        }
+
+        /**
          * Parse COSMOS CANVAS / AFC Klipper objects (`AFC` + `AFC_canvas_lane CANVAS_1..4` /
          * `AFC_stepper ...`) into SlicePilot's [FilamentInfo] model for multi-colour AMS mapping.
          */
@@ -1181,14 +1272,20 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     objArr.optString(i, "").takeIf { it.isNotBlank() }?.let { names.add(it) }
                 }
                 val mapping = discoverHardwareMapping(names)
-                if (!mapping.hasAfc || mapping.afcLaneObjects.isEmpty()) return@withContext null
-
-                val queryKeys =
-                    (listOf("AFC") + mapping.afcLaneObjects)
-                        .joinToString("&") { it.replace(" ", "%20") }
-                val queryJson = getJson("$base/printer/objects/query?$queryKeys") ?: return@withContext null
-                val statusObj = queryJson.optJSONObject("result")?.optJSONObject("status") ?: return@withContext null
-                parseAfcFilament(statusObj, mapping.afcLaneObjects)
+                if (mapping.hasAfc && mapping.afcLaneObjects.isNotEmpty()) {
+                    val queryKeys =
+                        (listOf("AFC") + mapping.afcLaneObjects)
+                            .joinToString("&") { it.replace(" ", "%20") }
+                    val queryJson = getJson("$base/printer/objects/query?$queryKeys") ?: return@withContext null
+                    val statusObj = queryJson.optJSONObject("result")?.optJSONObject("status") ?: return@withContext null
+                    return@withContext parseAfcFilament(statusObj, mapping.afcLaneObjects)
+                }
+                if (isSnapmakerU1Objects(names) && "print_task_config" in names) {
+                    val queryJson = getJson("$base/printer/objects/query?print_task_config") ?: return@withContext null
+                    val statusObj = queryJson.optJSONObject("result")?.optJSONObject("status") ?: return@withContext null
+                    return@withContext parseSnapmakerU1Filament(statusObj)
+                }
+                null
             }
 
         /** Map Klipper `print_stats.state` to [PrintJobState], preserving transition latching. */

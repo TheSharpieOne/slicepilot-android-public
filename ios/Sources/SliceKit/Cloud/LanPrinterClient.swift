@@ -733,8 +733,10 @@ public enum LanPrinterClient {
                     || hostname.localizedCaseInsensitiveContains("carbon2")
                     || hostname.localizedCaseInsensitiveContains("carbon 2")
                     || objects.contains(where: { $0 == "servo case_servo" || $0 == "canvas_filament_sensor" })
-                let displayName = hostname.isEmpty ? (isCosmos ? (isCc2 ? "Centauri Carbon 2 (COSMOS)" : "Centauri Carbon (COSMOS)") : "Klipper (\(host))") : hostname
+                let isU1 = isSnapmakerU1Objects(objects)
+                let displayName = hostname.isEmpty ? (isU1 ? "Snapmaker U1" : (isCosmos ? (isCc2 ? "Centauri Carbon 2 (COSMOS)" : "Centauri Carbon (COSMOS)") : "Klipper (\(host))")) : hostname
                 let model: String = {
+                    if isU1 { return "Snapmaker U1" }
                     if isCosmos && isCc2 { return "Centauri Carbon 2 (COSMOS)" }
                     if isCosmos { return "Centauri Carbon (COSMOS)" }
                     if isCc2 { return "Centauri Carbon 2" }
@@ -1020,16 +1022,61 @@ public enum LanPrinterClient {
                 let nb = Int(b.split(whereSeparator: { !$0.isNumber }).last ?? "") ?? Int.max
                 return na != nb ? na < nb : a < b
             }
-        guard !laneObjects.isEmpty else { return nil }
+        if !laneObjects.isEmpty {
+            let queryKeys = (["AFC"] + laneObjects)
+                .map { $0.replacingOccurrences(of: " ", with: "%20") }
+                .joined(separator: "&")
+            guard let qObj = await fetchOptionalJSON("\(baseUrl)/printer/objects/query?\(queryKeys)", apiKey: printer.apiKey),
+                  let qResult = qObj["result"] as? [String: Any],
+                  let status = qResult["status"] as? [String: Any]
+            else { return nil }
+            return LanStatusMerger.parseMoonrakerAfcFilament(status: status, laneObjects: laneObjects)
+        }
+        if isSnapmakerU1Objects(objects), objects.contains("print_task_config") {
+            guard let qObj = await fetchOptionalJSON("\(baseUrl)/printer/objects/query?print_task_config", apiKey: printer.apiKey),
+                  let qResult = qObj["result"] as? [String: Any],
+                  let status = qResult["status"] as? [String: Any]
+            else { return nil }
+            return parseSnapmakerU1Filament(status: status)
+        }
+        return nil
+    }
 
-        let queryKeys = (["AFC"] + laneObjects)
-            .map { $0.replacingOccurrences(of: " ", with: "%20") }
-            .joined(separator: "&")
-        guard let qObj = await fetchOptionalJSON("\(baseUrl)/printer/objects/query?\(queryKeys)", apiKey: printer.apiKey),
-              let qResult = qObj["result"] as? [String: Any],
-              let status = qResult["status"] as? [String: Any]
-        else { return nil }
-        return LanStatusMerger.parseMoonrakerAfcFilament(status: status, laneObjects: laneObjects)
+    public static func parseSnapmakerU1Filament(status: [String: Any]) -> FilamentInfo? {
+        guard let cfg = status["print_task_config"] as? [String: Any] else { return nil }
+        let types = cfg["filament_type"] as? [Any] ?? []
+        let vendors = cfg["filament_vendor"] as? [Any] ?? []
+        let colors = (cfg["filament_color"] as? [Any]) ?? (cfg["filament_color_rgba"] as? [Any]) ?? []
+        let exists = cfg["filament_exist"] as? [Any]
+        let count = max(types.count, colors.count, exists?.count ?? 0)
+        guard count > 0 else { return nil }
+        var trays: [LoadedTray] = []
+        for i in 0..<min(count, 8) {
+            if let exists, i < exists.count {
+                if let b = exists[i] as? Bool, !b { continue }
+                if let n = exists[i] as? Int, n == 0 { continue }
+            }
+            let rawType = (i < types.count ? (types[i] as? String) : nil)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let type = ["none", "unknown", "null"].contains(rawType.lowercased()) ? "" : rawType
+            let rawVendor = (i < vendors.count ? (vendors[i] as? String) : nil)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let vendor = ["none", "generic", "null"].contains(rawVendor.lowercased()) ? "" : rawVendor
+            let rawColor = (i < colors.count ? (colors[i] as? String) : nil)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let cleanColor = rawColor.hasPrefix("#") ? String(rawColor.dropFirst()) : rawColor
+            let colorHex: String?
+            if cleanColor.count == 8 {
+                colorHex = "#\(cleanColor.prefix(6))"
+            } else if cleanColor.count == 6 {
+                colorHex = "#\(cleanColor)"
+            } else {
+                colorHex = nil
+            }
+            if type.isEmpty && colorHex == nil { continue }
+            let mat = type.isEmpty ? "PLA" : type
+            let label = (!vendor.isEmpty && !mat.lowercased().hasPrefix(vendor.lowercased())) ? "\(vendor) \(mat)" : mat
+            trays.append(LoadedTray(trayId: i, name: label, type: mat, colorHex: colorHex, canvasId: 0))
+        }
+        guard let first = trays.first else { return nil }
+        return FilamentInfo(present: true, name: first.name, colorHex: first.colorHex, trays: trays)
     }
 
     public static func levelBedMoonraker(printer: ConnectedPrinter) async {
@@ -1060,8 +1107,13 @@ public enum LanPrinterClient {
         )
     }
 
-    /// Uploads a G-code file to Moonraker/COSMOS and starts printing (`POST /server/files/upload`).
-    public static func uploadAndPrintMoonraker(printer: ConnectedPrinter, gcodeURL: URL) async throws {
+    /// Uploads a G-code file to Moonraker/COSMOS/Snapmaker U1 and starts printing.
+    public static func uploadAndPrintMoonraker(
+        printer: ConnectedPrinter,
+        gcodeURL: URL,
+        slots: [PrintSlot] = [],
+        bedLeveling: Bool = false
+    ) async throws {
         guard let ip = printer.ip, !ip.isEmpty else {
             throw LanPrinterError.message("Missing printer IP address.")
         }
@@ -1073,6 +1125,7 @@ public enum LanPrinterClient {
         guard let url = URL(string: "\(base)/server/files/upload") else {
             throw LanPrinterError.message("Invalid Moonraker upload URL.")
         }
+        let isU1 = printer.model.lowercased().contains("snapmaker u1")
 
         let boundary = "SlicePilot-\(UUID().uuidString)"
         var body = Data()
@@ -1082,7 +1135,7 @@ public enum LanPrinterClient {
             body.append(Data("\(value)\r\n".utf8))
         }
         appendField("root", "gcodes")
-        appendField("print", "true")
+        appendField("print", isU1 ? "false" : "true")
         body.append(Data("--\(boundary)\r\n".utf8))
         body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(gcodeURL.lastPathComponent)\"\r\n".utf8))
         body.append(Data("Content-Type: application/octet-stream\r\n\r\n".utf8))
@@ -1105,6 +1158,22 @@ public enum LanPrinterClient {
         guard (200...299).contains(code) else {
             let preview = String(data: respData, encoding: .utf8)?.prefix(140) ?? ""
             throw LanPrinterError.message("Moonraker upload failed (HTTP \(code)): \(preview)")
+        }
+
+        if isU1 {
+            var uploadedName = gcodeURL.lastPathComponent
+            if let j = try? JSONSerialization.jsonObject(with: respData) as? [String: Any] {
+                let root = (j["result"] as? [String: Any]) ?? j
+                if let item = root["item"] as? [String: Any], let p = item["path"] as? String, !p.isEmpty {
+                    uploadedName = p
+                }
+            }
+            for slot in slots where (0...3).contains(slot.t) && (0...3).contains(slot.trayId) && slot.t != slot.trayId {
+                await sendMoonrakerGcode(printer: printer, script: "SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=\(slot.t) MAP_EXTRUDER=\(slot.trayId)")
+            }
+            await sendMoonrakerGcode(printer: printer, script: "SET_PRINT_PREFERENCES BED_LEVEL=\(bedLeveling ? 1 : 0)")
+            let enc = ModelBrowserHTTP.urlEncode(uploadedName)
+            _ = try await moonrakerRequest(urlString: "\(base)/printer/print/start?filename=\(enc)", method: "POST", apiKey: printer.apiKey, timeout: 15)
         }
     }
 
@@ -1179,6 +1248,15 @@ public enum LanPrinterClient {
                 break
             }
         }
+        for suffix in ["/snapshot.jpg", "/snapshot.jpeg", "/snapshot"] {
+            if lower.hasSuffix(suffix) {
+                let base = String(clean.dropLast(suffix.count))
+                for candidate in ["\(base)/stream.mjpg", "\(base)/stream"] {
+                    if !out.contains(candidate) { out.append(candidate) }
+                }
+                break
+            }
+        }
         return out
     }
 
@@ -1244,7 +1322,13 @@ public enum LanPrinterClient {
             let snapResolved = sel.snapshot.map {
                 resolveMoonrakerWebcamURLs(host: cleanHost, moonrakerPort: moonrakerPort, rawUrl: $0)
             } ?? []
-            if !streamResolved.isEmpty && streamResolved.allSatisfy({ isSnapshotLikeCameraURL($0) }) {
+            let streamIsSnapshot = !streamResolved.isEmpty && streamResolved.allSatisfy({ isSnapshotLikeCameraURL($0) })
+            if streamIsSnapshot {
+                if isSnapmakerU1 {
+                    for url in streamResolved where !isSnapmakerMonitorURL(url) {
+                        appendUnique(&streams, deriveMjpegSiblingURLs(url))
+                    }
+                }
                 appendUnique(&snapshots, streamResolved)
             } else if isMjpegWebcamService(sel.service) {
                 appendUnique(&streams, streamResolved)
@@ -1253,6 +1337,11 @@ public enum LanPrinterClient {
                     appendUnique(&streams, deriveMjpegSiblingURLs(url))
                 }
                 appendUnique(&streams, streamResolved)
+            }
+            if isSnapmakerU1 || !streamIsSnapshot {
+                for url in snapResolved where !isSnapmakerMonitorURL(url) {
+                    appendUnique(&streams, deriveMjpegSiblingURLs(url))
+                }
             }
             appendUnique(&snapshots, snapResolved)
             if streamResolved.contains(where: { isSnapmakerMonitorURL($0) })

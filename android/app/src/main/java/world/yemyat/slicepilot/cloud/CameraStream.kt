@@ -9,12 +9,25 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.InputStream
 import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.URL
 import java.net.UnknownHostException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 /**
  * Minimal MJPEG reader for LAN printer cameras (Elegoo CC2/CC1 and OpenCentauri COSMOS uStreamer):
@@ -90,19 +103,110 @@ object CameraStream {
         val throwable: Throwable? = null,
     )
 
+    /** Threshold after which an unchanged `Last-Modified` snapshot header triggers `onStaleFrame`. */
+    internal const val STALE_SNAPSHOT_MS = 18_000L
+
     /**
      * Strip the printer's LAN IP/hostname so analytics/Crashlytics keys capture the
      * scheme, port, and path (e.g. `http://<host>:8080/stream`) without PII or high cardinality.
      */
     fun sanitizeEndpoint(rawUrl: String): String =
         try {
-            val u = URL(rawUrl)
-            val portPart = if (u.port > 0) ":${u.port}" else ""
-            val queryPart = if (!u.query.isNullOrBlank()) "?${u.query}" else ""
-            "${u.protocol}://<host>$portPart${u.path.ifEmpty { "/" }}$queryPart"
+            if (rawUrl.startsWith("bambu6000://", ignoreCase = true)) {
+                val u = URI(rawUrl)
+                val portPart = if (u.port > 0) ":${u.port}" else ":6000"
+                "bambu6000://<host>$portPart"
+            } else {
+                val u = URL(rawUrl)
+                val portPart = if (u.port > 0) ":${u.port}" else ""
+                val queryPart = if (!u.query.isNullOrBlank()) "?${u.query}" else ""
+                "${u.protocol}://<host>$portPart${u.path.ifEmpty { "/" }}$queryPart"
+            }
         } catch (_: Exception) {
             "<invalid-url>"
         }
+
+    internal fun buildBambu6000AuthPacket(accessCode: String): ByteArray {
+        val pkt = ByteArray(80)
+        val bb = ByteBuffer.wrap(pkt).order(ByteOrder.LITTLE_ENDIAN)
+        bb.putInt(0, 0x40)
+        bb.putInt(4, 0x3000)
+        val user = "bblp".toByteArray(Charsets.US_ASCII)
+        System.arraycopy(user, 0, pkt, 16, minOf(user.size, 32))
+        val code = accessCode.toByteArray(Charsets.UTF_8)
+        System.arraycopy(code, 0, pkt, 48, minOf(code.size, 32))
+        return pkt
+    }
+
+    internal fun buildDigestAuthHeader(
+        method: String,
+        uri: String,
+        user: String,
+        pass: String,
+        wwwAuth: String,
+    ): String? {
+        if (!wwwAuth.startsWith("Digest", ignoreCase = true)) return null
+        fun param(key: String): String? {
+            val m = Regex("""(?i)\b$key=(?:"([^"]*)"|([^\s,]+))""").find(wwwAuth) ?: return null
+            return m.groupValues[1].ifEmpty { m.groupValues[2] }
+        }
+        val realm = param("realm") ?: return null
+        val nonce = param("nonce") ?: return null
+        val qop = param("qop")
+        val opaque = param("opaque")
+        val algo = param("algorithm") ?: "MD5"
+        fun md5(s: String): String =
+            MessageDigest.getInstance("MD5").digest(s.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        val ha1 = md5("$user:$realm:$pass")
+        val ha2 = md5("$method:$uri")
+        val useQop = qop?.split(",")?.map { it.trim() }?.firstOrNull { it == "auth" }
+        val nc = "00000001"
+        val cnonce = md5("${System.nanoTime()}").take(16)
+        val response = if (useQop != null) {
+            md5("$ha1:$nonce:$nc:$cnonce:$useQop:$ha2")
+        } else {
+            md5("$ha1:$nonce:$ha2")
+        }
+        return buildString {
+            append("Digest username=\"").append(user).append('"')
+            append(", realm=\"").append(realm).append('"')
+            append(", nonce=\"").append(nonce).append('"')
+            append(", uri=\"").append(uri).append('"')
+            append(", algorithm=").append(algo)
+            append(", response=\"").append(response).append('"')
+            if (useQop != null) {
+                append(", qop=").append(useQop)
+                append(", nc=").append(nc)
+                append(", cnonce=\"").append(cnonce).append('"')
+            }
+            if (!opaque.isNullOrBlank()) {
+                append(", opaque=\"").append(opaque).append('"')
+            }
+        }
+    }
+
+    private fun readFully(ins: InputStream, buf: ByteArray, len: Int) {
+        var off = 0
+        while (off < len) {
+            val n = ins.read(buf, off, len - off)
+            if (n < 0) throw EOFException("Unexpected EOF")
+            off += n
+        }
+    }
+
+    private fun trustAllLanSslContext(): SSLContext {
+        val tm = arrayOf<TrustManager>(
+            object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            },
+        )
+        return SSLContext.getInstance("TLSv1.2").apply {
+            init(null, tm, SecureRandom())
+        }
+    }
 
     internal fun isLikelyImageContentType(contentType: String?): Boolean {
         val ct = contentType?.lowercase().orEmpty()
@@ -128,8 +232,13 @@ object CameraStream {
     fun frames(
         url: String,
         apiKey: String = "",
+        digestCredentials: Pair<String, String>? = null,
         onFinished: (StreamOutcome) -> Unit = {},
     ): Flow<Bitmap> = flow {
+        if (url.startsWith("bambu6000://", ignoreCase = true)) {
+            bambu6000Frames(url, apiKey, onFinished).collect { emit(it) }
+            return@flow
+        }
         val startedAt = System.currentTimeMillis()
         var httpCode: Int? = null
         var contentType: String? = null
@@ -160,21 +269,39 @@ object CameraStream {
             )
         }
 
-        val conn = try {
-            URL(url).openConnection() as HttpURLConnection
+        fun openConn(authHeader: String? = null): HttpURLConnection {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 5000
+            c.readTimeout = 15000
+            c.useCaches = false
+            c.setRequestProperty("Accept", "multipart/x-mixed-replace, image/jpeg, */*")
+            applyAuthHeaders(c, apiKey)
+            if (authHeader != null) c.setRequestProperty("Authorization", authHeader)
+            return c
+        }
+
+        var conn = try {
+            openConn()
         } catch (e: Exception) {
             report(StreamFailureReason.IO_ERROR, "Invalid camera URL: ${e.message}", e)
             return@flow
         }
-        conn.connectTimeout = 5000
-        conn.readTimeout = 15000
-        conn.useCaches = false
-        conn.setRequestProperty("Accept", "multipart/x-mixed-replace, image/jpeg, */*")
-        applyAuthHeaders(conn, apiKey)
         try {
             conn.connect()
             connected = true
             httpCode = conn.responseCode
+            if (httpCode == 401 && digestCredentials != null) {
+                val wwwAuth = conn.getHeaderField("WWW-Authenticate").orEmpty()
+                val parsed = URL(url)
+                val reqUri = parsed.path.ifEmpty { "/" } + (parsed.query?.let { "?$it" }.orEmpty())
+                val auth = buildDigestAuthHeader("GET", reqUri, digestCredentials.first, digestCredentials.second, wwwAuth)
+                if (auth != null) {
+                    try { conn.disconnect() } catch (_: Exception) {}
+                    conn = openConn(auth)
+                    conn.connect()
+                    httpCode = conn.responseCode
+                }
+            }
             contentType = conn.contentType
             logInfo("stream connected from $url (http $httpCode, type=$contentType)")
 
@@ -279,13 +406,124 @@ object CameraStream {
     }.flowOn(Dispatchers.IO)
 
     /**
-     * Poll a single-frame JPEG snapshot endpoint (e.g. Moonraker's `snapshot_url`) when the
-     * printer only advertises a non-MJPEG stream such as `webrtc-camerastreamer` or HLS.
+     * Bambu Lab P1 / A1 LAN TLS `:6000` framed JPEG camera stream (`bambu6000://<host>[:6000]`).
+     * Sends an 80-byte binary auth packet (`0x40`, `0x3000`, `"bblp"`, access code) then reads
+     * repeating 16-byte little-endian frame headers (`len` at byte 0) followed by raw JPEG bytes.
+     */
+    private fun bambu6000Frames(
+        url: String,
+        accessCode: String,
+        onFinished: (StreamOutcome) -> Unit,
+    ): Flow<Bitmap> = flow {
+        val startedAt = System.currentTimeMillis()
+        var framesDecoded = 0
+        var decodeFailures = 0
+        var bytesRead = 0L
+        var firstFrameMs: Long? = null
+        var connected = false
+        var finishedReported = false
+
+        fun report(reason: StreamFailureReason, errorMessage: String? = null, throwable: Throwable? = null) {
+            if (finishedReported) return
+            finishedReported = true
+            onFinished(
+                StreamOutcome(
+                    url = url,
+                    contentType = "image/jpeg",
+                    framesDecoded = framesDecoded,
+                    decodeFailures = decodeFailures,
+                    bytesRead = bytesRead,
+                    durationMs = System.currentTimeMillis() - startedAt,
+                    firstFrameMs = firstFrameMs,
+                    reason = reason,
+                    errorMessage = errorMessage,
+                    throwable = throwable,
+                ),
+            )
+        }
+
+        val parsed = try {
+            URI(url)
+        } catch (e: Exception) {
+            report(StreamFailureReason.IO_ERROR, "Invalid Bambu camera URL: ${e.message}", e)
+            return@flow
+        }
+        val host = parsed.host?.trim().orEmpty()
+        val port = if (parsed.port > 0) parsed.port else 6000
+        if (host.isEmpty()) {
+            report(StreamFailureReason.IO_ERROR, "Missing host in Bambu camera URL")
+            return@flow
+        }
+
+        var sock: SSLSocket? = null
+        try {
+            val ctx = trustAllLanSslContext()
+            val s = ctx.socketFactory.createSocket() as SSLSocket
+            sock = s
+            s.enabledProtocols = arrayOf("TLSv1.2")
+            s.connect(InetSocketAddress(host, port), 6000)
+            s.soTimeout = 15000
+            s.startHandshake()
+            connected = true
+
+            val out = s.outputStream
+            out.write(buildBambu6000AuthPacket(accessCode))
+            out.flush()
+
+            val ins = s.inputStream
+            val hdr = ByteArray(16)
+            while (true) {
+                readFully(ins, hdr, 16)
+                bytesRead += 16
+                val len = ByteBuffer.wrap(hdr, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                if (len !in 4..MAX_FRAME_BYTES) {
+                    report(StreamFailureReason.IO_ERROR, "Invalid Bambu frame length: $len")
+                    return@flow
+                }
+                val jpeg = ByteArray(len)
+                readFully(ins, jpeg, len)
+                bytesRead += len
+                val bmp = try {
+                    BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+                } catch (_: Exception) {
+                    null
+                }
+                if (bmp != null) {
+                    if (firstFrameMs == null) firstFrameMs = System.currentTimeMillis() - startedAt
+                    framesDecoded++
+                    emit(bmp)
+                } else {
+                    decodeFailures++
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            report(StreamFailureReason.CANCELLED)
+            throw e
+        } catch (e: java.io.IOException) {
+            val reason = when {
+                framesDecoded > 0 -> StreamFailureReason.STREAM_DROPPED
+                e is ConnectException -> StreamFailureReason.CONNECTION_REFUSED
+                e is UnknownHostException || e is NoRouteToHostException -> StreamFailureReason.HOST_UNREACHABLE
+                e is SocketTimeoutException ->
+                    if (connected) StreamFailureReason.READ_TIMEOUT else StreamFailureReason.CONNECT_TIMEOUT
+                else -> StreamFailureReason.IO_ERROR
+            }
+            report(reason, "${e.javaClass.simpleName}: ${e.message.orEmpty()}", e)
+        } finally {
+            try { sock?.close() } catch (_: Exception) {}
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * Poll a single-frame JPEG snapshot endpoint (e.g. Moonraker's `snapshot_url`, Snapmaker U1
+     * `monitor.jpg`, or PrusaLink `/api/v1/cameras/snap`) when no continuous MJPEG stream works.
      */
     fun snapshotFrames(
         url: String,
         intervalMs: Long = 500L,
         apiKey: String = "",
+        digestCredentials: Pair<String, String>? = null,
+        onStaleFrame: () -> Unit = {},
         onFinished: (StreamOutcome) -> Unit = {},
     ): Flow<Bitmap> = flow {
         val startedAt = System.currentTimeMillis()
@@ -297,6 +535,9 @@ object CameraStream {
         var firstFrameMs: Long? = null
         var consecutiveErrors = 0
         var finishedReported = false
+        var lastModifiedHeader: String? = null
+        var lastModifiedChangedAt = System.currentTimeMillis()
+        var lastStaleNotifyAt = 0L
 
         fun report(reason: StreamFailureReason, errorMessage: String? = null, throwable: Throwable? = null) {
             if (finishedReported) return
@@ -322,22 +563,40 @@ object CameraStream {
             while (true) {
                 val frameStarted = System.currentTimeMillis()
                 val reqUrl = appendCacheBuster(url, frameStarted)
-                val conn = try {
-                    URL(reqUrl).openConnection() as HttpURLConnection
+                fun openSnapConn(authHeader: String? = null): HttpURLConnection {
+                    val c = URL(reqUrl).openConnection() as HttpURLConnection
+                    c.connectTimeout = 5000
+                    c.readTimeout = 8000
+                    c.useCaches = false
+                    c.setRequestProperty("Cache-Control", "no-cache")
+                    applyAuthHeaders(c, apiKey)
+                    if (authHeader != null) c.setRequestProperty("Authorization", authHeader)
+                    return c
+                }
+
+                var conn = try {
+                    openSnapConn()
                 } catch (e: Exception) {
                     report(StreamFailureReason.IO_ERROR, "Invalid snapshot URL: ${e.message}", e)
                     return@flow
                 }
-                conn.connectTimeout = 5000
-                conn.readTimeout = 8000
-                conn.useCaches = false
-                conn.setRequestProperty("Cache-Control", "no-cache")
-                applyAuthHeaders(conn, apiKey)
                 var connected = false
                 try {
                     conn.connect()
                     connected = true
                     httpCode = conn.responseCode
+                    if (httpCode == 401 && digestCredentials != null) {
+                        val wwwAuth = conn.getHeaderField("WWW-Authenticate").orEmpty()
+                        val parsed = URL(reqUrl)
+                        val reqUri = parsed.path.ifEmpty { "/" } + (parsed.query?.let { "?$it" }.orEmpty())
+                        val auth = buildDigestAuthHeader("GET", reqUri, digestCredentials.first, digestCredentials.second, wwwAuth)
+                        if (auth != null) {
+                            try { conn.disconnect() } catch (_: Exception) {}
+                            conn = openSnapConn(auth)
+                            conn.connect()
+                            httpCode = conn.responseCode
+                        }
+                    }
                     contentType = conn.contentType
                     if (httpCode !in 200..299) {
                         report(StreamFailureReason.HTTP_ERROR, "HTTP $httpCode")
@@ -346,6 +605,19 @@ object CameraStream {
                     if (!isLikelyImageContentType(contentType)) {
                         report(StreamFailureReason.UNEXPECTED_CONTENT_TYPE, "Unsupported Content-Type: $contentType")
                         return@flow
+                    }
+                    val lastMod = conn.getHeaderField("Last-Modified")?.trim().orEmpty()
+                    if (lastMod.isNotEmpty()) {
+                        val now = System.currentTimeMillis()
+                        if (lastMod != lastModifiedHeader) {
+                            lastModifiedHeader = lastMod
+                            lastModifiedChangedAt = now
+                        } else if (now - lastModifiedChangedAt >= STALE_SNAPSHOT_MS &&
+                            now - lastStaleNotifyAt >= STALE_SNAPSHOT_MS
+                        ) {
+                            lastStaleNotifyAt = now
+                            onStaleFrame()
+                        }
                     }
                     val bytes = conn.inputStream.use { ins ->
                         val out = ByteArrayOutputStream(64 * 1024)

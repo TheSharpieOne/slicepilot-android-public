@@ -36,8 +36,26 @@ enum class PrinterProtocol {
     /** Elegoo Centauri Carbon 1 stock firmware (UDP 3000 + HTTP POST /uploadFile/upload + SDCP WS 3030). */
     CC1_SDCP,
 
-    /** OpenCentauri COSMOS and generic Klipper/Moonraker printers (HTTP + JSON-RPC WS on :80 or :7125). */
+    /** OpenCentauri COSMOS, Snapmaker U1, and generic Klipper/Moonraker printers (HTTP + JSON-RPC WS). */
     MOONRAKER,
+
+    /** OctoPrint REST API (`X-Api-Key`, HTTP :80 / :5000). */
+    OCTOPRINT,
+
+    /** PrusaLink REST API (HTTP Digest `maker` or `X-Api-Key`, HTTP :80). */
+    PRUSALINK,
+
+    /** FlashForge Adventurer 5M / 5M Pro / AD5X / Creator 5 LAN HTTP API (POST :8898). */
+    FLASHFORGE,
+
+    /** Creality OS unrooted WebSocket (`ws://ip:9999` subprotocol `wsslicer` + HTTP :80 upload). */
+    CREALITY_WS,
+
+    /** Bambu Lab LAN Developer Mode (MQTT/TLS :8883, FTPS :990, P1/A1 TLS :6000 camera). */
+    BAMBU_LAN,
+
+    /** Anycubic LAN Mode (Kobra 3/S1/X HTTP :18910 AES handshake + MQTT/TLS :9883). */
+    ANYCUBIC_LAN,
     ;
 
     val defaultPort: Int
@@ -46,9 +64,32 @@ enum class PrinterProtocol {
                 CC2_MQTT -> 80
                 CC1_SDCP -> 80
                 MOONRAKER -> 80
+                OCTOPRINT -> 80
+                PRUSALINK -> 80
+                FLASHFORGE -> 8898
+                CREALITY_WS -> 9999
+                BAMBU_LAN -> 8883
+                ANYCUBIC_LAN -> 18910
             }
 
     val isMoonraker: Boolean get() = this == MOONRAKER
+
+    val displayName: String
+        get() =
+            when (this) {
+                CC2_MQTT -> "Elegoo CC2 (LAN)"
+                CC1_SDCP -> "Elegoo CC1 (SDCP)"
+                MOONRAKER -> "Klipper / Moonraker"
+                OCTOPRINT -> "OctoPrint"
+                PRUSALINK -> "PrusaLink"
+                FLASHFORGE -> "FlashForge"
+                CREALITY_WS -> "Creality OS"
+                BAMBU_LAN -> "Bambu Lab (LAN)"
+                ANYCUBIC_LAN -> "Anycubic (LAN)"
+            }
+
+    val requiresSerial: Boolean
+        get() = this == CC2_MQTT || this == CC1_SDCP || this == FLASHFORGE
 
     companion object {
         fun fromString(raw: String?, model: String = ""): PrinterProtocol =
@@ -56,6 +97,12 @@ enum class PrinterProtocol {
                 "MOONRAKER" -> MOONRAKER
                 "CC1_SDCP" -> CC1_SDCP
                 "CC2_MQTT" -> CC2_MQTT
+                "OCTOPRINT" -> OCTOPRINT
+                "PRUSALINK" -> PRUSALINK
+                "FLASHFORGE" -> FLASHFORGE
+                "CREALITY_WS" -> CREALITY_WS
+                "BAMBU_LAN" -> BAMBU_LAN
+                "ANYCUBIC_LAN" -> ANYCUBIC_LAN
                 else -> if (LanPrintManager.isCc1Model(model)) CC1_SDCP else CC2_MQTT
             }
     }
@@ -241,14 +288,20 @@ interface PrintMonitor {
     /** Ordered list of single-frame JPEG snapshot endpoints for polling fallback. */
     fun cameraSnapshotUrls(ip: String): List<String> = listOfNotNull(cameraSnapshotUrl(ip))
 
-    /** Optional API key header (`X-Api-Key`) for authenticated Moonraker camera/snapshot endpoints. */
+    /** Optional API key header (`X-Api-Key`) for authenticated camera/snapshot endpoints. */
     fun cameraApiKey(): String = ""
+
+    /** Optional HTTP Digest credentials (`user to password`) for PrusaLink camera snapshots. */
+    fun cameraDigestCredentials(): Pair<String, String>? = null
 
     /** Wait briefly for initial async camera discovery (e.g. Moonraker `server.webcams.list`). */
     suspend fun awaitCameraReady(timeoutMs: Long = 1500L) {}
 
     /** Hook invoked before attempting a camera URL (e.g. wake Snapmaker U1 `camera.start_monitor`). */
     fun prepareCameraEndpoint(url: String) {}
+
+    /** Hook invoked when snapshot polling sees an unchanged `Last-Modified` for >18 s (e.g. Snapmaker U1 sleep). */
+    fun onCameraStale(url: String) {}
 
     /** Hook invoked when camera playback stops so per-session keepalives can be cancelled. */
     fun onCameraStopped() {}

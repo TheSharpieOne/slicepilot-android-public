@@ -9,6 +9,7 @@
 
 import Foundation
 import Network
+import Security
 
 public enum MqttProtocolVersion: UInt8, Sendable {
     case v311 = 4
@@ -318,6 +319,8 @@ public enum MqttPacketCodec {
 public enum MqttTransportEndpoint: Sendable {
     /// Raw TCP MQTT (used by Elegoo CC2 LAN on port 1883).
     case tcp(host: String, port: UInt16)
+    /// TLSv1.2 MQTT accepting LAN self-signed certs (Bambu Lab :8883, Anycubic LAN :9883).
+    case tls(host: String, port: UInt16)
     /// WebSocket MQTT (`wss://` or `ws://`, used by Elegoo Cloud MQTT).
     case webSocket(url: URL)
 }
@@ -346,6 +349,7 @@ public final class MqttWireClient: @unchecked Sendable {
 
     public var onMessage: (@Sendable (MqttIncomingMessage) -> Void)?
     public var onDisconnect: (@Sendable (Error?) -> Void)?
+    public private(set) var peerCommonName: String?
 
     public init(
         endpoint: MqttTransportEndpoint,
@@ -366,7 +370,9 @@ public final class MqttWireClient: @unchecked Sendable {
     public func connect(timeoutSeconds: TimeInterval = 10) async throws {
         switch endpoint {
         case .tcp(let host, let port):
-            try await openTCP(host: host, port: port, timeoutSeconds: timeoutSeconds)
+            try await openTCP(host: host, port: port, useTLS: false, timeoutSeconds: timeoutSeconds)
+        case .tls(let host, let port):
+            try await openTCP(host: host, port: port, useTLS: true, timeoutSeconds: timeoutSeconds)
         case .webSocket(let url):
             try openWebSocket(url: url)
         }
@@ -475,21 +481,46 @@ public final class MqttWireClient: @unchecked Sendable {
 
     // MARK: - Transport open & send
 
-    private func openTCP(host: String, port: UInt16, timeoutSeconds: TimeInterval) async throws {
+    private func openTCP(host: String, port: UInt16, useTLS: Bool = false, timeoutSeconds: TimeInterval) async throws {
         guard !host.isEmpty, let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw MqttClientError.invalidEndpoint("\(host):\(port)")
         }
         let nwHost = NWEndpoint.Host(host)
-        let params = NWParameters.tcp
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let params: NWParameters
+        let cnBox = LockedBox<String?>(nil)
+        if useTLS {
+            let tls = NWProtocolTLS.Options()
+            let so = tls.securityProtocolOptions
+            sec_protocol_options_set_min_tls_protocol_version(so, .TLSv12)
+            sec_protocol_options_set_max_tls_protocol_version(so, .TLSv12)
+            sec_protocol_options_set_verify_block(so, { _, trust, done in
+                let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
+                if let chain = SecTrustCopyCertificateChain(secTrust) as? [SecCertificate],
+                   let leaf = chain.first
+                {
+                    var name: CFString?
+                    if SecCertificateCopyCommonName(leaf, &name) == errSecSuccess, let n = name as String? {
+                        cnBox.set(n)
+                    }
+                }
+                done(true)
+            }, DispatchQueue.global(qos: .userInitiated))
+            params = NWParameters(tls: tls, tcp: tcp)
+        } else {
+            params = NWParameters(tls: nil, tcp: tcp)
+        }
         let conn = NWConnection(host: nwHost, port: nwPort, using: params)
         lock.withLock { nwConnection = conn }
 
-        try await withTimeout(seconds: timeoutSeconds, operation: "TCP connect") { [self] in
+        try await withTimeout(seconds: timeoutSeconds, operation: useTLS ? "TLS connect" : "TCP connect") { [self] in
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 let once = OnceFlag()
                 conn.stateUpdateHandler = { [weak owner = self] state in
                     switch state {
                     case .ready:
+                        if let cn = cnBox.get() { owner?.peerCommonName = cn }
                         if once.trySet() { cont.resume() }
                     case .failed(let err):
                         if once.trySet() {

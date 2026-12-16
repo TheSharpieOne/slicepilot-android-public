@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -387,10 +388,17 @@ private fun LocalNetworkSection(
             }
 
             if (selectedPrinter?.isLocal == true) {
-                val isMoonraker = selectedPrinter.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER
+                val proto = selectedPrinter.lanPrinter?.protocol
+                val credLabel = when (proto) {
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER -> "API key (optional)"
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> "API key"
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK -> "Password / API key"
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> "Check code"
+                    else -> "Access code"
+                }
                 Spacer(Modifier.height(4.dp))
                 BrandButton(
-                    text = if (isMoonraker) "API key (optional)" else "Access code",
+                    text = credLabel,
                     onClick = { vm.requestAccessCodeEntry() },
                     role = ButtonRole.Secondary,
                     icon = { Icon(Icons.Filled.Visibility, null, modifier = Modifier.size(16.dp)) },
@@ -443,8 +451,8 @@ private fun LocalNetworkSection(
         }
     }
 
-    // Direct IP / hostname connect for OpenCentauri COSMOS & Klipper/Moonraker printers
-    // (works even when mDNS is blocked across subnets/VLANs or over Tailscale).
+    // Direct IP / hostname connect for Klipper/Moonraker, OctoPrint, PrusaLink, FlashForge,
+    // Creality OS, Bambu Lab LAN, and Anycubic LAN printers.
     MoonrakerManualConnectCard(vm = vm)
 }
 
@@ -452,12 +460,69 @@ private fun LocalNetworkSection(
 private fun MoonrakerManualConnectCard(vm: AppViewModel) {
     val connecting by vm.moonrakerConnecting.collectAsStateWithLifecycle()
     val error by vm.moonrakerConnectError.collectAsStateWithLifecycle()
+    val manualProtocols = remember {
+        listOf(
+            world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER,
+            world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT,
+            world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK,
+            world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE,
+            world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS,
+            world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN,
+            world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN,
+        )
+    }
+    var selectedProtoIdx by rememberSaveable { mutableIntStateOf(0) }
+    val selectedProto = manualProtocols[selectedProtoIdx.coerceIn(0, manualProtocols.lastIndex)]
     var hostInput by rememberSaveable { mutableStateOf("") }
+    var serialInput by rememberSaveable { mutableStateOf("") }
     var apiKeyInput by rememberSaveable { mutableStateOf("") }
     var showApiKey by rememberSaveable { mutableStateOf(false) }
 
+    val needsSerialField =
+        selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE ||
+            selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN
+    val alwaysShowCredField =
+        selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT ||
+            selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK ||
+            selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE ||
+            selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN
+    val canToggleOptionalCred = selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER
+
+    val protocolHint = when (selectedProto) {
+        world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER ->
+            "OpenCentauri COSMOS, Snapmaker U1, or any Klipper / Moonraker printer (ports 80 or 7125)."
+        world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT ->
+            "Connect to OctoPrint over HTTP (port 80 or 5000) using your Application API key."
+        world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK ->
+            "Prusa MK4 / CORE One / XL / MINI+ with PrusaLink. Enter your PrusaLink password (or user:password)."
+        world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE ->
+            "FlashForge Adventurer 5M / 5M Pro / AD5X / Creator 5 LAN mode (port 8898). Enter Serial Number and Check Code."
+        world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS ->
+            "Unrooted Creality OS (K1 / K2 / Hi / Ender-3 V3 / K3) over WebSocket port 9999."
+        world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN ->
+            "Bambu Lab LAN-Only Developer Mode (P1 / A1 / X1 / H2 / P2S). Serial auto-detects from the printer if left blank."
+        world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN ->
+            "Anycubic LAN Mode (Kobra 3 / S1 / X stock firmware) on port 18910."
+        else -> ""
+    }
+    val hostPlaceholder = when (selectedProto) {
+        world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> "192.168.1.42 or octopi.local:5000"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> "192.168.1.42 (port 8898)"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS -> "192.168.1.42 (port 9999)"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN -> "192.168.1.42 (port 8883)"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN -> "192.168.1.42 (port 18910)"
+        else -> "192.168.1.42 or printer.local"
+    }
+    val credLabel = when (selectedProto) {
+        world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> "OctoPrint API key"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK -> "PrusaLink password or API key"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> "Check code"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN -> "LAN Access Code (8 chars)"
+        else -> "Moonraker API key (optional)"
+    }
+
     Spacer(Modifier.height(4.dp))
-    BrandSectionLabel("COSMOS / Klipper (Moonraker)")
+    BrandSectionLabel("Connect by IP / Protocol")
     Surface(
         shape = RoundedCornerShape(Radius.md),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -468,8 +533,33 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                manualProtocols.forEachIndexed { idx, proto ->
+                    val active = idx == selectedProtoIdx
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        modifier = Modifier.clickable(enabled = !connecting) {
+                            selectedProtoIdx = idx
+                            if (error != null) vm.clearMoonrakerConnectError()
+                        },
+                    ) {
+                        Text(
+                            proto.displayName,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
             Text(
-                "Enter your printer's IP address or hostname to connect to OpenCentauri COSMOS or any Moonraker/Klipper printer. Supports mid-print part skipping.",
+                protocolHint,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -480,7 +570,7 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
                     if (error != null) vm.clearMoonrakerConnectError()
                 },
                 label = { Text("IP address or hostname") },
-                placeholder = { Text("192.168.1.42 or cosmos.local") },
+                placeholder = { Text(hostPlaceholder) },
                 singleLine = true,
                 enabled = !connecting,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -488,17 +578,41 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
                     KeyboardActions(
                         onDone = {
                             if (hostInput.isNotBlank() && !connecting) {
-                                vm.connectMoonrakerByHost(hostInput, apiKeyInput)
+                                vm.connectLanByProtocol(selectedProto, hostInput, serialInput, apiKeyInput)
                             }
                         },
                     ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (showApiKey) {
+            if (needsSerialField) {
+                OutlinedTextField(
+                    value = serialInput,
+                    onValueChange = {
+                        serialInput = it
+                        if (error != null) vm.clearMoonrakerConnectError()
+                    },
+                    label = {
+                        Text(
+                            if (selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN) {
+                                "Serial number (optional — auto-detected)"
+                            } else {
+                                "Serial number"
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    enabled = !connecting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (alwaysShowCredField || (canToggleOptionalCred && showApiKey)) {
                 OutlinedTextField(
                     value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
-                    label = { Text("Moonraker API key (optional)") },
+                    onValueChange = {
+                        apiKeyInput = it
+                        if (error != null) vm.clearMoonrakerConnectError()
+                    },
+                    label = { Text(credLabel) },
                     singleLine = true,
                     enabled = !connecting,
                     modifier = Modifier.fillMaxWidth(),
@@ -518,14 +632,16 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
             ) {
                 BrandButton(
                     text = if (connecting) "Connecting…" else "Connect",
-                    onClick = { vm.connectMoonrakerByHost(hostInput, apiKeyInput) },
+                    onClick = { vm.connectLanByProtocol(selectedProto, hostInput, serialInput, apiKeyInput) },
                     enabled = hostInput.isNotBlank() && !connecting,
                     loading = connecting,
                     height = ButtonSize.Small,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { showApiKey = !showApiKey }) {
-                    Text(if (showApiKey) "Hide key" else "API key", fontSize = 12.sp)
+                if (canToggleOptionalCred) {
+                    TextButton(onClick = { showApiKey = !showApiKey }) {
+                        Text(if (showApiKey) "Hide key" else "API key", fontSize = 12.sp)
+                    }
                 }
             }
         }

@@ -845,8 +845,26 @@ class AppViewModel(
     private val lanPrintMonitorMoonraker =
         world.yemyat.slicepilot.cloud
             .LanPrintMonitorMoonraker()
+    private val lanPrintMonitorOctoPrint =
+        world.yemyat.slicepilot.cloud
+            .LanPrintMonitorOctoPrint()
+    private val lanPrintMonitorPrusaLink =
+        world.yemyat.slicepilot.cloud
+            .LanPrintMonitorPrusaLink()
+    private val lanPrintMonitorFlashForge =
+        world.yemyat.slicepilot.cloud
+            .LanPrintMonitorFlashForge()
+    private val lanPrintMonitorCreality =
+        world.yemyat.slicepilot.cloud
+            .LanPrintMonitorCreality()
+    private val lanPrintMonitorBambu =
+        world.yemyat.slicepilot.cloud
+            .LanPrintMonitorBambu()
+    private val lanPrintMonitorAnycubic =
+        world.yemyat.slicepilot.cloud
+            .LanPrintMonitorAnycubic()
 
-    /** The CC2 (MQTT), CC1 (SDCP WebSocket), or COSMOS/Moonraker monitor for the current LAN session. */
+    /** The active LAN print monitor for the current session. */
     private var activeLanMonitor: world.yemyat.slicepilot.cloud.PrintMonitor = lanPrintMonitor
     private val _printStatus = MutableStateFlow<world.yemyat.slicepilot.cloud.PrintStatus?>(null)
 
@@ -874,8 +892,8 @@ class AppViewModel(
         val serial = sp.serial ?: lp?.serial
         val protocol = lp?.protocol ?: world.yemyat.slicepilot.cloud.PrinterProtocol.fromString(null, sp.model)
         val port = lp?.port ?: protocol.defaultPort
-        if (ip.isNullOrBlank() || (serial.isNullOrBlank() && protocol != world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER)) return
-        val resolvedSerial = serial.orEmpty().ifBlank { "moonraker:$ip:$port" }
+        if (ip.isNullOrBlank() || (serial.isNullOrBlank() && protocol.requiresSerial)) return
+        val resolvedSerial = serial.orEmpty().ifBlank { "${protocol.name.lowercase()}:$ip:$port" }
         EventNotifier.trackEvent(
             "print_monitor_started",
             mapOf("protocol" to protocol.name),
@@ -890,6 +908,36 @@ class AppViewModel(
                     lanPrintMonitorMoonraker
                 }
 
+                world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> {
+                    lanPrintMonitorOctoPrint.configurePort(port)
+                    lanPrintMonitorOctoPrint
+                }
+
+                world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK -> {
+                    lanPrintMonitorPrusaLink.configurePort(port)
+                    lanPrintMonitorPrusaLink
+                }
+
+                world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> {
+                    lanPrintMonitorFlashForge.configurePort(port)
+                    lanPrintMonitorFlashForge
+                }
+
+                world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS -> {
+                    lanPrintMonitorCreality.configurePort(port)
+                    lanPrintMonitorCreality
+                }
+
+                world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN -> {
+                    lanPrintMonitorBambu.configurePort(port)
+                    lanPrintMonitorBambu
+                }
+
+                world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN -> {
+                    lanPrintMonitorAnycubic.configurePort(port)
+                    lanPrintMonitorAnycubic
+                }
+
                 world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP -> lanPrintMonitorCc1
                 world.yemyat.slicepilot.cloud.PrinterProtocol.CC2_MQTT -> lanPrintMonitor
             }
@@ -898,30 +946,20 @@ class AppViewModel(
         printMonitorJob =
             viewModelScope.launch {
                 val isCc1 = monitor === lanPrintMonitorCc1
-                val isCc2 = monitor === lanPrintMonitor
-                val isMoonraker = monitor === lanPrintMonitorMoonraker
-                // Canvas/AMS filament arrives on the same live monitor connection (CC1 Cmd 324,
-                // CC2 MQTT method 2005/1002, COSMOS Moonraker AFC objects); feed the filament
-                // store without opening a separate throwaway client.
-                if (isCc1) {
-                    launch {
-                        lanPrintMonitorCc1.filament.collect { f ->
-                            if (f != null && (f.present || f.trays.isNotEmpty())) {
-                                applyFilament(resolvedSerial, ip, f)
-                            }
-                        }
+                val filamentFlow: StateFlow<world.yemyat.slicepilot.cloud.FilamentInfo?>? =
+                    when (monitor) {
+                        lanPrintMonitorCc1 -> lanPrintMonitorCc1.filament
+                        lanPrintMonitor -> lanPrintMonitor.filament
+                        lanPrintMonitorMoonraker -> lanPrintMonitorMoonraker.filament
+                        lanPrintMonitorFlashForge -> lanPrintMonitorFlashForge.filament
+                        lanPrintMonitorCreality -> lanPrintMonitorCreality.filament
+                        lanPrintMonitorBambu -> lanPrintMonitorBambu.filament
+                        lanPrintMonitorAnycubic -> lanPrintMonitorAnycubic.filament
+                        else -> null
                     }
-                } else if (isCc2) {
+                if (filamentFlow != null) {
                     launch {
-                        lanPrintMonitor.filament.collect { f ->
-                            if (f != null && (f.present || f.trays.isNotEmpty())) {
-                                applyFilament(resolvedSerial, ip, f)
-                            }
-                        }
-                    }
-                } else if (isMoonraker) {
-                    launch {
-                        lanPrintMonitorMoonraker.filament.collect { f ->
+                        filamentFlow.collect { f ->
                             if (f != null && (f.present || f.trays.isNotEmpty())) {
                                 applyFilament(resolvedSerial, ip, f)
                             }
@@ -1277,6 +1315,12 @@ class AppViewModel(
         lanPrintMonitor.shutdown()
         lanPrintMonitorCc1.shutdown()
         lanPrintMonitorMoonraker.shutdown()
+        lanPrintMonitorOctoPrint.shutdown()
+        lanPrintMonitorPrusaLink.shutdown()
+        lanPrintMonitorFlashForge.shutdown()
+        lanPrintMonitorCreality.shutdown()
+        lanPrintMonitorBambu.shutdown()
+        lanPrintMonitorAnycubic.shutdown()
         _printStatus.value = null
     }
 
@@ -1554,20 +1598,23 @@ class AppViewModel(
     /** Method 1030: aux (chamber circulation) fan, 0-100 %. */
     fun setAuxFanSpeed(percent: Int) = setFanSpeed("aux_fan", percent)
 
-    /** Preset speed percentages for the 4 print speed modes (Silent / Balanced / Sport / Ludicrous). */
+    /** Preset speed percentages for the active printer's speed modes. */
     fun speedModePresets(): List<Pair<String, Int>> {
         val sp = selectedPrinter
-        val isCc1 =
-            sp?.isLocal == true &&
-                sp.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP
-        return if (isCc1) {
-            listOf("Silent" to 50, "Balanced" to 100, "Sport" to 130, "Ludicrous" to 160)
-        } else {
-            listOf("Silent" to 50, "Balanced" to 100, "Sport" to 150, "Ludicrous" to 200)
+        val proto = if (sp?.isLocal == true) sp.lanPrinter?.protocol else null
+        return when (proto) {
+            world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP ->
+                listOf("Silent" to 50, "Balanced" to 100, "Sport" to 130, "Ludicrous" to 160)
+            world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN ->
+                listOf("Silent" to 50, "Standard" to 100, "Sport" to 124, "Ludicrous" to 166)
+            world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN ->
+                listOf("Silent" to 50, "Standard" to 100, "Sport" to 150)
+            else ->
+                listOf("Silent" to 50, "Balanced" to 100, "Sport" to 150, "Ludicrous" to 200)
         }
     }
 
-    /** True on Klipper/Moonraker (`M220 S<pct>`) and CC1 SDCP (`PrintSpeedPct`), where arbitrary % works. */
+    /** Exact percentage speed range on protocols supporting arbitrary speed % (null on discrete-only or unsupported). */
     fun customSpeedPercentRange(): IntRange? {
         val sp = selectedPrinter ?: return null
         if (_demoMode.value) return 50..200
@@ -1577,24 +1624,25 @@ class AppViewModel(
                 world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.MOONRAKER_SPEED_MIN_PCT..
                     world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.MOONRAKER_SPEED_MAX_PCT
 
+            world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> 10..300
+
             world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP ->
                 world.yemyat.slicepilot.cloud.LanPrintMonitorCC1.CC1_SPEED_MIN_PCT..
                     world.yemyat.slicepilot.cloud.LanPrintMonitorCC1.CC1_SPEED_MAX_PCT
+
+            world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS,
+            world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> 50..200
 
             else -> null
         }
     }
 
-    /**
-     * Adjust print speed by discrete mode (0=Silent, 1=Balanced, 2=Sport, 3=Ludicrous):
-     * - CC2 Cloud (Agora RTM) & CC2 LAN (MQTT): method 1031 `{"mode": 0..3}`
-     * - CC1 LAN (SDCP): Cmd 403 `{"PrintSpeedPct": 50|100|130|160}`
-     * - Moonraker / Klipper: `M220 S50|100|150|200`
-     */
+    /** Adjust print speed by discrete mode across all supported protocols. */
     fun setPrintSpeedMode(mode: Int) {
         val sp = selectedPrinter ?: return
-        val clamped = mode.coerceIn(0, 3)
-        val pct = speedModePresets()[clamped].second
+        val presets = speedModePresets()
+        val clamped = mode.coerceIn(0, presets.lastIndex)
+        val pct = presets[clamped].second
         _printStatus.update { cur ->
             cur?.copy(
                 speedMode = clamped,
@@ -2355,6 +2403,7 @@ class AppViewModel(
                         monitor.prepareCameraEndpoint(url)
                         var attemptOutcome: world.yemyat.slicepilot.cloud.CameraStream.StreamOutcome? = null
                         var attemptFrames = 0
+                        val digestCreds = monitor.cameraDigestCredentials()
                         val frameFlow =
                             if (useSnapshot) {
                                 world.yemyat.slicepilot.cloud.CameraStream.snapshotFrames(
@@ -2366,11 +2415,14 @@ class AppViewModel(
                                             500L
                                         },
                                     apiKey = apiKey,
+                                    digestCredentials = digestCreds,
+                                    onStaleFrame = { monitor.onCameraStale(url) },
                                 ) { attemptOutcome = it }
                             } else {
                                 world.yemyat.slicepilot.cloud.CameraStream.frames(
                                     url = url,
                                     apiKey = apiKey,
+                                    digestCredentials = digestCreds,
                                 ) { attemptOutcome = it }
                             }
                         frameFlow
@@ -3291,18 +3343,34 @@ class AppViewModel(
 
     fun refreshLanFilament(printer: world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter? = _selectedLanPrinter.value) {
         val p = printer ?: return
-        if (p.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
-            viewModelScope.launch {
+        if (p.protocol != world.yemyat.slicepilot.cloud.PrinterProtocol.CC2_MQTT &&
+            p.protocol != world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP
+        ) {
+            if (p.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
+                viewModelScope.launch {
+                    val live =
+                        (activeLanMonitor as? world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker)
+                            ?.filament
+                            ?.value
+                    val info =
+                        live?.takeIf { it.present || it.trays.isNotEmpty() }
+                            ?: world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker
+                                .fetchAfcFilament(p.ip, p.port, storedAccessCode(p))
+                    if (info != null && (info.present || info.trays.isNotEmpty())) {
+                        applyFilament(p.serial, p.ip, info)
+                    }
+                }
+            } else {
                 val live =
-                    (activeLanMonitor as? world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker)
-                        ?.filament
-                        ?.value
-                val info =
-                    live?.takeIf { it.present || it.trays.isNotEmpty() }
-                        ?: world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker
-                            .fetchAfcFilament(p.ip, p.port, storedAccessCode(p))
-                if (info != null && (info.present || info.trays.isNotEmpty())) {
-                    applyFilament(p.serial, p.ip, info)
+                    when (activeLanMonitor) {
+                        lanPrintMonitorFlashForge -> lanPrintMonitorFlashForge.filament.value
+                        lanPrintMonitorCreality -> lanPrintMonitorCreality.filament.value
+                        lanPrintMonitorBambu -> lanPrintMonitorBambu.filament.value
+                        lanPrintMonitorAnycubic -> lanPrintMonitorAnycubic.filament.value
+                        else -> null
+                    }
+                if (live != null && (live.present || live.trays.isNotEmpty())) {
+                    applyFilament(p.serial, p.ip, live)
                 }
             }
             return
@@ -6142,31 +6210,34 @@ class AppViewModel(
     }
 
     /**
-     * Manually connect to an OpenCentauri COSMOS or Klipper/Moonraker printer by IP or hostname
-     * (e.g. `192.168.1.42`, `cosmos.local`, or `192.168.1.42:7125`).
+     * Manually connect to any supported LAN printer protocol by IP/hostname and credentials.
      */
-    fun connectMoonrakerByHost(
+    fun connectLanByProtocol(
+        protocol: world.yemyat.slicepilot.cloud.PrinterProtocol,
         rawHost: String,
-        apiKey: String = "",
+        serial: String = "",
+        accessCode: String = "",
     ) {
         if (_moonrakerConnecting.value) return
         viewModelScope.launch {
             _moonrakerConnecting.value = true
             _moonrakerConnectError.value = null
             try {
-                when (val res = lanPrint.probeMoonraker(rawHost, apiKey)) {
+                when (val res = lanPrint.probeByProtocol(protocol, rawHost, serial, accessCode)) {
                     is CloudResult.Ok -> {
                         val printer = res.value
-                        if (apiKey.isNotBlank()) {
-                            prefs.edit().putString(accessCodeKey(printer), apiKey.trim()).apply()
+                        if (accessCode.isNotBlank()) {
+                            prefs.edit().putString(accessCodeKey(printer), accessCode.trim()).apply()
                         }
-                        val existing = _lanPrinters.value.filterNot { it.ip == printer.ip && it.port == printer.port }
+                        val existing = _lanPrinters.value.filterNot {
+                            it.ip == printer.ip && it.port == printer.port && it.protocol == printer.protocol
+                        }
                         _lanPrinters.value = listOf(printer) + existing
                         selectLanPrinter(printer)
                         _cloudMessage.value = "Connected to ${printer.name}"
                         EventNotifier.trackEvent(
-                            "lan_moonraker_manual_connected",
-                            mapOf("model" to printer.model, "port" to printer.port),
+                            "lan_manual_connected",
+                            mapOf("protocol" to printer.protocol.name, "model" to printer.model, "port" to printer.port),
                         )
                     }
 
@@ -6179,6 +6250,19 @@ class AppViewModel(
             }
         }
     }
+
+    /**
+     * Manually connect to an OpenCentauri COSMOS or Klipper/Moonraker printer by IP or hostname
+     * (e.g. `192.168.1.42`, `cosmos.local`, or `192.168.1.42:7125`).
+     */
+    fun connectMoonrakerByHost(
+        rawHost: String,
+        apiKey: String = "",
+    ) = connectLanByProtocol(
+        protocol = world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER,
+        rawHost = rawHost,
+        accessCode = apiKey,
+    )
 
     fun selectLanPrinter(printer: world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter) {
         if (!printer.lanMode) {

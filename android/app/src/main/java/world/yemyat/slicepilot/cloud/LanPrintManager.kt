@@ -78,8 +78,22 @@ class LanPrintManager {
                 discoverAll(context, timeoutMs = 5000).firstOrNull()
             } ?: return@withContext CloudResult.Err("No supported printer found on this Wi-Fi")
 
-            if (printer.protocol == PrinterProtocol.MOONRAKER) {
-                return@withContext printMoonraker(printer, gcode, accessCode, onStatus)
+            when (printer.protocol) {
+                PrinterProtocol.MOONRAKER ->
+                    return@withContext printMoonraker(printer, gcode, accessCode, slots, bedLeveling, onStatus)
+                PrinterProtocol.OCTOPRINT ->
+                    return@withContext LanPrintMonitorOctoPrint.uploadAndPrint(printer, gcode, accessCode, onStatus)
+                PrinterProtocol.PRUSALINK ->
+                    return@withContext LanPrintMonitorPrusaLink.uploadAndPrint(printer, gcode, accessCode, onStatus)
+                PrinterProtocol.FLASHFORGE ->
+                    return@withContext LanPrintMonitorFlashForge.uploadAndPrint(printer, gcode, accessCode, slots, bedLeveling, onStatus)
+                PrinterProtocol.CREALITY_WS ->
+                    return@withContext LanPrintMonitorCreality.uploadAndPrint(printer, gcode, slots, onStatus)
+                PrinterProtocol.BAMBU_LAN ->
+                    return@withContext LanPrintMonitorBambu.uploadAndPrint(printer, gcode, accessCode, slots, bedLeveling, onStatus)
+                PrinterProtocol.ANYCUBIC_LAN ->
+                    return@withContext LanPrintMonitorAnycubic.uploadAndPrint(printer, gcode, slots, bedLeveling, onStatus)
+                PrinterProtocol.CC1_SDCP, PrinterProtocol.CC2_MQTT -> Unit
             }
 
             val token = accessCode.ifBlank { CC2_DEFAULT_TOKEN }
@@ -314,13 +328,18 @@ class LanPrintManager {
         printer: DiscoveredPrinter,
         gcode: File,
         apiKey: String,
+        slots: List<PrintSlot> = emptyList(),
+        bedLeveling: Boolean = false,
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> {
         val total = gcode.length()
         if (total <= 0) return CloudResult.Err("Sliced file is empty")
         val port = if (printer.port in 1..65535) printer.port else PrinterProtocol.MOONRAKER.defaultPort
         val hostPart = if (port == 80) printer.ip else "${printer.ip}:$port"
-        val url = "http://$hostPart/server/files/upload"
+        val base = "http://$hostPart"
+        val url = "$base/server/files/upload"
+        val trimmedKey = apiKey.trim()
+        val isU1 = printer.model.contains("Snapmaker U1", ignoreCase = true)
 
         onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
         val startedAt = System.currentTimeMillis()
@@ -336,7 +355,7 @@ class LanPrintManager {
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("root", "gcodes")
-            .addFormDataPart("print", "true")
+            .addFormDataPart("print", if (isU1) "false" else "true")
             .addFormDataPart(
                 "file",
                 gcode.name,
@@ -344,12 +363,11 @@ class LanPrintManager {
             )
             .build()
         val reqBuilder = Request.Builder().url(url).post(body)
-        val trimmedKey = apiKey.trim()
         if (trimmedKey.isNotBlank() && trimmedKey != CC2_DEFAULT_TOKEN) {
             reqBuilder.header("X-Api-Key", trimmedKey)
         }
         return try {
-            moonrakerUploadHttp.newCall(reqBuilder.build()).execute().use { resp ->
+            val uploadedName = moonrakerUploadHttp.newCall(reqBuilder.build()).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (resp.code == 401 || resp.code == 403) {
                     return CloudResult.Err(ACCESS_CODE_REJECTED_MESSAGE)
@@ -374,8 +392,46 @@ class LanPrintManager {
                         "duration_ms" to (System.currentTimeMillis() - startedAt),
                     ),
                 )
-                CloudResult.Ok(Unit)
+                try {
+                    val j = JSONObject(text)
+                    (j.optJSONObject("result") ?: j).optJSONObject("item")?.optString("path", "").orEmpty().ifBlank { gcode.name }
+                } catch (_: Exception) {
+                    gcode.name
+                }
             }
+
+            if (isU1) {
+                onStatus("Configuring Snapmaker U1 & starting print…")
+                val u1Lines = buildSnapmakerU1PrePrintGcode(slots, bedLeveling)
+                for (line in u1Lines) {
+                    val gReq = Request.Builder()
+                        .url("$base/printer/gcode/script?script=${java.net.URLEncoder.encode(line, "UTF-8")}")
+                        .post("".toRequestBody(null))
+                        .apply {
+                            if (trimmedKey.isNotBlank() && trimmedKey != CC2_DEFAULT_TOKEN) {
+                                header("X-Api-Key", trimmedKey)
+                            }
+                        }
+                        .build()
+                    try { moonrakerUploadHttp.newCall(gReq).execute().close() } catch (_: Exception) {}
+                }
+                val startReq = Request.Builder()
+                    .url("$base/printer/print/start?filename=${java.net.URLEncoder.encode(uploadedName, "UTF-8")}")
+                    .post("".toRequestBody(null))
+                    .apply {
+                        if (trimmedKey.isNotBlank() && trimmedKey != CC2_DEFAULT_TOKEN) {
+                            header("X-Api-Key", trimmedKey)
+                        }
+                    }
+                    .build()
+                moonrakerUploadHttp.newCall(startReq).execute().use { sResp ->
+                    if (!sResp.isSuccessful) {
+                        val errText = sResp.body?.string().orEmpty().take(120)
+                        return CloudResult.Err("Moonraker start print failed (HTTP ${sResp.code}): $errText")
+                    }
+                }
+            }
+            CloudResult.Ok(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "Moonraker upload failed", e)
             EventNotifier.trackError(
@@ -389,6 +445,43 @@ class LanPrintManager {
             CloudResult.Err(friendlyLanError(printer.ip, e.message ?: "upload failed"))
         }
     }
+
+    /** Probe a LAN printer by explicit protocol and host/credentials. */
+    suspend fun probeByProtocol(
+        protocol: PrinterProtocol,
+        rawHost: String,
+        serial: String = "",
+        accessCode: String = "",
+    ): CloudResult<DiscoveredPrinter> =
+        when (protocol) {
+            PrinterProtocol.MOONRAKER -> probeMoonraker(rawHost, accessCode)
+            PrinterProtocol.OCTOPRINT -> LanPrintMonitorOctoPrint.probe(rawHost, accessCode)
+            PrinterProtocol.PRUSALINK -> LanPrintMonitorPrusaLink.probe(rawHost, accessCode)
+            PrinterProtocol.FLASHFORGE -> LanPrintMonitorFlashForge.probe(rawHost, serial, accessCode)
+            PrinterProtocol.CREALITY_WS -> LanPrintMonitorCreality.probe(rawHost)
+            PrinterProtocol.BAMBU_LAN -> LanPrintMonitorBambu.probe(rawHost, serial, accessCode)
+            PrinterProtocol.ANYCUBIC_LAN -> LanPrintMonitorAnycubic.probe(rawHost)
+            PrinterProtocol.CC1_SDCP, PrinterProtocol.CC2_MQTT -> {
+                val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
+                if (host.isBlank()) {
+                    CloudResult.Err("Enter a printer IP address or hostname")
+                } else {
+                    val sn = serial.trim().ifBlank { host }
+                    CloudResult.Ok(
+                        DiscoveredPrinter(
+                            ip = host,
+                            serial = sn,
+                            model = if (protocol == PrinterProtocol.CC1_SDCP) "Centauri Carbon" else "Centauri Carbon 2",
+                            name = "${protocol.displayName} ($host)",
+                            lanMode = true,
+                            needsAccessCode = protocol == PrinterProtocol.CC2_MQTT && accessCode.isNotBlank(),
+                            protocol = protocol,
+                            port = explicitPort ?: protocol.defaultPort,
+                        ),
+                    )
+                }
+            }
+        }
 
     /**
      * Probe an IP or hostname (with optional `:port`) for a Moonraker/COSMOS server.
@@ -1185,13 +1278,15 @@ class LanPrintManager {
                     hostname.contains("carbon-2", ignoreCase = true) ||
                     hostname.contains("carbon2", ignoreCase = true) ||
                     objects.any { it == "servo case_servo" || it == "canvas_filament_sensor" }
+            val isU1 = LanPrintMonitorMoonraker.isSnapmakerU1Objects(objects)
             val model =
                 when {
+                    isU1 -> "Snapmaker U1"
                     isCosmos && isCc2 -> "Centauri Carbon 2 (COSMOS)"
                     isCosmos -> "Centauri Carbon (COSMOS)"
                     else -> "Klipper (Moonraker)"
                 }
-            val displayName = hostname.ifBlank { if (isCosmos) model else "Klipper ($host)" }
+            val displayName = hostname.ifBlank { if (isCosmos || isU1) model else "Klipper ($host)" }
             return DiscoveredPrinter(
                 ip = host,
                 serial = "moonraker:$host:$port",
@@ -1202,6 +1297,25 @@ class LanPrintManager {
                 protocol = PrinterProtocol.MOONRAKER,
                 port = port,
             )
+        }
+
+        /**
+         * Snapmaker U1 pre-print Moonraker G-code macros:
+         * - `SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=t MAP_EXTRUDER=h` for any toolhead remapping
+         * - `SET_PRINT_PREFERENCES BED_LEVEL=0|1`
+         */
+        internal fun buildSnapmakerU1PrePrintGcode(
+            slots: List<PrintSlot>,
+            bedLeveling: Boolean,
+        ): List<String> {
+            val cmds = mutableListOf<String>()
+            for (slot in slots) {
+                if (slot.t in 0..3 && slot.trayId in 0..3 && slot.t != slot.trayId) {
+                    cmds.add("SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=${slot.t} MAP_EXTRUDER=${slot.trayId}")
+                }
+            }
+            cmds.add("SET_PRINT_PREFERENCES BED_LEVEL=${if (bedLeveling) 1 else 0}")
+            return cmds
         }
 
         /**

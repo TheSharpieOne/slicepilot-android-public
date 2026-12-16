@@ -62,6 +62,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
     private val _filament = MutableStateFlow<FilamentInfo?>(null)
     val filament: StateFlow<FilamentInfo?> = _filament.asStateFlow()
     @Volatile private var canvasSupported = false
+    @Volatile private var discoveredVideoUrl: String? = null
 
     // One-shot auto-resume for the two CC1 "press to continue" pauses:
     //  - print start with a Canvas: starts paused for filament confirmation
@@ -136,6 +137,8 @@ class LanPrintMonitorCC1 : PrintMonitor {
                 // Force an Attributes push (paused/errored states never auto-push):
                 // its FirmwareVersion gates the Canvas query (Cmd 324 needs FW > 1.1).
                 sendCmd(CMD_GET_ATTRIBUTES, JSONObject())
+                // Ask the printer for its dynamic camera VideoUrl (SDCP Cmd 386), falling back to :3031/video.
+                sendCmd(CMD_VIDEO_STREAM, JSONObject().put("Enable", 1))
                 pollJob?.cancel()
                 pollJob = scope.launch {
                     var tick = 0
@@ -245,7 +248,12 @@ class LanPrintMonitorCC1 : PrintMonitor {
             return
         }
         if (topic.contains("/response/")) {
-            if (data?.optInt("Cmd", -1) == CMD_GET_CANVAS) handleCanvasResponse(data)
+            when (data?.optInt("Cmd", -1)) {
+                CMD_GET_CANVAS -> handleCanvasResponse(data)
+                CMD_VIDEO_STREAM -> {
+                    parseVideoUrlResponse(data, currentIp)?.let { discoveredVideoUrl = it }
+                }
+            }
             return
         }
         if (!topic.contains("/status/") && !json.has("Status")) return
@@ -385,15 +393,25 @@ class LanPrintMonitorCC1 : PrintMonitor {
         )
     }
 
-    /** The CC1 camera streams MJPEG continuously on :3031 — nothing to enable. */
-    override fun setCamera(enable: Boolean) {}
+    /** Ask SDCP Cmd 386 to enable/disable the video stream and report dynamic VideoUrl. */
+    override fun setCamera(enable: Boolean) {
+        sendCmd(CMD_VIDEO_STREAM, JSONObject().put("Enable", if (enable) 1 else 0))
+    }
 
     override val cameraNeedsArm: Boolean get() = false
     override val cameraWarmupMs: Long get() = 0L
-    override fun cameraStreamUrl(ip: String): String = "http://$ip:3031/video"
+    override fun cameraStreamUrl(ip: String): String =
+        discoveredVideoUrl?.takeIf { it.isNotBlank() } ?: "http://$ip:3031/video"
+
+    override fun cameraFallbackUrls(ip: String): List<String> {
+        val defaultUrl = "http://$ip:3031/video"
+        val dyn = discoveredVideoUrl?.takeIf { it.isNotBlank() }
+        return if (dyn != null && dyn != defaultUrl) listOf(defaultUrl) else emptyList()
+    }
 
     override fun shutdown() {
         running = false
+        discoveredVideoUrl = null
         autoResumeStart = false
         autoResumeEnd = false
         pollJob?.cancel()
@@ -428,6 +446,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
         const val CMD_GET_STATUS = 0
         const val CMD_GET_ATTRIBUTES = 1
         const val CMD_GET_CANVAS = 324
+        const val CMD_VIDEO_STREAM = 386
         const val CMD_START_PRINT = 128
         const val CMD_PAUSE = 129
         const val CMD_STOP = 130
@@ -541,6 +560,22 @@ class LanPrintMonitorCC1 : PrintMonitor {
             data: JSONObject,
             timeoutMs: Long = 12_000,
         ): Boolean = oneShotCommandDetailed(ip, mainboard, cmd, data, timeoutMs).ok
+
+        /**
+         * Parse SDCP `Cmd 386` video stream response (`Data.VideoUrl`), normalizing bare
+         * `host:port/path` or relative paths against the printer's LAN [ip].
+         */
+        internal fun parseVideoUrlResponse(data: JSONObject, ip: String): String? {
+            val inner = data.optJSONObject("Data") ?: data
+            val raw = inner.optString("VideoUrl", "").trim()
+            if (raw.isEmpty()) return null
+            return when {
+                raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+                raw.startsWith("/") -> "http://$ip:3031$raw"
+                raw.startsWith(":") -> "http://$ip$raw"
+                else -> "http://$raw"
+            }
+        }
 
         /**
          * Cmd 324 response: same canvas schema as the CC2's method 2005

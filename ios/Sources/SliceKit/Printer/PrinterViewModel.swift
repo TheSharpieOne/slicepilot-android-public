@@ -481,6 +481,33 @@ public final class PrinterViewModel: ObservableObject {
             }
             selectPrinter(connected)
             return connected
+
+        case .octoprint, .prusalink, .flashforge, .crealityWs, .bambuLan, .anycubicLan:
+            let discovered: DiscoveredPrinter
+            switch protocolKind {
+            case .octoprint:
+                discovered = try await OctoPrintLanMonitor.probe(rawHost: rawHost, apiKey: accessCode)
+            case .prusalink:
+                discovered = try await PrusaLinkLanMonitor.probe(rawHost: rawHost, credential: accessCode)
+            case .flashforge:
+                discovered = try await FlashForgeLanMonitor.probe(rawHost: rawHost, serial: cleanSerial, checkCode: accessCode)
+            case .crealityWs:
+                discovered = try await CrealityLanMonitor.probe(rawHost: rawHost)
+            case .bambuLan:
+                discovered = try await BambuLanMonitor.probe(rawHost: rawHost, serial: cleanSerial, accessCode: accessCode)
+            case .anycubicLan:
+                discovered = try await AnycubicLanMonitor.probe(rawHost: rawHost)
+            default:
+                throw LanPrinterError.message("Unsupported protocol.")
+            }
+            if let idx = lanPrinters.firstIndex(where: { $0.id == discovered.id }) {
+                lanPrinters[idx] = discovered
+            } else {
+                lanPrinters.insert(discovered, at: 0)
+            }
+            let connected = discovered.toConnectedPrinter()
+            selectPrinter(connected)
+            return connected
         }
     }
 
@@ -510,7 +537,12 @@ public final class PrinterViewModel: ObservableObject {
             switch printer.lanProtocol {
             case .moonraker:
                 onStatus?("Uploading G-code…")
-                try await LanPrinterClient.uploadAndPrintMoonraker(printer: printer, gcodeURL: gcodeURL)
+                try await LanPrinterClient.uploadAndPrintMoonraker(
+                    printer: printer,
+                    gcodeURL: gcodeURL,
+                    slots: slots,
+                    bedLeveling: bedLeveling
+                )
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
@@ -558,6 +590,54 @@ public final class PrinterViewModel: ObservableObject {
                     totalLayers: totalLayers,
                     estimatedSeconds: estimatedSeconds
                 )
+                printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+
+            case .octoprint:
+                onStatus?("Uploading G-code to OctoPrint…")
+                try await OctoPrintLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL)
+                justStartedPrintUntil = Date().addingTimeInterval(30)
+                remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
+                activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+                printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+
+            case .prusalink:
+                onStatus?("Uploading G-code to PrusaLink…")
+                try await PrusaLinkLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL)
+                justStartedPrintUntil = Date().addingTimeInterval(30)
+                remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
+                activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+                printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+
+            case .flashforge:
+                onStatus?("Uploading G-code to FlashForge…")
+                try await FlashForgeLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling)
+                justStartedPrintUntil = Date().addingTimeInterval(30)
+                remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
+                activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+                printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+
+            case .crealityWs:
+                onStatus?("Uploading G-code to Creality OS…")
+                try await CrealityLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL)
+                justStartedPrintUntil = Date().addingTimeInterval(30)
+                remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
+                activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+                printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+
+            case .bambuLan:
+                onStatus?("Uploading G-code via FTPS to Bambu Lab…")
+                try await BambuLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling)
+                justStartedPrintUntil = Date().addingTimeInterval(30)
+                remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
+                activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+                printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
+
+            case .anycubicLan:
+                onStatus?("Uploading G-code to Anycubic LAN…")
+                try await AnycubicLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling)
+                justStartedPrintUntil = Date().addingTimeInterval(30)
+                remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
+                activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
             }
         } else {
@@ -770,6 +850,112 @@ public final class PrinterViewModel: ObservableObject {
                         try? await Task.sleep(for: .seconds(2))
                     }
                 }
+
+            case .octoprint:
+                guard let ip = printer.ip, !ip.isEmpty else { return }
+                let monitor = OctoPrintLanMonitor(ip: ip, port: printer.port, apiKey: printer.apiKey)
+                monitor.onStatus = { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.selectedPrinter?.id == printer.id else { return }
+                        self.printStatus = self.applyIncomingStatus(status)
+                    }
+                }
+                activeLanMonitor = monitor
+                watchTask = Task { _ = await monitor.start() }
+
+            case .prusalink:
+                guard let ip = printer.ip, !ip.isEmpty else { return }
+                let monitor = PrusaLinkLanMonitor(ip: ip, port: printer.port, credential: printer.apiKey)
+                monitor.onStatus = { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.selectedPrinter?.id == printer.id else { return }
+                        self.printStatus = self.applyIncomingStatus(status)
+                    }
+                }
+                activeLanMonitor = monitor
+                watchTask = Task { _ = await monitor.start() }
+
+            case .flashforge:
+                guard let ip = printer.ip, !ip.isEmpty, let serial = printer.serial, !serial.isEmpty else { return }
+                let port = printer.port == 80 ? 8898 : printer.port
+                let monitor = FlashForgeLanMonitor(ip: ip, port: port, serial: serial, checkCode: printer.apiKey)
+                monitor.onStatus = { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.selectedPrinter?.id == printer.id else { return }
+                        self.printStatus = self.applyIncomingStatus(status)
+                    }
+                }
+                monitor.onFilament = { [weak self] info in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.filaments[printer.id] = info
+                        self.filaments[serial] = info
+                    }
+                }
+                activeLanMonitor = monitor
+                watchTask = Task { _ = await monitor.start() }
+
+            case .crealityWs:
+                guard let ip = printer.ip, !ip.isEmpty else { return }
+                let port = printer.port == 80 ? 9999 : printer.port
+                let monitor = CrealityLanMonitor(ip: ip, port: port)
+                monitor.onStatus = { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.selectedPrinter?.id == printer.id else { return }
+                        self.printStatus = self.applyIncomingStatus(status)
+                    }
+                }
+                monitor.onFilament = { [weak self] info in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.filaments[printer.id] = info
+                        self.filaments[ip] = info
+                    }
+                }
+                activeLanMonitor = monitor
+                watchTask = Task { _ = await monitor.start() }
+
+            case .bambuLan:
+                guard let ip = printer.ip, !ip.isEmpty else { return }
+                let mqttPort = UInt16(clamping: printer.port == 80 ? 8883 : printer.port)
+                let serial = printer.serial ?? ""
+                let monitor = BambuLanMonitor(ip: ip, serial: serial, accessCode: printer.apiKey, mqttPort: mqttPort)
+                monitor.onStatus = { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.selectedPrinter?.id == printer.id else { return }
+                        self.printStatus = self.applyIncomingStatus(status)
+                    }
+                }
+                monitor.onFilament = { [weak self] info in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.filaments[printer.id] = info
+                        if !serial.isEmpty { self.filaments[serial] = info }
+                        self.filaments[ip] = info
+                    }
+                }
+                activeLanMonitor = monitor
+                watchTask = Task { _ = await monitor.start() }
+
+            case .anycubicLan:
+                guard let ip = printer.ip, !ip.isEmpty else { return }
+                let infoPort = printer.port == 80 ? 18910 : printer.port
+                let monitor = AnycubicLanMonitor(ip: ip, infoPort: infoPort)
+                monitor.onStatus = { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.selectedPrinter?.id == printer.id else { return }
+                        self.printStatus = self.applyIncomingStatus(status)
+                    }
+                }
+                monitor.onFilament = { [weak self] info in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.filaments[printer.id] = info
+                        self.filaments[ip] = info
+                    }
+                }
+                activeLanMonitor = monitor
+                watchTask = Task { _ = await monitor.start() }
             }
         } else if let serial = printer.serial, !serial.isEmpty {
             // Cloud printer: combine live MQTT 5.0 push with periodic REST full-snapshot resync
@@ -862,6 +1048,8 @@ public final class PrinterViewModel: ObservableObject {
             Task {
                 await LanPrinterClient.excludeMoonrakerObject(printer: printer, name: trimmed)
             }
+        } else if printer.isLocal, let monitor = activeLanMonitor {
+            monitor.excludeObject(trimmed)
         }
     }
 
@@ -954,10 +1142,55 @@ public final class PrinterViewModel: ObservableObject {
                     let streamURL = monitor?.cameraStreamURL ?? "http://\(ip):3031/video"
                     await self.runSingleLanStream(url: streamURL, apiKey: "", gen: gen)
                     return
+                case .prusalink:
+                    let snapURL = monitor?.cameraSnapshotURL ?? "http://\(ip)/api/v1/cameras/snap"
+                    await self.runSingleLanSnapshot(
+                        url: snapURL,
+                        apiKey: monitor?.cameraApiKey ?? printer.apiKey,
+                        digestCredentials: monitor?.cameraDigestCredentials,
+                        gen: gen
+                    )
+                    return
+                case .octoprint, .flashforge, .crealityWs, .bambuLan, .anycubicLan:
+                    let streamURL = monitor?.cameraStreamURL ?? (printer.lanProtocol == .bambuLan ? "bambu6000://\(ip):6000" : "http://\(ip):8080/?action=stream")
+                    let key = monitor?.cameraApiKey ?? printer.apiKey
+                    await self.runSingleLanStream(url: streamURL, apiKey: key, gen: gen)
+                    return
                 }
             }
         } else {
             startCloudCamera(printer: printer, gen: gen)
+        }
+    }
+
+    private func runSingleLanSnapshot(
+        url snapURL: String,
+        apiKey: String,
+        digestCredentials: (user: String, pass: String)?,
+        gen: Int
+    ) async {
+        guard !Task.isCancelled, cameraGen == gen, cameraOn else { return }
+        activeCameraURL = snapURL
+        do {
+            for try await jpeg in CameraStreamClient.snapshotFrames(
+                from: snapURL,
+                intervalMs: 1000,
+                apiKey: apiKey,
+                digestCredentials: digestCredentials
+            ) {
+                if Task.isCancelled || cameraGen != gen { break }
+                cameraFrameData = jpeg
+                cameraError = nil
+            }
+            if !Task.isCancelled && cameraGen == gen && cameraFrameData == nil {
+                cameraOn = false
+                cameraError = "Camera snapshot closed before delivering a frame."
+            }
+        } catch {
+            if !Task.isCancelled && cameraGen == gen {
+                cameraOn = false
+                cameraError = error.localizedDescription
+            }
         }
     }
 
@@ -1042,7 +1275,12 @@ public final class PrinterViewModel: ObservableObject {
                     ? CameraStreamClient.snapshotFrames(
                         from: target.url,
                         intervalMs: LanPrinterClient.isSnapmakerMonitorURL(target.url) ? 1000 : 500,
-                        apiKey: printer.apiKey
+                        apiKey: printer.apiKey,
+                        onStaleFrame: {
+                            Task.detached(priority: .utility) {
+                                _ = await LanPrinterClient.wakeSnapmakerCamera(printer: printer)
+                            }
+                        }
                     )
                     : CameraStreamClient.frames(from: target.url, apiKey: printer.apiKey)
                 for try await jpeg in stream {
@@ -1489,10 +1727,19 @@ public final class PrinterViewModel: ObservableObject {
     public func setAuxFanSpeed(_ percent: Int) { setFan(kind: "aux_fan", percent: percent) }
 
     public func speedModePresets() -> [(name: String, percent: Int)] {
-        if selectedPrinter?.isLocal == true && selectedPrinter?.lanProtocol == .cc1Sdcp {
-            return [("Silent", 50), ("Balanced", 100), ("Sport", 130), ("Ludicrous", 160)]
+        guard selectedPrinter?.isLocal == true, let proto = selectedPrinter?.lanProtocol else {
+            return [("Silent", 50), ("Balanced", 100), ("Sport", 150), ("Ludicrous", 200)]
         }
-        return [("Silent", 50), ("Balanced", 100), ("Sport", 150), ("Ludicrous", 200)]
+        switch proto {
+        case .cc1Sdcp:
+            return [("Silent", 50), ("Balanced", 100), ("Sport", 130), ("Ludicrous", 160)]
+        case .bambuLan:
+            return [("Silent", 50), ("Standard", 100), ("Sport", 124), ("Ludicrous", 166)]
+        case .anycubicLan:
+            return [("Silent", 50), ("Standard", 100), ("Sport", 150)]
+        default:
+            return [("Silent", 50), ("Balanced", 100), ("Sport", 150), ("Ludicrous", 200)]
+        }
     }
 
     public func customSpeedPercentRange() -> ClosedRange<Int>? {
@@ -1500,16 +1747,18 @@ public final class PrinterViewModel: ObservableObject {
         if demoMode { return 50...200 }
         guard printer.isLocal else { return nil }
         switch printer.lanProtocol {
-        case .moonraker: return 10...300
+        case .moonraker, .octoprint: return 10...300
         case .cc1Sdcp: return 50...160
-        case .cc2Mqtt: return nil
+        case .crealityWs, .flashforge: return 50...200
+        case .cc2Mqtt, .bambuLan, .anycubicLan, .prusalink: return nil
         }
     }
 
     public func setPrintSpeedMode(_ mode: Int) {
         guard let printer = selectedPrinter else { return }
-        let clamped = min(3, max(0, mode))
-        let pct = speedModePresets()[clamped].percent
+        let presets = speedModePresets()
+        let clamped = min(presets.count - 1, max(0, mode))
+        let pct = presets[clamped].percent
         if var status = printStatus {
             status.speedMode = clamped
             status.reportedSpeedPercent = customSpeedPercentRange() != nil ? pct : nil

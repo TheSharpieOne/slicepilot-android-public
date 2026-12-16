@@ -10,13 +10,41 @@ import Foundation
 /// `cloud/ElegooCloudClient.kt` and `cloud/LanPrintManager.kt`. Those types arrive with the
 /// cloud port (Phase 5); until then the Swift copy holds the fields the UI renders plus the
 /// printer's identity, and gains the two references without the screens changing.
-/// Transport protocol used to talk to a LAN printer (`LanPrintMonitor.kt:24`).
-public enum PrinterProtocol: String, Hashable, Sendable {
+/// Transport protocol used to talk to a LAN printer (`LanPrintMonitor.kt`).
+public enum PrinterProtocol: String, Hashable, Sendable, CaseIterable {
     case cc2Mqtt = "CC2_MQTT"
     case cc1Sdcp = "CC1_SDCP"
     case moonraker = "MOONRAKER"
+    case octoprint = "OCTOPRINT"
+    case prusalink = "PRUSALINK"
+    case flashforge = "FLASHFORGE"
+    case crealityWs = "CREALITY_WS"
+    case bambuLan = "BAMBU_LAN"
+    case anycubicLan = "ANYCUBIC_LAN"
 
-    public var defaultPort: Int { 80 }
+    public var defaultPort: Int {
+        switch self {
+        case .cc2Mqtt, .cc1Sdcp, .moonraker, .octoprint, .prusalink: return 80
+        case .flashforge: return 8898
+        case .crealityWs: return 9999
+        case .bambuLan: return 8883
+        case .anycubicLan: return 18910
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .cc2Mqtt: return "Elegoo CC2"
+        case .cc1Sdcp: return "Elegoo CC1"
+        case .moonraker: return "Klipper / Moonraker"
+        case .octoprint: return "OctoPrint"
+        case .prusalink: return "PrusaLink"
+        case .flashforge: return "FlashForge"
+        case .crealityWs: return "Creality OS"
+        case .bambuLan: return "Bambu Lab"
+        case .anycubicLan: return "Anycubic LAN"
+        }
+    }
 }
 
 public struct ConnectedPrinter: Hashable, Identifiable, Sendable {
