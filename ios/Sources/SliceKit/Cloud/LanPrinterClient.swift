@@ -244,15 +244,17 @@ public enum LanStatusMerger {
         return s
     }
 
-    /// Parses CC1 SDCP `Cmd 324` canvas response (`LanPrintMonitorCC1.kt:379`).
+    /// Parses CC1 SDCP `Cmd 324` canvas response (`LanPrintMonitorCC1.kt:536`).
     public static func parseCC1CanvasPayload(data: [String: Any]) -> FilamentInfo? {
         guard let payload = data["Data"] as? [String: Any] else { return nil }
         if (ModelBrowserHTTP.intValue(payload["Ack"]) ?? 0) != 0 { return nil }
         let canvas = (payload["canvas_info"] as? [String: Any]) ?? payload
         guard let canvasList = canvas["canvas_list"] as? [[String: Any]] else { return nil }
         var trays: [LoadedTray] = []
-        var active: LoadedTray? = nil
+        var activeStatus2: LoadedTray?
+        var activeStatus1: LoadedTray?
         for (i, cv) in canvasList.enumerated() {
+            if let connected = ModelBrowserHTTP.intValue(cv["connected"]), connected == 0 { continue }
             let canvasId = ModelBrowserHTTP.intValue(cv["canvas_id"]) ?? i
             guard let trayList = cv["tray_list"] as? [[String: Any]] else { continue }
             for (j, t) in trayList.enumerated() {
@@ -269,12 +271,22 @@ public enum LanStatusMerger {
                     canvasId: canvasId
                 )
                 trays.append(tray)
-                if ModelBrowserHTTP.intValue(t["status"]) == 1 { active = tray }
+                switch ModelBrowserHTTP.intValue(t["status"]) ?? 0 {
+                case 2: if activeStatus2 == nil { activeStatus2 = tray }
+                case 1: if activeStatus1 == nil { activeStatus1 = tray }
+                default: break
+                }
             }
         }
-        if active == nil, let activeId = ModelBrowserHTTP.intValue(canvas["active_tray_id"]), activeId >= 0 {
-            active = trays.first { $0.trayId == activeId }
-        }
+        let activeCanvasId = ModelBrowserHTTP.intValue(canvas["active_canvas_id"]) ?? -1
+        let activeTrayId = ModelBrowserHTTP.intValue(canvas["active_tray_id"]) ?? -1
+        let active: LoadedTray? =
+            ((activeCanvasId >= 0 && activeTrayId >= 0)
+                ? trays.first(where: { $0.canvasId == activeCanvasId && $0.trayId == activeTrayId })
+                : nil)
+            ?? (activeTrayId >= 0 ? trays.first(where: { $0.trayId == activeTrayId }) : nil)
+            ?? activeStatus2
+            ?? activeStatus1
         guard !trays.isEmpty else { return nil }
         return FilamentInfo(
             present: active != nil,
@@ -284,7 +296,7 @@ public enum LanStatusMerger {
         )
     }
 
-    /// Parses CC2 LAN MQTT filament/canvas messages (method 2005 / 1002; `LanPrintManager.kt:753`).
+    /// Parses CC2 LAN MQTT filament/canvas messages (method 2005 / 1002; `LanPrintManager.kt:1012`).
     public static func parseLanFilamentMessage(json root: [String: Any]) -> FilamentInfo? {
         var result = (root["result"] as? [String: Any]) ?? (root["data"] as? [String: Any]) ?? root
         if let report = ModelBrowserHTTP.stringValue(result["reportValue"]), report.hasPrefix("{"),
@@ -308,23 +320,42 @@ public enum LanStatusMerger {
         }
 
         var trays: [LoadedTray] = []
+        var loadedInExtruder: LoadedTray?
         if let canvasList = canvas["canvas_list"] as? [[String: Any]] {
             for (i, cv) in canvasList.enumerated() {
+                if let connected = ModelBrowserHTTP.intValue(cv["connected"]), connected == 0 { continue }
                 let cid = ModelBrowserHTTP.intValue(cv["canvas_id"]) ?? ModelBrowserHTTP.intValue(cv["canvasId"]) ?? i
                 guard let trayList = cv["tray_list"] as? [[String: Any]] else { continue }
                 for (j, t) in trayList.enumerated() {
-                    if let tray = trayFrom(t, idx: j, canvasId: cid) { trays.append(tray) }
+                    if let tray = trayFrom(t, idx: j, canvasId: cid) {
+                        trays.append(tray)
+                        if (ModelBrowserHTTP.intValue(t["status"]) ?? 0) == 2 && loadedInExtruder == nil {
+                            loadedInExtruder = tray
+                        }
+                    }
                 }
             }
         }
         if trays.isEmpty, let trayList = canvas["tray_list"] as? [[String: Any]] {
             for (j, t) in trayList.enumerated() {
-                if let tray = trayFrom(t, idx: j, canvasId: 0) { trays.append(tray) }
+                if let tray = trayFrom(t, idx: j, canvasId: 0) {
+                    trays.append(tray)
+                    if (ModelBrowserHTTP.intValue(t["status"]) ?? 0) == 2 && loadedInExtruder == nil {
+                        loadedInExtruder = tray
+                    }
+                }
             }
         }
         if !trays.isEmpty {
-            let activeId = ModelBrowserHTTP.intValue(canvas["active_tray_id"]) ?? ModelBrowserHTTP.intValue(result["active_tray_id"]) ?? 0
-            let active = trays.first { $0.trayId == activeId } ?? trays[0]
+            let activeCanvasId = ModelBrowserHTTP.intValue(canvas["active_canvas_id"]) ?? ModelBrowserHTTP.intValue(result["active_canvas_id"]) ?? -1
+            let activeId = ModelBrowserHTTP.intValue(canvas["active_tray_id"]) ?? ModelBrowserHTTP.intValue(result["active_tray_id"]) ?? -1
+            let active: LoadedTray =
+                ((activeCanvasId >= 0 && activeId >= 0)
+                    ? trays.first(where: { $0.canvasId == activeCanvasId && $0.trayId == activeId })
+                    : nil)
+                ?? (activeId >= 0 ? trays.first(where: { $0.trayId == activeId }) : nil)
+                ?? loadedInExtruder
+                ?? trays[0]
             return FilamentInfo(present: true, name: active.type, colorHex: active.colorHex, trays: trays)
         }
         let mono = (canvas["mono_filament_info"] as? [String: Any])

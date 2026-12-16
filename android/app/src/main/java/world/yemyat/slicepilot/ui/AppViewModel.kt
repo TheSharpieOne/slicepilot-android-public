@@ -3406,7 +3406,11 @@ class AppViewModel(
         viewModelScope.launch {
             mqtt.filaments.collect { live ->
                 if (live.isNotEmpty()) {
-                    _filaments.value = _filaments.value + live
+                    val merged = _filaments.value.toMutableMap()
+                    for ((code, incoming) in live) {
+                        merged[code] = world.yemyat.slicepilot.cloud.MqttManager.mergeFilamentUpdate(merged[code], incoming)
+                    }
+                    _filaments.value = merged
                 }
             }
         }
@@ -3680,12 +3684,7 @@ class AppViewModel(
     private fun matchProfileForType(
         compatible: List<String>,
         type: String,
-    ): String? {
-        if (type.isBlank()) return null
-        compatible.firstOrNull { friendlyMaterial(it).equals(type, true) }?.let { return it }
-        compatible.firstOrNull { friendlyMaterial(it).contains(type, true) }?.let { return it }
-        return null
-    }
+    ): String? = MultiColourMapping.matchPreset(compatible, "", type)
 
     fun printSetupMaterials(): List<MaterialOption> {
         val compatible = parseJsonStringArray(NativeLib.nativeGetCompatibleFilaments())
@@ -3700,10 +3699,10 @@ class AppViewModel(
         if (realTrays.isNotEmpty()) {
             val opts =
                 realTrays
-                    .sortedBy { it.trayId }
+                    .sortedWith(compareBy({ it.canvasId }, { it.trayId }))
                     .mapNotNull { tray ->
-                        val profile = matchProfileForType(compatible, tray.type) ?: return@mapNotNull null
-                        val label = tray.type.ifBlank { friendlyMaterial(profile) }
+                        val profile = matchProfileForType(compatible, tray.type) ?: compatible.firstOrNull() ?: return@mapNotNull null
+                        val label = tray.type.ifBlank { tray.name }.ifBlank { friendlyMaterial(profile) }
                         MaterialOption(label, profile, tray.colorHex, tray.trayId, tray.canvasId)
                     }.distinctBy { it.key }
             if (opts.isNotEmpty()) return opts

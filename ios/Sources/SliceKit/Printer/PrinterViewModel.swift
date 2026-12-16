@@ -185,7 +185,11 @@ public final class PrinterViewModel: ObservableObject {
         }
         cloudMqtt.onFilamentUpdate = { [weak self] deviceCode, info in
             Task { @MainActor [weak self] in
-                self?.filaments[deviceCode] = info
+                guard let self else { return }
+                self.filaments[deviceCode] = CloudMqttManager.mergeFilamentUpdate(
+                    existing: self.filaments[deviceCode],
+                    incoming: info
+                )
             }
         }
     }

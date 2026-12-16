@@ -180,8 +180,12 @@ public final class CloudMqttManager: @unchecked Sendable {
         }
 
         if let filament = Self.extractFilament(json) {
-            lock.withLock { filamentMap[deviceCode] = filament }
-            onFilamentUpdate?(deviceCode, filament)
+            let merged: FilamentInfo = lock.withLock {
+                let next = Self.mergeFilamentUpdate(existing: filamentMap[deviceCode], incoming: filament)
+                filamentMap[deviceCode] = next
+                return next
+            }
+            onFilamentUpdate?(deviceCode, merged)
         }
     }
 
@@ -303,10 +307,32 @@ public final class CloudMqttManager: @unchecked Sendable {
         return false
     }
 
-    private static func extractFilament(_ json: [String: Any]) -> FilamentInfo? {
+    /// Merge a live MQTT filament update onto any existing filament snapshot without wiping
+    /// out known Canvas/AMS trays when a single-field MQTT message omits tray metadata.
+    public static func mergeFilamentUpdate(existing: FilamentInfo?, incoming: FilamentInfo) -> FilamentInfo {
+        if let existing, !existing.trays.isEmpty, incoming.trays.isEmpty {
+            return FilamentInfo(
+                present: existing.present || incoming.present,
+                name: incoming.name.isEmpty ? existing.name : incoming.name,
+                colorHex: incoming.colorHex ?? existing.colorHex,
+                remaining: incoming.remaining ?? existing.remaining,
+                trays: existing.trays
+            )
+        }
+        return incoming
+    }
+
+    public static func extractFilament(_ json: [String: Any]) -> FilamentInfo? {
+        if let parsed = ElegooCloudClient.parseFilament(json) { return parsed }
+        if let data = json["data"] as? [String: Any], let parsed = ElegooCloudClient.parseFilament(data) {
+            return parsed
+        }
+        if let lan = LanStatusMerger.parseLanFilamentMessage(json: json), !lan.trays.isEmpty {
+            return lan
+        }
         let name = firstString(json, keys: ["filamentType", "resinType", "materialName", "material", "filament", "resin"])
         let color = firstString(json, keys: ["filamentColor", "resinColor", "color", "colour"])
-        let remaining = firstInt(json, keys: ["remaining", "remain", "remainAmount", "level", "remainingPercent", "resinRemaining", "filamentRemaining"])
+        let remaining = firstInt(json, keys: ["remaining", "remain", "remainAmount", "remainingPercent", "resinRemaining", "filamentRemaining"])
         guard name != nil || color != nil || remaining != nil else { return nil }
         return FilamentInfo(
             present: true,

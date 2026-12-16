@@ -531,7 +531,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
 
         /**
          * Cmd 324 response: same canvas schema as the CC2's method 2005
-         * (`canvas_list[].tray_list[]` with filament_name/type/color, status 1 = loaded).
+         * (`canvas_list[].tray_list[]` with filament_name/type/color; status 1 = pre-loaded, 2 = loaded/active).
          */
         internal fun parseCanvasPayload(data: JSONObject): FilamentInfo? {
             val payload = data.optJSONObject("Data") ?: return null
@@ -539,9 +539,11 @@ class LanPrintMonitorCC1 : PrintMonitor {
             val canvas = payload.optJSONObject("canvas_info") ?: payload
             val canvasList = canvas.optJSONArray("canvas_list") ?: return null
             val trays = mutableListOf<LoadedTray>()
-            var active: LoadedTray? = null
+            var activeStatus2: LoadedTray? = null
+            var activeStatus1: LoadedTray? = null
             for (i in 0 until canvasList.length()) {
                 val cv = canvasList.optJSONObject(i) ?: continue
+                if (cv.has("connected") && cv.optInt("connected", 1) == 0) continue
                 val canvasId = cv.optInt("canvas_id", i)
                 val trayList = cv.optJSONArray("tray_list") ?: continue
                 for (j in 0 until trayList.length()) {
@@ -558,13 +560,23 @@ class LanPrintMonitorCC1 : PrintMonitor {
                         canvasId = canvasId,
                     )
                     trays += tray
-                    if (t.optInt("status", 0) == 1) active = tray
+                    when (t.optInt("status", 0)) {
+                        2 -> if (activeStatus2 == null) activeStatus2 = tray
+                        1 -> if (activeStatus1 == null) activeStatus1 = tray
+                    }
                 }
             }
+            val activeCanvasId = canvas.optInt("active_canvas_id", -1)
             val activeTrayId = canvas.optInt("active_tray_id", -1)
-            if (active == null && activeTrayId >= 0) {
-                active = trays.firstOrNull { it.trayId == activeTrayId }
-            }
+            val active =
+                (if (activeCanvasId >= 0 && activeTrayId >= 0) {
+                    trays.firstOrNull { it.canvasId == activeCanvasId && it.trayId == activeTrayId }
+                } else {
+                    null
+                })
+                    ?: (if (activeTrayId >= 0) trays.firstOrNull { it.trayId == activeTrayId } else null)
+                    ?: activeStatus2
+                    ?: activeStatus1
             if (trays.isEmpty()) return null
             return FilamentInfo(
                 present = active != null,

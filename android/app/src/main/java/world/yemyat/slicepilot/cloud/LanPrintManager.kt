@@ -1036,26 +1036,49 @@ class LanPrintManager {
                 }
 
                 val trays = mutableListOf<LoadedTray>()
+                var loadedInExtruder: LoadedTray? = null
                 canvas.optJSONArray("canvas_list")?.let { canvasList ->
                     for (i in 0 until canvasList.length()) {
                         val cv = canvasList.optJSONObject(i) ?: continue
+                        if (cv.has("connected") && cv.optInt("connected", 1) == 0) continue
                         val canvasId = cv.optInt("canvas_id", cv.optInt("canvasId", i))
                         val trayList = cv.optJSONArray("tray_list") ?: continue
                         for (j in 0 until trayList.length()) {
-                            trayFrom(trayList.optJSONObject(j) ?: continue, j, canvasId)?.let { trays.add(it) }
+                            val obj = trayList.optJSONObject(j) ?: continue
+                            trayFrom(obj, j, canvasId)?.let { tray ->
+                                trays.add(tray)
+                                if (obj.optInt("status", 0) == 2 && loadedInExtruder == null) {
+                                    loadedInExtruder = tray
+                                }
+                            }
                         }
                     }
                 }
                 if (trays.isEmpty()) {
                     canvas.optJSONArray("tray_list")?.let { trayList ->
                         for (j in 0 until trayList.length()) {
-                            trayFrom(trayList.optJSONObject(j) ?: continue, j, 0)?.let { trays.add(it) }
+                            val obj = trayList.optJSONObject(j) ?: continue
+                            trayFrom(obj, j, 0)?.let { tray ->
+                                trays.add(tray)
+                                if (obj.optInt("status", 0) == 2 && loadedInExtruder == null) {
+                                    loadedInExtruder = tray
+                                }
+                            }
                         }
                     }
                 }
                 if (trays.isNotEmpty()) {
-                    val activeId = canvas.optInt("active_tray_id", result.optInt("active_tray_id", 0))
-                    val active = trays.firstOrNull { it.trayId == activeId } ?: trays.first()
+                    val activeCanvasId = canvas.optInt("active_canvas_id", result.optInt("active_canvas_id", -1))
+                    val activeId = canvas.optInt("active_tray_id", result.optInt("active_tray_id", -1))
+                    val active =
+                        (if (activeCanvasId >= 0 && activeId >= 0) {
+                            trays.firstOrNull { it.canvasId == activeCanvasId && it.trayId == activeId }
+                        } else {
+                            null
+                        })
+                            ?: (if (activeId >= 0) trays.firstOrNull { it.trayId == activeId } else null)
+                            ?: loadedInExtruder
+                            ?: trays.first()
                     return FilamentInfo(
                         present = true,
                         name = active.type,

@@ -212,7 +212,7 @@ class MqttManager {
             extractPrintStatus(deviceCode, json)
             val info = extractFilament(json)
             if (info != null) {
-                filamentMap[deviceCode] = info
+                filamentMap.compute(deviceCode) { _, existing -> mergeFilamentUpdate(existing, info) }
                 _filaments.value = HashMap(filamentMap)
             }
         } catch (e: Exception) {
@@ -293,6 +293,25 @@ class MqttManager {
                 live = true,
             )
         }
+
+        /**
+         * Merge a live MQTT filament update onto any existing filament snapshot without wiping
+         * out known Canvas/AMS trays when a single-field MQTT message omits tray metadata.
+         */
+        internal fun mergeFilamentUpdate(
+            existing: FilamentInfo?,
+            incoming: FilamentInfo,
+        ): FilamentInfo =
+            if (existing != null && existing.trays.isNotEmpty() && incoming.trays.isEmpty()) {
+                existing.copy(
+                    present = existing.present || incoming.present,
+                    name = incoming.name.ifBlank { existing.name },
+                    colorHex = incoming.colorHex ?: existing.colorHex,
+                    remaining = incoming.remaining ?: existing.remaining,
+                )
+            } else {
+                incoming
+            }
     }
 
     /**
@@ -352,10 +371,13 @@ class MqttManager {
         return null
     }
 
-    private fun extractFilament(json: JSONObject): FilamentInfo? {
+    internal fun extractFilament(json: JSONObject): FilamentInfo? {
+        ElegooCloudClient.parseFilament(json)?.let { return it }
+        json.optJSONObject("data")?.let { ElegooCloudClient.parseFilament(it) }?.let { return it }
+        LanPrintManager.parseLanFilamentMessage(json.toString())?.takeIf { it.trays.isNotEmpty() }?.let { return it }
         val name = firstString(json, "filamentType", "resinType", "materialName", "material", "filament", "resin")
         val color = firstString(json, "filamentColor", "resinColor", "color", "colour")
-        val remaining = firstInt(json, "remaining", "remain", "remainAmount", "level", "remainingPercent", "resinRemaining", "filamentRemaining")
+        val remaining = firstInt(json, "remaining", "remain", "remainAmount", "remainingPercent", "resinRemaining", "filamentRemaining")
         if (name == null && color == null && remaining == null) return null
         return FilamentInfo(
             present = true,

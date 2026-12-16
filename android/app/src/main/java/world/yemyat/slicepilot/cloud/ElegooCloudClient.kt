@@ -316,6 +316,124 @@ class ElegooCloudClient(
                 "$deviceApi/device/list/agora-token?source=${URLEncoder.encode(resolved, "UTF-8")}"
             }
         }
+
+        /**
+         * Parses filament metadata from Elegoo Cloud `/device/report-data/list` payloads (or
+         * cloud MQTT pushes using the same `{reportLinkKey, reportValue}` array format).
+         *
+         * CC2 firmware (`canvas_dev.h`) reports tray `status` as:
+         *  - `0` = empty / unknown
+         *  - `1` = pre-loaded in the Canvas slot
+         *  - `2` = loaded into the extruder / currently in use
+         *
+         * `canvas_info` is checked before `mono_filament_info` so connected Canvas trays are
+         * never shadowed by a stale or populated single-spool record.
+         */
+        internal fun parseFilament(data: JSONObject?): FilamentInfo? {
+            if (data == null) return null
+            val canvas = data.optJSONArray("canvas_info")
+            if (canvas != null) {
+                val activeCanvas = reportVal(canvas, "active_canvas_id")?.toIntOrNull() ?: -1
+                val activeTray = reportVal(canvas, "active_tray_id")?.toIntOrNull() ?: -1
+                val canvasListStr = reportVal(canvas, "canvas_list")
+                if (!canvasListStr.isNullOrBlank()) {
+                    try {
+                        val arr = JSONArray(canvasListStr)
+                        val trays = ArrayList<LoadedTray>()
+                        var loadedInExtruder: LoadedTray? = null
+                        for (ci in 0 until arr.length()) {
+                            val c = arr.getJSONObject(ci)
+                            if (c.optInt("connected", 0) != 1) continue
+                            val canvasId = c.optInt("canvas_id", c.optInt("canvasId", ci))
+                            val tl = c.optJSONArray("tray_list") ?: continue
+                            for (ti in 0 until tl.length()) {
+                                val t = tl.getJSONObject(ti)
+                                val status = t.optInt("status", 0)
+                                if (status <= 0) continue
+                                val tray =
+                                    LoadedTray(
+                                        trayId = t.optInt("tray_id", ti),
+                                        name = cleanFilamentField(t.optString("filament_name", "")),
+                                        type = cleanFilamentField(t.optString("filament_type", "")),
+                                        colorHex = normColor(t.optString("filament_color", "")),
+                                        canvasId = canvasId,
+                                    )
+                                trays.add(tray)
+                                if (status == 2 && loadedInExtruder == null) {
+                                    loadedInExtruder = tray
+                                }
+                            }
+                        }
+                        if (trays.isNotEmpty()) {
+                            val primary =
+                                (if (activeCanvas >= 0 && activeTray >= 0) {
+                                    trays.firstOrNull { it.canvasId == activeCanvas && it.trayId == activeTray }
+                                } else {
+                                    null
+                                })
+                                    ?: (if (activeTray >= 0) trays.firstOrNull { it.trayId == activeTray } else null)
+                                    ?: loadedInExtruder
+                                    ?: trays.first()
+                            return FilamentInfo(
+                                present = true,
+                                name = primary.type.ifBlank { primary.name }.ifBlank { "Filament" },
+                                colorHex = primary.colorHex,
+                                remaining = null,
+                                trays = trays,
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            val mono = data.optJSONArray("mono_filament_info")
+            if (mono != null) {
+                val status = reportVal(mono, "status")?.toIntOrNull() ?: 0
+                if (status > 0) {
+                    val type = cleanFilamentField(reportVal(mono, "filament_type"))
+                    val name = cleanFilamentField(reportVal(mono, "filament_name"))
+                    val color = reportVal(mono, "filament_color")
+                    if (type.isNotBlank() || name.isNotBlank() || !color.isNullOrBlank()) {
+                        return FilamentInfo(
+                            present = true,
+                            name = type.ifBlank { name }.ifBlank { "Filament" },
+                            colorHex = normColor(color),
+                            remaining = null,
+                        )
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun cleanFilamentField(raw: String?): String {
+            val s = raw?.trim().orEmpty()
+            return if (s.isEmpty() || s == "?" || s.startsWith("—")) "" else s
+        }
+
+        private fun reportVal(
+            arr: JSONArray,
+            linkKey: String,
+        ): String? {
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                if (e.optString("reportLinkKey") == linkKey) {
+                    return if (e.has("reportValue") && !e.isNull("reportValue")) e.optString("reportValue", "") else null
+                }
+            }
+            return null
+        }
+
+        private fun normColor(c: String?): String? {
+            if (c.isNullOrBlank()) return null
+            val s = c.trim()
+            return when {
+                s.startsWith("#") -> s
+                s.matches(Regex("^[0-9a-fA-F]{6}$")) -> "#$s"
+                s.matches(Regex("^[0-9a-fA-F]{8}$")) -> "#${s.substring(2)}"
+                else -> null
+            }
+        }
     }
 
     suspend fun getMqttConfig(): CloudResult<MqttConfig> =
@@ -452,93 +570,6 @@ class ElegooCloudClient(
                 null
             }
         }
-
-    private fun parseFilament(data: JSONObject?): FilamentInfo? {
-        if (data == null) return null
-        val mono = data.optJSONArray("mono_filament_info")
-        if (mono != null) {
-            val status = reportVal(mono, "status")?.toIntOrNull() ?: 0
-            if (status == 1) {
-                val type = reportVal(mono, "filament_type")
-                val name = reportVal(mono, "filament_name")
-                val color = reportVal(mono, "filament_color")
-                if (!type.isNullOrBlank() || !color.isNullOrBlank()) {
-                    return FilamentInfo(
-                        present = true,
-                        name = (type ?: name).orBlank("Filament"),
-                        colorHex = normColor(color),
-                        remaining = null,
-                    )
-                }
-            }
-        }
-        val canvas = data.optJSONArray("canvas_info")
-        if (canvas != null) {
-            val activeTray = reportVal(canvas, "active_tray_id")?.toIntOrNull() ?: -1
-            val canvasListStr = reportVal(canvas, "canvas_list")
-            if (!canvasListStr.isNullOrBlank()) {
-                try {
-                    val arr = JSONArray(canvasListStr)
-                    val trays = ArrayList<LoadedTray>()
-                    for (ci in 0 until arr.length()) {
-                        val c = arr.getJSONObject(ci)
-                        if (c.optInt("connected", 0) != 1) continue
-                        val canvasId = c.optInt("canvas_id", c.optInt("canvasId", ci))
-                        val tl = c.optJSONArray("tray_list") ?: continue
-                        for (ti in 0 until tl.length()) {
-                            val t = tl.getJSONObject(ti)
-                            if (t.optInt("status", 0) != 1) continue
-                            trays.add(
-                                LoadedTray(
-                                    trayId = t.optInt("tray_id", -1),
-                                    name = t.optString("filament_name", ""),
-                                    type = t.optString("filament_type", ""),
-                                    colorHex = normColor(t.optString("filament_color", "")),
-                                    canvasId = canvasId,
-                                ),
-                            )
-                        }
-                    }
-                    if (trays.isNotEmpty()) {
-                        val primary = trays.firstOrNull { it.trayId == activeTray } ?: trays.first()
-                        return FilamentInfo(
-                            present = true,
-                            name = primary.type.ifBlank { primary.name }.ifBlank { "Filament" },
-                            colorHex = primary.colorHex,
-                            remaining = null,
-                            trays = trays,
-                        )
-                    }
-                } catch (_: Exception) {
-                }
-            }
-        }
-        return null
-    }
-
-    private fun reportVal(
-        arr: JSONArray,
-        linkKey: String,
-    ): String? {
-        for (i in 0 until arr.length()) {
-            val e = arr.optJSONObject(i) ?: continue
-            if (e.optString("reportLinkKey") == linkKey) return e.optString("reportValue", null)
-        }
-        return null
-    }
-
-    private fun String?.orBlank(fallback: String): String = if (isNullOrBlank()) fallback else this
-
-    private fun normColor(c: String?): String? {
-        if (c.isNullOrBlank()) return null
-        val s = c.trim()
-        return when {
-            s.startsWith("#") -> s
-            s.matches(Regex("^[0-9a-fA-F]{6}$")) -> "#$s"
-            s.matches(Regex("^[0-9a-fA-F]{8}$")) -> "#${s.substring(2)}"
-            else -> null
-        }
-    }
 
     suspend fun sendPrintTask(
         deviceCode: String,

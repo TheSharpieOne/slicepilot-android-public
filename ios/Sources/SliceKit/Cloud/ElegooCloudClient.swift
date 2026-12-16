@@ -1088,9 +1088,20 @@ public final class ElegooCloudClient: @unchecked Sendable {
         return msg.isEmpty ? "Login failed (code \(code))" : msg
     }
 
-    private static func parseFilament(_ data: [String: Any]) -> FilamentInfo? {
+    /// Parses filament metadata from Elegoo Cloud `/device/report-data/list` payloads (or
+    /// cloud MQTT pushes using the same `{reportLinkKey, reportValue}` array format).
+    ///
+    /// CC2 firmware (`canvas_dev.h`) reports tray `status` as:
+    ///  - `0` = empty / unknown
+    ///  - `1` = pre-loaded in the Canvas slot
+    ///  - `2` = loaded into the extruder / currently in use
+    public static func parseFilament(_ data: [String: Any]) -> FilamentInfo? {
         func reportVal(_ arr: [[String: Any]], _ key: String) -> String? {
             arr.first(where: { ($0["reportLinkKey"] as? String) == key })?["reportValue"] as? String
+        }
+        func cleanField(_ raw: String?) -> String {
+            let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (s.isEmpty || s == "?" || s.hasPrefix("—")) ? "" : s
         }
         func normColor(_ raw: String?) -> String? {
             guard let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
@@ -1100,45 +1111,59 @@ public final class ElegooCloudClient: @unchecked Sendable {
             return nil
         }
 
-        if let mono = data["mono_filament_info"] as? [[String: Any]],
-           Int(reportVal(mono, "status") ?? "0") == 1
-        {
-            let type = reportVal(mono, "filament_type")
-            let name = reportVal(mono, "filament_name")
-            let color = reportVal(mono, "filament_color")
-            if !(type ?? "").isEmpty || !(color ?? "").isEmpty {
-                return FilamentInfo(
-                    present: true,
-                    name: (type?.isEmpty == false ? type : name) ?? "Filament",
-                    colorHex: normColor(color)
-                )
-            }
-        }
         if let canvas = data["canvas_info"] as? [[String: Any]],
            let listStr = reportVal(canvas, "canvas_list"),
            let arr = try? JSONSerialization.jsonObject(with: Data(listStr.utf8)) as? [[String: Any]]
         {
+            let activeCanvas = Int(reportVal(canvas, "active_canvas_id") ?? "-1") ?? -1
             let activeTray = Int(reportVal(canvas, "active_tray_id") ?? "-1") ?? -1
             var trays: [LoadedTray] = []
+            var loadedInExtruder: LoadedTray?
             for (ci, c) in arr.enumerated() {
                 guard ModelBrowserHTTP.intValue(c["connected"]) == 1 else { continue }
                 let canvasId = ModelBrowserHTTP.intValue(c["canvas_id"]) ?? ModelBrowserHTTP.intValue(c["canvasId"]) ?? ci
                 let tl = c["tray_list"] as? [[String: Any]] ?? []
-                for t in tl where ModelBrowserHTTP.intValue(t["status"]) == 1 {
-                    trays.append(
-                        LoadedTray(
-                            trayId: ModelBrowserHTTP.intValue(t["tray_id"]) ?? -1,
-                            name: ModelBrowserHTTP.stringValue(t["filament_name"]) ?? "",
-                            type: ModelBrowserHTTP.stringValue(t["filament_type"]) ?? "",
-                            colorHex: normColor(ModelBrowserHTTP.stringValue(t["filament_color"])),
-                            canvasId: canvasId
-                        )
+                for (ti, t) in tl.enumerated() {
+                    let status = ModelBrowserHTTP.intValue(t["status"]) ?? 0
+                    guard status > 0 else { continue }
+                    let tray = LoadedTray(
+                        trayId: ModelBrowserHTTP.intValue(t["tray_id"]) ?? ti,
+                        name: cleanField(ModelBrowserHTTP.stringValue(t["filament_name"])),
+                        type: cleanField(ModelBrowserHTTP.stringValue(t["filament_type"])),
+                        colorHex: normColor(ModelBrowserHTTP.stringValue(t["filament_color"])),
+                        canvasId: canvasId
                     )
+                    trays.append(tray)
+                    if status == 2 && loadedInExtruder == nil {
+                        loadedInExtruder = tray
+                    }
                 }
             }
-            if let primary = trays.first(where: { $0.trayId == activeTray }) ?? trays.first {
+            if !trays.isEmpty {
+                let primary: LoadedTray =
+                    ((activeCanvas >= 0 && activeTray >= 0)
+                        ? trays.first(where: { $0.canvasId == activeCanvas && $0.trayId == activeTray })
+                        : nil)
+                    ?? (activeTray >= 0 ? trays.first(where: { $0.trayId == activeTray }) : nil)
+                    ?? loadedInExtruder
+                    ?? trays[0]
                 let label = !primary.type.isEmpty ? primary.type : (!primary.name.isEmpty ? primary.name : "Filament")
                 return FilamentInfo(present: true, name: label, colorHex: primary.colorHex, trays: trays)
+            }
+        }
+        if let mono = data["mono_filament_info"] as? [[String: Any]],
+           (Int(reportVal(mono, "status") ?? "0") ?? 0) > 0
+        {
+            let type = cleanField(reportVal(mono, "filament_type"))
+            let name = cleanField(reportVal(mono, "filament_name"))
+            let color = reportVal(mono, "filament_color")
+            if !type.isEmpty || !name.isEmpty || !(color ?? "").isEmpty {
+                let label = !type.isEmpty ? type : (!name.isEmpty ? name : "Filament")
+                return FilamentInfo(
+                    present: true,
+                    name: label,
+                    colorHex: normColor(color)
+                )
             }
         }
         return nil

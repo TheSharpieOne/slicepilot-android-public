@@ -316,10 +316,10 @@ final class PrintSetupViewModel: ObservableObject {
         let realTrays = filament.trays
         if !realTrays.isEmpty {
             let opts = realTrays
-                .sorted { $0.trayId < $1.trayId }
+                .sorted { ($0.canvasId, $0.trayId) < ($1.canvasId, $1.trayId) }
                 .compactMap { tray -> MaterialOption? in
-                    guard let profile = Self.matchProfile(compatible, forType: tray.type) else { return nil }
-                    let label = tray.type.isEmpty ? Self.friendly(profile) : tray.type
+                    guard let profile = Self.matchProfile(compatible, forType: tray.type) ?? compatible.first else { return nil }
+                    let label = !tray.type.isEmpty ? tray.type : (!tray.name.isEmpty ? tray.name : Self.friendly(profile))
                     return MaterialOption(
                         label: label,
                         profile: profile,
