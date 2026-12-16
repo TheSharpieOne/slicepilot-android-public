@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -95,7 +96,9 @@ fun PrinterScreen(
     val status by vm.printStatus.collectAsStateWithLifecycle()
     val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
     val selectedNozzle by vm.selectedNozzle.collectAsStateWithLifecycle()
+    val config by vm.config.collectAsStateWithLifecycle()
     var controlsOpen by remember { mutableStateOf(false) }
+    var profilePickerOpen by remember { mutableStateOf(false) }
 
     val printer = selectedPrinter
 
@@ -114,7 +117,9 @@ fun PrinterScreen(
         }
     }
 
-    val nozzleSizes = remember(printer?.model) { vm.nozzleSizesFor(printer?.model ?: "") }
+    val nozzleSizes = remember(printer, config.printer) { vm.nozzleSizesFor(printer?.model ?: "") }
+    val recommendedProfiles = remember(printer, config.printer) { vm.setupPrinterOptions() }
+    val allPrinterProfiles = remember(printer, config.printer) { vm.allPrinterProfiles() }
     val filaments by vm.filaments.collectAsStateWithLifecycle()
     val filament =
         remember(printer, filaments) {
@@ -222,9 +227,11 @@ fun PrinterScreen(
                                 filament = filament,
                             )
                             SetupCard(
+                                selectedProfile = config.printer,
                                 nozzleSizes = nozzleSizes,
                                 selectedNozzle = selectedNozzle,
                                 onControls = { controlsOpen = true },
+                                onProfile = { profilePickerOpen = true },
                                 onNozzle = { vm.selectNozzle(it) },
                             )
                         }
@@ -243,9 +250,11 @@ fun PrinterScreen(
                     LiveCameraCard(vm = vm, demoMode = demoMode)
 
                     SetupCard(
+                        selectedProfile = config.printer,
                         nozzleSizes = nozzleSizes,
                         selectedNozzle = selectedNozzle,
                         onControls = { controlsOpen = true },
+                        onProfile = { profilePickerOpen = true },
                         onNozzle = { vm.selectNozzle(it) },
                     )
 
@@ -265,6 +274,19 @@ fun PrinterScreen(
 
     if (controlsOpen) {
         PrinterControlsSheet(vm = vm, onDismiss = { controlsOpen = false })
+    }
+
+    if (profilePickerOpen) {
+        PrinterProfilePickerSheet(
+            selected = config.printer,
+            recommended = recommendedProfiles,
+            allProfiles = allPrinterProfiles.ifEmpty { recommendedProfiles },
+            onSelect = {
+                vm.setSetupPrinter(it)
+                profilePickerOpen = false
+            },
+            onDismiss = { profilePickerOpen = false },
+        )
     }
 }
 
@@ -650,9 +672,11 @@ private fun GaugeTile(
  */
 @Composable
 private fun SetupCard(
+    selectedProfile: String?,
     nozzleSizes: List<String>,
     selectedNozzle: String,
     onControls: () -> Unit,
+    onProfile: () -> Unit,
     onNozzle: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -661,6 +685,12 @@ private fun SetupCard(
             title = "Controls",
             subtitle = "Pause · light · temps · fans",
             onClick = onControls,
+        )
+        SettingsRow(
+            icon = Icons.Filled.Print,
+            title = "Slicer profile",
+            subtitle = selectedProfile?.takeIf { it.isNotBlank() } ?: "Choose printer profile",
+            onClick = onProfile,
         )
         if (nozzleSizes.isNotEmpty()) {
             BrandCard(

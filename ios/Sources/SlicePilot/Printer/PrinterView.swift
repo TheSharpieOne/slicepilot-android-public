@@ -24,13 +24,19 @@ struct PrinterView: View {
     var isTabActive: Bool = true
     var darkTheme: Bool = false
     var animateBackground: Bool = true
+    var selectedProfile: String? = nil
+    var recommendedProfiles: [String] = []
+    var allProfiles: [String] = []
+    var nozzleSizes: [String]? = nil
     var selectedNozzle: String = "0.4"
+    var onSelectProfile: (String) -> Void = { _ in }
     var onSelectNozzle: (String) -> Void = { _ in }
     var onOpenConnect: () -> Void = {}
 
     @Environment(\.appColorScheme) private var colors
 
     @State private var controlsOpen = false
+    @State private var profilePickerOpen = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -60,7 +66,10 @@ struct PrinterView: View {
                                 VStack(alignment: .leading, spacing: 18) {
                                     SetupCard(
                                         vm: vm,
+                                        selectedProfile: selectedProfile,
+                                        nozzleSizes: nozzleSizes,
                                         selectedNozzle: selectedNozzle,
+                                        onSelectProfile: { profilePickerOpen = true },
                                         onSelectNozzle: onSelectNozzle,
                                         onControls: { controlsOpen = true }
                                     )
@@ -80,7 +89,10 @@ struct PrinterView: View {
                             LiveCameraCard(vm: vm)
                             SetupCard(
                                 vm: vm,
+                                selectedProfile: selectedProfile,
+                                nozzleSizes: nozzleSizes,
                                 selectedNozzle: selectedNozzle,
+                                onSelectProfile: { profilePickerOpen = true },
                                 onSelectNozzle: onSelectNozzle,
                                 onControls: { controlsOpen = true }
                             )
@@ -123,6 +135,17 @@ struct PrinterView: View {
         .sheet(isPresented: $controlsOpen) {
             // Compose: `if (controlsOpen) PrinterControlsSheet(vm = vm, onDismiss = { controlsOpen = false })`.
             PrinterControlsSheet(vm: vm, onDismiss: { controlsOpen = false })
+        }
+        .sheet(isPresented: $profilePickerOpen) {
+            PrinterProfilePickerSheet(
+                selected: selectedProfile,
+                recommended: recommendedProfiles,
+                allProfiles: allProfiles.isEmpty ? recommendedProfiles : allProfiles,
+                onSelect: { profile in
+                    onSelectProfile(profile)
+                    profilePickerOpen = false
+                }
+            )
         }
         .fullScreenCover(isPresented: Binding(
             get: { vm.cameraFullscreenOwner == .printerTab },
@@ -459,7 +482,10 @@ private struct LiveCameraCard: View {
 /// really has are the ones offered.
 private struct SetupCard: View {
     @ObservedObject var vm: PrinterViewModel
+    let selectedProfile: String?
+    let nozzleSizes: [String]?
     let selectedNozzle: String
+    let onSelectProfile: () -> Void
     let onSelectNozzle: (String) -> Void
     let onControls: () -> Void
     @Environment(\.appColorScheme) private var colors
@@ -472,8 +498,19 @@ private struct SetupCard: View {
                 subtitle: "Pause · light · temps · fans",
                 onClick: onControls
             )
+            SettingsRow(
+                icon: "printer.fill",
+                title: "Slicer profile",
+                subtitle: (selectedProfile?.isEmpty == false) ? selectedProfile! : "Choose printer profile",
+                onClick: onSelectProfile
+            )
             if let printer = vm.selectedPrinter {
-                let sizes = nozzleSizesFor(model: printer.model)
+                let sizes = nozzleSizes ?? nozzleSizesFor(
+                    model: printer.model,
+                    name: printer.name,
+                    currentProfile: selectedProfile,
+                    isKlipperProtocol: printer.lanProtocol == .moonraker
+                )
                 let labels = sizes.map { "\($0) mm" }
                 let idx = max(0, sizes.firstIndex(of: selectedNozzle) ?? sizes.firstIndex(of: "0.4") ?? 0)
                 BrandCard {

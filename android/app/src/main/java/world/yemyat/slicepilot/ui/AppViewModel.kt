@@ -44,6 +44,7 @@ import world.yemyat.slicepilot.model.ModelParser
 import world.yemyat.slicepilot.model.NextPlateAction
 import world.yemyat.slicepilot.model.NextPlateStore
 import world.yemyat.slicepilot.model.PackedTextModifiers
+import world.yemyat.slicepilot.model.PrinterProfileMatcher
 import world.yemyat.slicepilot.model.ProjectPrintSettings
 import world.yemyat.slicepilot.model.ProjectSettingsReader
 import world.yemyat.slicepilot.model.StlParser
@@ -3735,24 +3736,26 @@ class AppViewModel(
     }
 
     fun nozzleSizesFor(model: String): List<String> {
-        if (model.isBlank()) return listOf("0.4")
         val local = parseJsonStringArray(NativeLib.nativeGetPrinters())
-        val norm = model.replace("_", " ").replace("-", " ")
-        val keywords = norm.split(" ").filter { it.isNotBlank() }
-        var matching =
-            local.filter { p ->
-                p.contains(norm, ignoreCase = true) || (keywords.isNotEmpty() && keywords.all { kw -> p.contains(kw, ignoreCase = true) })
-            }
-        if (matching.isEmpty() && (norm.contains("CC2", true) || (norm.contains("Centauri", true) && norm.contains("2", true)))) {
-            matching = local.filter { it.contains("Centauri Carbon 2", true) }
-        }
-        val sizes =
-            matching
-                .mapNotNull { Regex("(\\d\\.\\d)\\s+nozzle", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
-                .distinct()
-                .sorted()
-        return sizes.ifEmpty { listOf("0.4") }
+        val p = selectedPrinter
+        val isSelectedModel = p != null && p.model.equals(model, ignoreCase = true)
+        return PrinterProfileMatcher.nozzleSizesFor(
+            model = model,
+            catalog = local,
+            name = if (isSelectedModel) p?.name.orEmpty() else "",
+            currentProfile = if (isSelectedModel) _config.value.printer else null,
+            isKlipperProtocol =
+                isSelectedModel &&
+                    p?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER,
+        )
     }
+
+    fun allPrinterProfiles(): List<String> = parseJsonStringArray(NativeLib.nativeGetPrinters()).sorted()
+
+    private fun printerProfilePrefKey(p: ConnectedPrinter): String = "printer_profile_${p.id}"
+
+    private fun savedProfileFor(p: ConnectedPrinter): String? =
+        prefs.getString(printerProfilePrefKey(p), null)?.takeIf { it.isNotBlank() }
 
     fun selectCloudPrinter(
         p: CloudPrinter,
@@ -3791,16 +3794,40 @@ class AppViewModel(
     fun selectNozzle(size: String) {
         _selectedNozzle.value = size
         prefs.edit().putString("nozzle_size", size).apply()
-        syncPrinterProfileToConfig()
+        syncPrinterProfileToConfig(preferNozzle = true)
         EventNotifier.trackEvent("nozzle_selected", mapOf("size" to size))
     }
 
-    private fun syncPrinterProfileToConfig() {
+    private fun syncPrinterProfileToConfig(preferNozzle: Boolean = false) {
         val p = selectedPrinter ?: return
-        var local = findLocalProfile(p.model, _selectedNozzle.value) ?: return
+        val localCatalog = parseJsonStringArray(NativeLib.nativeGetPrinters())
+        if (localCatalog.isEmpty()) return
+        val saved = savedProfileFor(p)?.takeIf { it in localCatalog }
+        var local =
+            if (saved != null && !preferNozzle) {
+                saved
+            } else {
+                findLocalProfile(
+                    model = p.model,
+                    nozzle = _selectedNozzle.value,
+                    name = p.name,
+                    currentProfile = saved ?: _config.value.printer,
+                    protocol = p.lanPrinter?.protocol,
+                )
+            } ?: return
         // Keep a selected support material working across nozzle changes:
         // re-apply its multi-material profile variant.
         if (_config.value.supportFilamentPreset != null) local = dualizeProfile(local, p.model) ?: local
+        if (preferNozzle && saved != null) {
+            prefs.edit().putString(printerProfilePrefKey(p), local).apply()
+        }
+        NativeLib.nativeSelectPrinter(local)
+        PrinterProfileMatcher.extractNozzleSize(local)?.let { resolvedNozzle ->
+            if (resolvedNozzle != _selectedNozzle.value) {
+                _selectedNozzle.value = resolvedNozzle
+                prefs.edit().putString("nozzle_size", resolvedNozzle).apply()
+            }
+        }
         if (_config.value.printer != local) {
             updateConfig(_config.value.copy(printer = local))
         }
@@ -3809,35 +3836,21 @@ class AppViewModel(
     private fun findLocalProfile(
         model: String,
         nozzle: String,
+        name: String = "",
+        currentProfile: String? = null,
+        protocol: world.yemyat.slicepilot.cloud.PrinterProtocol? = null,
     ): String? {
-        if (model.isBlank()) return null
         val local = parseJsonStringArray(NativeLib.nativeGetPrinters())
         if (local.isEmpty()) return null
-
-        val norm = model.replace("_", " ").replace("-", " ")
-        val keywords = norm.split(" ").filter { it.isNotBlank() }
-
-        // 1. Exact match with nozzle
-        local.firstOrNull { it.contains(norm, true) && it.contains("$nozzle nozzle", true) }?.let { return it }
-
-        // 2. All keywords match with nozzle
-        if (keywords.isNotEmpty()) {
-            local.firstOrNull { p -> keywords.all { kw -> p.contains(kw, true) } && p.contains("$nozzle nozzle", true) }?.let { return it }
-        }
-
-        // 3. Fallback for CC2 / Centauri Carbon 2 aliases
-        if (norm.contains("CC2", true) || (norm.contains("Centauri", true) && norm.contains("2", true))) {
-            local.firstOrNull { it.contains("Centauri Carbon 2", true) && it.contains("$nozzle nozzle", true) }?.let { return it }
-        }
-        if (norm.contains("CC", true) || norm.contains("Centauri Carbon", true)) {
-            local.firstOrNull { it.contains("Centauri Carbon", true) && it.contains("$nozzle nozzle", true) }?.let { return it }
-        }
-
-        // 4. Any match containing norm or keywords
-        return local.firstOrNull { it.contains(norm, true) }
-            ?: local.firstOrNull { p -> keywords.all { kw -> p.contains(kw, true) } }
-            ?: local.firstOrNull { it.contains("Centauri Carbon 2", true) }
-            ?: local.firstOrNull()
+        return PrinterProfileMatcher.findProfile(
+            model = model,
+            nozzle = nozzle,
+            catalog = local,
+            name = name,
+            currentProfile = currentProfile,
+            isKlipperProtocol = protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER,
+            isOctoPrintProtocol = protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT,
+        )
     }
 
     // ---- Print setup ----
@@ -4022,25 +4035,41 @@ class AppViewModel(
      */
     fun setupPrinterOptions(): List<String> {
         val all = parseJsonStringArray(NativeLib.nativeGetPrinters())
-        val p = selectedPrinter ?: return all
-        val mine =
-            nozzleSizesFor(p.model).mapNotNull { findLocalProfile(p.model, it) } +
-                listOfNotNull(_config.value.printer, _config.value.printer?.let { dualizeProfile(it, p.model) })
-        return mine.filter { it in all }.distinct().ifEmpty { all }
+        val p = selectedPrinter ?: return all.sorted()
+        return PrinterProfileMatcher.setupPrinterOptions(
+            model = p.model,
+            catalog = all,
+            name = p.name,
+            currentProfile = _config.value.printer,
+            dualizedCurrent = _config.value.printer?.let { dualizeProfile(it, p.model) },
+            isKlipperProtocol = p.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER,
+        )
     }
 
     /**
-     * Slice for [profile]: make it the native selection and remember it, the way the sheet's Printer
-     * dropdown did, plus take the nozzle the profile name carries so the page header stays truthful.
+     * Slice for [profile]: make it the native selection and remember it (per printer when
+     * connected), plus take the nozzle the profile name carries and refresh compatible materials /
+     * processes so switching vendors immediately updates the Print setup rows.
      */
     fun setSetupPrinter(profile: String) {
         if (!NativeLib.nativeSelectPrinter(profile)) return
+        selectedPrinter?.let { p ->
+            prefs.edit().putString(printerProfilePrefKey(p), profile).apply()
+        }
         updateConfig(_config.value.copy(printer = profile))
-        Regex("(\\d\\.\\d)\\s+nozzle").find(profile)?.let { nozzle ->
-            if (nozzle.groupValues[1] != _selectedNozzle.value) {
-                _selectedNozzle.value = nozzle.groupValues[1]
-                prefs.edit().putString("nozzle_size", nozzle.groupValues[1]).apply()
+        PrinterProfileMatcher.extractNozzleSize(profile)?.let { nozzle ->
+            if (nozzle != _selectedNozzle.value) {
+                _selectedNozzle.value = nozzle
+                prefs.edit().putString("nozzle_size", nozzle).apply()
             }
+        }
+        val compatProcs = setupProcessOptions()
+        if (_setupProcess.value != null && _setupProcess.value !in compatProcs) {
+            setSetupProcess(null)
+        }
+        val opts = printSetupMaterials()
+        if (_setupMaterial.value == null || opts.none { it.key == _setupMaterial.value }) {
+            _setupMaterial.value = opts.firstOrNull()?.key
         }
         EventNotifier.trackEvent("printer_profile_selected", mapOf("printer" to profile))
     }
@@ -4302,7 +4331,8 @@ class AppViewModel(
     }
 
     /** Reverse of [dualizeProfile]: back to the plain single-material profile. */
-    private fun undualizeProfile(profile: String?): String? = profile?.replace(Regex("(\\d\\.\\d)(\\+\\d\\.\\d|C) nozzle"), "$1 nozzle")
+    private fun undualizeProfile(profile: String?): String? =
+        profile?.replace(Regex("(\\d+\\.\\d+)(\\+\\d+\\.\\d+|C) nozzle", RegexOption.IGNORE_CASE), "$1 nozzle")
 
     fun setLayerHeight(v: Float?) {
         updateConfig(_config.value.copy(layerHeight = v))

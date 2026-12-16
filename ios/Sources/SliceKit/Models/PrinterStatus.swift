@@ -178,31 +178,20 @@ public struct FilamentInfo: Hashable, Sendable {
 /// catalogue entries that name the machine, falling back to the CC2 spellings ("CC2", or
 /// "Centauri" + "2") before giving up. The regex and the de-duplication are ported verbatim, so
 /// the segmented control offers the same segments on both platforms.
-public func nozzleSizesFor(model: String) -> [String] {
-    let fallback = ["0.4"]
-    if model.trimmingCharacters(in: .whitespaces).isEmpty { return fallback }
-
+public func nozzleSizesFor(
+    model: String,
+    name: String = "",
+    currentProfile: String? = nil,
+    isKlipperProtocol: Bool = false
+) -> [String] {
     let catalog = stringArray(fromJSON: SliceEngine.printers())
-    let norm = model.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
-    let keywords = norm.split(separator: " ").map(String.init).filter { !$0.isEmpty }
-
-    var matching = catalog.filter { entry in
-        entry.localizedCaseInsensitiveContains(norm)
-            || (!keywords.isEmpty && keywords.allSatisfy { entry.localizedCaseInsensitiveContains($0) })
-    }
-    if matching.isEmpty,
-       norm.localizedCaseInsensitiveContains("CC2")
-           || (norm.localizedCaseInsensitiveContains("Centauri") && norm.localizedCaseInsensitiveContains("2"))
-    {
-        matching = catalog.filter { $0.localizedCaseInsensitiveContains("Centauri Carbon 2") }
-    }
-
-    var seen = Set<String>()
-    let sizes = matching.compactMap { entry -> String? in
-        guard let match = firstMatch(#"(\d\.\d)\s+nozzle"#, in: entry) else { return nil }
-        return seen.insert(match).inserted ? match : nil
-    }.sorted()
-    return sizes.isEmpty ? fallback : sizes
+    return PrinterProfileMatcher.nozzleSizesFor(
+        model: model,
+        catalog: catalog,
+        name: name,
+        currentProfile: currentProfile,
+        isKlipperProtocol: isKlipperProtocol
+    )
 }
 
 /// `AppViewModel.kt parseJsonStringArray(json)` — the array-of-strings reader Kotlin uses for

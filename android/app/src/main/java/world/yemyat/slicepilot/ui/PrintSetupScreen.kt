@@ -127,6 +127,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
     // "Configure print" sheet owned before that sheet folded into this page.
     val setupProcess by vm.setupProcess.collectAsStateWithLifecycle()
     val printerOptions = remember(printer, config.printer) { vm.setupPrinterOptions() }
+    val allPrinterProfiles = remember(printer, config.printer) { vm.allPrinterProfiles() }
     val processOptions = remember(config.printer) { vm.setupProcessOptions() }
     val process = setupProcess ?: vm.printSetupProcess(quality, processOptions)
 
@@ -614,11 +615,12 @@ fun PrintSetupScreen(vm: AppViewModel) {
 
                 // The last two choices name the machine and the slicer preset the slice will
                 // use, which is exactly what "Next: Slice" is about to do.
-                if (printerOptions.isNotEmpty()) {
-                    DropdownRow(
+                if (printerOptions.isNotEmpty() || allPrinterProfiles.isNotEmpty()) {
+                    PrinterProfileSelectorRow(
                         label = "Printer",
-                        options = printerOptions.map { MenuOption(it, it) },
-                        selected = printerOptions.firstOrNull { it == config.printer },
+                        selected = config.printer,
+                        recommended = printerOptions,
+                        allProfiles = allPrinterProfiles.ifEmpty { printerOptions },
                         enabled = printer != null || profileOnly,
                         onSelect = { vm.setSetupPrinter(it) },
                     )
@@ -1742,80 +1744,13 @@ fun printVolumeForProfile(
     context: android.content.Context,
     profileName: String,
 ): Triple<Float, Float, Float>? =
-    readPrintableArea(context, profileName)?.let { area ->
-        Triple(area[2] - area[0], area[3] - area[1], area[4])
-    }
-
-private fun readPrintableArea(
-    context: android.content.Context,
-    profileName: String,
-): FloatArray? {
-    if (profileName.isBlank()) return null
-    val am = context.assets
-    val base = "profiles/Elegoo/machine"
-    return try {
-        for (group in (am.list(base) ?: emptyArray())) {
-            val path = "$base/$group/$profileName.json"
-            val text =
-                try {
-                    am.open(path).bufferedReader().use { it.readText() }
-                } catch (e: Exception) {
-                    continue
-                }
-            val obj = org.json.JSONObject(text)
-            val area = obj.optJSONArray("printable_area") ?: continue
-            var minX = Float.MAX_VALUE
-            var minY = Float.MAX_VALUE
-            var maxX = -Float.MAX_VALUE
-            var maxY = -Float.MAX_VALUE
-            for (i in 0 until area.length()) {
-                val parts = area.getString(i).split("x")
-                if (parts.size != 2) continue
-                val x = parts[0].toFloatOrNull() ?: continue
-                val y = parts[1].toFloatOrNull() ?: continue
-                if (x < minX) minX = x
-                if (x > maxX) maxX = x
-                if (y < minY) minY = y
-                if (y > maxY) maxY = y
-            }
-            val h = obj.optString("printable_height", "0").toFloatOrNull() ?: 0f
-            if (maxX > minX && maxY > minY && h > 0f) {
-                return floatArrayOf(minX, minY, maxX, maxY, h)
-            }
-        }
-        null
-    } catch (e: Exception) {
-        null
-    }
-}
+    world.yemyat.slicepilot.model.BundledProfileCatalog.printVolumeFor(context, profileName)
 
 fun extruderCountForProfile(
     context: android.content.Context,
     profileName: String,
-): Int {
-    if (profileName.isBlank()) return 1
-    val am = context.assets
-    val base = "profiles/Elegoo/machine"
-    return try {
-        for (group in (am.list(base) ?: emptyArray())) {
-            val path = "$base/$group/$profileName.json"
-            val text =
-                try {
-                    am.open(path).bufferedReader().use { it.readText() }
-                } catch (e: Exception) {
-                    continue
-                }
-            val obj = org.json.JSONObject(text)
-            // Single-nozzle Canvas / AMS printers (CC2, CC1 0.4C) address up to 4 spools.
-            if (obj.optInt("single_extruder_multi_material", 0) == 1 || obj.optInt("support_mms", 0) == 1) return 4
-            val nd = obj.optJSONArray("nozzle_diameter")
-            if (nd != null && nd.length() > 0) return nd.length()
-        }
-        1
-    } catch (e: Exception) {
-        1
-    }
-}
+): Int =
+    world.yemyat.slicepilot.model.BundledProfileCatalog.extruderCountFor(context, profileName)
 
 private typealias Pose = world.yemyat.slicepilot.preview.ModelTransform
 private typealias Face = world.yemyat.slicepilot.preview.ModelTransform.Face

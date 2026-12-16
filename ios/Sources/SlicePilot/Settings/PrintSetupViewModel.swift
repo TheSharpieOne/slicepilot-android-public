@@ -302,6 +302,12 @@ final class PrintSetupViewModel: ObservableObject {
                 self.updateModelFilamentInfo(json: json, triExtruders: self.home.parsedMesh?.triExtruders)
             }
             .store(in: &cancellables)
+        home.printer.$selectedPrinter
+            .sink { [weak self] nextPrinter in
+                guard let self, let nextPrinter else { return }
+                self.syncPrinterProfile(for: nextPrinter, preferNozzle: false)
+            }
+            .store(in: &cancellables)
         home.printer.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -382,16 +388,66 @@ final class PrintSetupViewModel: ObservableObject {
         plate == "Smooth" ? "#8C93A0" : "#2A2E36"
     }
 
-    /// `setupPrinterOptions()` (AppViewModel.kt:2987) - the profiles the Printer row may offer: every
-    /// nozzle this printer has, plus the multi-material variant the config slices with, filtered to
-    /// profiles the engine actually knows; with no printer (or none of them known) the whole list.
+    /// Machine profiles the Printer row offers: strict matches for the connected printer, or all
+    /// bundled profiles (prioritizing current / Klipper profiles) when unmatched or generic.
     func setupPrinterOptions() -> [String] {
         let all = printerProfiles
-        guard let printer = printerVM.selectedPrinter else { return all }
-        let mine = Self.nozzleSizes(forModel: printer.model).compactMap { Self.localProfile(forModel: printer.model, nozzle: $0) }
-            + [config.printer, config.printer.flatMap { Self.dualizeProfile($0, model: printer.model) }].compactMap { $0 }
-        let filtered = Self.deduplicate(mine.filter { all.contains($0) })
-        return filtered.isEmpty ? all : filtered
+        guard let printer = printerVM.selectedPrinter else { return all.sorted() }
+        return PrinterProfileMatcher.setupPrinterOptions(
+            model: printer.model,
+            catalog: all,
+            name: printer.name,
+            currentProfile: config.printer,
+            dualizedCurrent: config.printer.flatMap { Self.dualizeProfile($0, model: printer.model) },
+            isKlipperProtocol: printer.lanProtocol == .moonraker
+        )
+    }
+
+    var allPrinterProfiles: [String] {
+        printerProfiles.sorted()
+    }
+
+    func nozzleSizesForSelectedPrinter() -> [String] {
+        guard let printer = printerVM.selectedPrinter else { return ["0.4"] }
+        return PrinterProfileMatcher.nozzleSizesFor(
+            model: printer.model,
+            catalog: printerProfiles,
+            name: printer.name,
+            currentProfile: config.printer,
+            isKlipperProtocol: printer.lanProtocol == .moonraker
+        )
+    }
+
+    private func printerProfilePrefKey(for printer: ConnectedPrinter) -> String {
+        "slicepilot.printer_profile.\(printer.id)"
+    }
+
+    private func syncPrinterProfile(for printer: ConnectedPrinter, preferNozzle: Bool) {
+        guard !printerProfiles.isEmpty else { return }
+        let prefKey = printerProfilePrefKey(for: printer)
+        let saved = UserDefaults.standard.string(forKey: prefKey)
+            .flatMap { printerProfiles.contains($0) ? $0 : nil }
+        let resolved: String?
+        if let saved, !preferNozzle {
+            resolved = saved
+        } else {
+            resolved = PrinterProfileMatcher.findProfile(
+                model: printer.model,
+                nozzle: selectedNozzle,
+                catalog: printerProfiles,
+                name: printer.name,
+                currentProfile: saved ?? config.printer,
+                isKlipperProtocol: printer.lanProtocol == .moonraker,
+                isOctoPrintProtocol: printer.lanProtocol == .octoprint
+            )
+        }
+        guard let target = resolved else { return }
+        if preferNozzle, saved != nil {
+            UserDefaults.standard.set(target, forKey: prefKey)
+        }
+        if config.printer != target {
+            setSetupPrinter(target, persistForPrinter: false)
+        }
     }
 
     /// `lanSpools()` (AppViewModel.kt:2442) - spools the connected local printer reported (sorted).
@@ -457,32 +513,42 @@ final class PrintSetupViewModel: ObservableObject {
         UserDefaults.standard.set(plate, forKey: Prefs.plate)
     }
 
-    /// `setSetupPrinter(profile)` - the sheet's Printer dropdown: select it natively, remember it, and
-    /// take the nozzle the name carries so the page header stays truthful.
-    func setSetupPrinter(_ profile: String) {
+    /// `setSetupPrinter(profile)` - select natively, remember per connected printer, sync nozzle
+    /// diameter, and refresh compatible processes/filaments for the new machine.
+    func setSetupPrinter(_ profile: String, persistForPrinter: Bool = true) {
         guard SliceEngine.selectPrinter(profile) else { return }
         home.slicerProfile = profile
         UserDefaults.standard.set(profile, forKey: Prefs.printer)
+        if persistForPrinter, let printer = printerVM.selectedPrinter {
+            UserDefaults.standard.set(profile, forKey: printerProfilePrefKey(for: printer))
+        }
         let compatProcs = Self.stringArray(fromJSON: SliceEngine.compatibleProcesses())
         processProfiles = compatProcs.isEmpty ? Self.stringArray(fromJSON: SliceEngine.processes()) : compatProcs
         let compatFils = Self.stringArray(fromJSON: SliceEngine.compatibleFilaments())
         filamentProfiles = compatFils.isEmpty ? Self.stringArray(fromJSON: SliceEngine.filaments()) : compatFils
-        if let nozzle = Self.nozzleDiameter(in: profile), nozzle != selectedNozzle {
+        if let currentProc = setupProcess, !processProfiles.contains(currentProc) {
+            setSetupProcess(nil)
+        }
+        if let nozzle = PrinterProfileMatcher.extractNozzleSize(profile) ?? Self.nozzleDiameter(in: profile),
+           nozzle != selectedNozzle {
             selectedNozzle = nozzle
             UserDefaults.standard.set(nozzle, forKey: Prefs.nozzle)
         }
         var updated = config
         updated.printer = profile
         updateConfig(updated)
+        let opts = printSetupMaterials
+        if setupMaterial == nil || !opts.contains(where: { $0.key == setupMaterial?.key }) {
+            setupMaterial = opts.first
+        }
     }
 
     /// Select a nozzle size for the active printer model (wired from Printer tab's Nozzle selector).
     func selectNozzle(_ nozzle: String) {
         selectedNozzle = nozzle
         UserDefaults.standard.set(nozzle, forKey: Prefs.nozzle)
-        if let model = printerVM.selectedPrinter?.model,
-           let profile = Self.localProfile(forModel: model, nozzle: nozzle, in: printerProfiles) {
-            setSetupPrinter(profile)
+        if let printer = printerVM.selectedPrinter {
+            syncPrinterProfile(for: printer, preferNozzle: true)
         }
     }
 
@@ -1111,110 +1177,127 @@ final class PrintSetupViewModel: ObservableObject {
 
     // MARK: - Print volume and nozzle metadata (PrintSetupScreen.kt:1147-1224, AppViewModel.kt:2384-2460)
 
-    /// Cached machine metadata parsed from bundled `profiles/Elegoo/machine/**/*.json`.
-    private static let bundledMachineVolumes: [String: PrintVolume] = {
-        var result: [String: PrintVolume] = [
-            "cc1-0.4xnozzle": PrintVolume(width: 256, depth: 256, height: 256),
-            "cc1-0.4+0.4nozzle": PrintVolume(width: 256, depth: 256, height: 256),
+    /// Cached machine metadata (bed volume + extruder count) parsed across ALL bundled vendor
+    /// directories under `profiles/*/machine/**/*.json`, resolving OrcaSlicer `inherits` chains.
+    private struct BundledMachineMetadata: Sendable {
+        let volume: PrintVolume?
+        let extruderCount: Int
+    }
+
+    private static let bundledMachineMetadata: [String: BundledMachineMetadata] = {
+        var result: [String: BundledMachineMetadata] = [
+            "cc1-0.4xnozzle": BundledMachineMetadata(volume: PrintVolume(width: 256, depth: 256, height: 256), extruderCount: 1),
+            "cc1-0.4+0.4nozzle": BundledMachineMetadata(volume: PrintVolume(width: 256, depth: 256, height: 256), extruderCount: 4),
         ]
         guard let resDir = SliceEngine.bundledResourcesDirectory() else { return result }
-        let machineDir = resDir
-            .appendingPathComponent("profiles/Elegoo/machine", isDirectory: true)
-        guard let enumerator = FileManager.default.enumerator(
-            at: machineDir,
-            includingPropertiesForKeys: nil
+        let profilesRoot = resDir.appendingPathComponent("profiles", isDirectory: true)
+        let fm = FileManager.default
+        guard let vendorEntries = try? fm.contentsOfDirectory(
+            at: profilesRoot,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
         ) else { return result }
 
-        var rawByName: [String: [String: Any]] = [:]
-        for case let fileURL as URL in enumerator where fileURL.pathExtension.lowercased() == "json" {
-            guard let data = try? Data(contentsOf: fileURL),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let name = obj["name"] as? String else { continue }
-            rawByName[name] = obj
-        }
+        for vendorURL in vendorEntries {
+            let machineDir = vendorURL.appendingPathComponent("machine", isDirectory: true)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: machineDir.path, isDirectory: &isDir), isDir.boolValue,
+                  let enumerator = fm.enumerator(at: machineDir, includingPropertiesForKeys: nil) else { continue }
 
-        func resolve(_ name: String, key: String, depth: Int = 0) -> Any? {
-            guard depth < 8, let obj = rawByName[name] else { return nil }
-            if let val = obj[key] { return val }
-            if let parent = obj["inherits"] as? String {
-                return resolve(parent, key: key, depth: depth + 1)
+            var rawByName: [String: [String: Any]] = [:]
+            for case let fileURL as URL in enumerator where fileURL.pathExtension.lowercased() == "json" {
+                guard let data = try? Data(contentsOf: fileURL),
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let name = obj["name"] as? String else { continue }
+                rawByName[name] = obj
             }
-            return nil
-        }
 
-        for (name, _) in rawByName {
-            guard let area = resolve(name, key: "printable_area") as? [String],
-                  !area.isEmpty else { continue }
-            var maxX: Float = 0
-            var maxY: Float = 0
-            for pt in area {
-                let parts = pt.split(separator: "x")
-                if parts.count == 2, let x = Float(parts[0]), let y = Float(parts[1]) {
-                    maxX = max(maxX, x)
-                    maxY = max(maxY, y)
+            func resolve(_ name: String, key: String, depth: Int = 0) -> Any? {
+                guard depth < 12, let obj = rawByName[name] else { return nil }
+                if let val = obj[key] { return val }
+                if let parent = obj["inherits"] as? String {
+                    return resolve(parent, key: key, depth: depth + 1)
                 }
+                return nil
             }
-            let hStr = (resolve(name, key: "printable_height") as? String) ?? "256"
-            let maxZ = Float(hStr) ?? 256
-            if maxX > 0 && maxY > 0 {
-                result[normalizeProfileName(name)] = PrintVolume(width: maxX, depth: maxY, height: maxZ)
+
+            for (name, _) in rawByName {
+                var volume: PrintVolume? = nil
+                if let area = resolve(name, key: "printable_area") as? [String], !area.isEmpty {
+                    var minX: Float = .greatestFiniteMagnitude
+                    var minY: Float = .greatestFiniteMagnitude
+                    var maxX: Float = -.greatestFiniteMagnitude
+                    var maxY: Float = -.greatestFiniteMagnitude
+                    for pt in area {
+                        let parts = pt.split(whereSeparator: { $0 == "x" || $0 == "X" })
+                        if parts.count == 2,
+                           let x = Float(parts[0].trimmingCharacters(in: .whitespaces)),
+                           let y = Float(parts[1].trimmingCharacters(in: .whitespaces)) {
+                            minX = min(minX, x)
+                            maxX = max(maxX, x)
+                            minY = min(minY, y)
+                            maxY = max(maxY, y)
+                        }
+                    }
+                    let hStr = (resolve(name, key: "printable_height") as? String)
+                        ?? (resolve(name, key: "printable_height") as? NSNumber)?.stringValue
+                        ?? "256"
+                    let maxZ = Float(hStr) ?? 256
+                    if maxX > minX && maxY > minY && maxZ > 0 {
+                        volume = PrintVolume(width: maxX - minX, depth: maxY - minY, height: maxZ)
+                    }
+                }
+
+                let singleMulti =
+                    "\(resolve(name, key: "single_extruder_multi_material") ?? "")" == "1"
+                        || "\(resolve(name, key: "support_mms") ?? "")" == "1"
+                let nozzleCount = (resolve(name, key: "nozzle_diameter") as? [Any])?.count ?? 1
+                let extruders: Int
+                if nozzleCount > 1 {
+                    extruders = nozzleCount
+                } else if singleMulti {
+                    extruders = 4
+                } else {
+                    extruders = 1
+                }
+                result[normalizeProfileName(name)] = BundledMachineMetadata(volume: volume, extruderCount: extruders)
             }
         }
         return result
     }()
 
-    /// `printVolumeForProfile(context, profileName)` - reads the bundled Elegoo machine JSON
-    /// (with inheritance resolution) and falls back to 256×256×256 in callers when unknown.
+    /// Reads the bundled machine JSON across all vendors (with inheritance resolution) and falls
+    /// back to 256×256×256 in callers when unknown.
     static func printVolume(for profile: String) -> PrintVolume? {
-        if let known = bundledMachineVolumes[Self.normalizeProfileName(profile)] { return known }
-        return nil
+        bundledMachineMetadata[Self.normalizeProfileName(profile)]?.volume
     }
 
-    /// `extruderCountForProfile(context, profileName)` - 4 for a Canvas/AMS-capable profile
-    /// (`0.4+0.4`, `0.4c nozzle`, or `Centauri Carbon 2`), otherwise 1.
+    /// Extruder / multi-material count from bundled machine metadata (e.g. 4 for Snapmaker U1 /
+    /// Centauri Carbon 2 / AMS, 5 for Prusa XL 5T), with string fallback when metadata is absent.
     static func extruderCount(for profile: String) -> Int {
         let key = Self.normalizeProfileName(profile)
+        if let meta = bundledMachineMetadata[key], meta.extruderCount > 1 {
+            return meta.extruderCount
+        }
         if key.contains("+") || key.contains("carbon 2") || key.contains("cc2") {
             return 4
         }
-        // Match explicit `0.Xc nozzle` (e.g. "elegoo centauri carbon 0.4c nozzle"), NOT "carbon"!
         if let d = nozzleDiameter(in: key), key.contains("\(d)c nozzle") {
             return 4
         }
         return 1
     }
 
-    /// `supportedNozzleSizes(model)` (AppViewModel.kt:2384) - the nozzles bundled profiles offer for a model.
+    /// `supportedNozzleSizes(model)` - the nozzles bundled profiles offer for a model.
     static func nozzleSizes(forModel model: String, in profiles: [String]? = nil) -> [String] {
         let all = profiles ?? stringArray(fromJSON: SliceEngine.printers())
-        let m = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let matching = all.filter { p in
-            let pl = p.lowercased()
-            if m.contains("carbon 2") || m.contains("cc2") {
-                return pl.contains("centauri carbon 2")
-            }
-            if m.contains("centauri carbon") || m.contains("cc1") {
-                return pl.contains("centauri carbon") && !pl.contains("carbon 2")
-            }
-            return !m.isEmpty && pl.contains(m)
-        }
-        let sizes = deduplicate(matching.compactMap { nozzleDiameter(in: $0) }).sorted()
-        return sizes.isEmpty ? ["0.2", "0.4", "0.6", "0.8"] : sizes
+        return PrinterProfileMatcher.nozzleSizesFor(model: model, catalog: all)
     }
 
-    /// `findLocalProfile(model, nozzle)` (AppViewModel.kt:2438) - the engine profile for a machine + nozzle.
+    /// `findLocalProfile(model, nozzle)` - the engine profile for a machine + nozzle.
     static func localProfile(forModel model: String, nozzle: String, in profiles: [String]? = nil) -> String? {
         let all = profiles ?? stringArray(fromJSON: SliceEngine.printers())
-        let m = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if m.contains("carbon 2") || m.contains("cc2") {
-            return all.first { $0.lowercased() == "elegoo centauri carbon 2 \(nozzle) nozzle" }
-                ?? all.first { $0.lowercased().contains("centauri carbon 2") && $0.contains("\(nozzle) nozzle") && !$0.contains("+") }
-        }
-        if m.contains("centauri carbon") || m.contains("cc1") {
-            return all.first { $0.lowercased() == "elegoo centauri carbon \(nozzle) nozzle" }
-                ?? all.first { $0.lowercased().contains("centauri carbon") && !$0.lowercased().contains("carbon 2") && $0.contains("\(nozzle) nozzle") }
-        }
-        return all.first { !m.isEmpty && $0.lowercased().contains(m) && $0.contains("\(nozzle) nozzle") }
+        return PrinterProfileMatcher.findProfile(model: model, nozzle: nozzle, catalog: all)
     }
 
     /// `dualizeProfile(profile, model)` (AppViewModel.kt:3227) - the multi-material variant of a profile.

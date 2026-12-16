@@ -97,9 +97,9 @@ object NativeLib {
         context: Context,
         dest: File,
     ) {
-        // Re-sync the bundled presets whenever the app updates: a one-time copy
-        // never delivers profiles added by a release (new machine types, dual-
-        // nozzle / Canvas variants) to upgrading installs.
+        // Re-sync the bundled presets whenever the app updates or new vendor JSONs are added:
+        // a one-time copy never delivers profiles added by a release (multi-vendor profiles,
+        // new machine types, dual-nozzle / Canvas variants) to upgrading or debug installs.
         val version =
             try {
                 context.packageManager
@@ -109,11 +109,17 @@ object NativeLib {
             } catch (e: Exception) {
                 "0"
             }
+        val stampValue = "$version-multi-vendor-v1"
         val stamp = File(dest, ".presets-version")
-        if (runCatching { stamp.readText() }.getOrNull() == version) return
+        val assetVendors =
+            runCatching { context.assets.list("profiles") }.getOrNull().orEmpty()
+                .filter { it.endsWith(".json", ignoreCase = true) }
+        val allVendorsPresent =
+            assetVendors.isNotEmpty() && assetVendors.all { File(dest, it).exists() }
+        if (allVendorsPresent && runCatching { stamp.readText() }.getOrNull() == stampValue) return
         dest.mkdirs()
         copyAssetDir(context.assets, "profiles", dest)
-        runCatching { stamp.writeText(version) }
+        runCatching { stamp.writeText(stampValue) }
     }
 
     private fun copyAssetDir(

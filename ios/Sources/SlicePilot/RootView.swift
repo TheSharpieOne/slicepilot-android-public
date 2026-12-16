@@ -88,7 +88,12 @@ struct RootView: View {
                         && selection == .printer,
                     darkTheme: home.darkTheme,
                     animateBackground: animateAmbient,
+                    selectedProfile: printSetup.config.printer,
+                    recommendedProfiles: printSetup.setupPrinterOptions(),
+                    allProfiles: printSetup.allPrinterProfiles,
+                    nozzleSizes: printSetup.nozzleSizesForSelectedPrinter(),
                     selectedNozzle: printSetup.selectedNozzle,
+                    onSelectProfile: { printSetup.setSetupPrinter($0) },
                     onSelectNozzle: { printSetup.selectNozzle($0) },
                     onOpenConnect: { home.openConnect() }
                 )

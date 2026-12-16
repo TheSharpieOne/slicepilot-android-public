@@ -739,13 +739,14 @@ struct PrintSetupView: View {
                     )
                 }
 
-                if !printerOptions.isEmpty {
-                    DropdownRow(
+                if !printerOptions.isEmpty || !vm.allPrinterProfiles.isEmpty {
+                    PrinterProfileSelectorRow(
                         label: "Printer",
-                        options: printerOptions.map { MenuOption(label: $0, value: $0) },
-                        selected: printerOptions.first { $0 == vm.config.printer },
-                        onSelect: { vm.setSetupPrinter($0) },
-                        enabled: true
+                        selected: vm.config.printer,
+                        recommended: printerOptions,
+                        allProfiles: vm.allPrinterProfiles.isEmpty ? printerOptions : vm.allPrinterProfiles,
+                        enabled: true,
+                        onSelect: { vm.setSetupPrinter($0) }
                     )
                 }
 
