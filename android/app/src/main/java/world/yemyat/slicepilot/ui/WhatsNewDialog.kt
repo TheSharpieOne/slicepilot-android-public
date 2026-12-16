@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Speed
@@ -308,4 +310,6 @@ private fun WhatsNewIcon.toVector(): ImageVector =
         WhatsNewIcon.MULTI_VENDOR_PROFILES -> Icons.Filled.Print
         WhatsNewIcon.LIVE_TEMP_SPEED -> Icons.Filled.Speed
         WhatsNewIcon.CAMERA_AND_SIGNIN -> Icons.Filled.Videocam
+        WhatsNewIcon.BAMBU_CLOUD -> Icons.Filled.CloudUpload
+        WhatsNewIcon.LAN_UPLOAD_PROGRESS -> Icons.Filled.Upload
     }

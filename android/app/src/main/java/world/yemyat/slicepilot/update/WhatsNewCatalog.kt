@@ -18,6 +18,8 @@ enum class WhatsNewIcon {
     MULTI_VENDOR_PROFILES,
     LIVE_TEMP_SPEED,
     CAMERA_AND_SIGNIN,
+    BAMBU_CLOUD,
+    LAN_UPLOAD_PROGRESS,
 }
 
 data class WhatsNewEntry(
@@ -50,6 +52,26 @@ object WhatsNewCatalog {
 
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
+            WhatsNewEntry(
+                versionCode = 83,
+                versionLabel = "v1.21",
+                title = "Bambu Lab Cloud Printing",
+                description =
+                    "Sign in with your Bambu Lab account to see your printers, follow live status, and send " +
+                        "prints over Bambu Cloud from anywhere. One sign-in also covers MakerWorld downloads.",
+                icon = WhatsNewIcon.BAMBU_CLOUD,
+                badge = "NEW",
+            ),
+            WhatsNewEntry(
+                versionCode = 83,
+                versionLabel = "v1.21",
+                title = "Clearer Wi-Fi Uploads",
+                description =
+                    "Local uploads now show real progress, and Klipper / OpenCentauri COSMOS and Centauri Carbon 1 " +
+                        "printers get more time to process large files instead of looking stuck.",
+                icon = WhatsNewIcon.LAN_UPLOAD_PROGRESS,
+                badge = "FIXED",
+            ),
             WhatsNewEntry(
                 versionCode = 82,
                 versionLabel = "v1.20",

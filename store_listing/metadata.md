@@ -93,6 +93,11 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.21.0)
+• Added Bambu Lab Cloud: sign in to see your Bambu printers, follow live status, and print over the cloud
+• Local Wi-Fi uploads now show real progress
+• Fixed uploads to Klipper / OpenCentauri COSMOS and Centauri Carbon 1 printers looking stuck on large files
+
 ## What's new (1.20.0)
 • Added LAN support for Bambu Lab, Creality OS, PrusaLink, FlashForge, Anycubic, OctoPrint, and Klipper/Moonraker printers
 • Bundled OrcaSlicer profiles for Snapmaker U1, Bambu Lab, Creality, Prusa, FlashForge, Anycubic, Voron, Qidi, and Generic Klipper, plus a searchable Slicer profile picker
