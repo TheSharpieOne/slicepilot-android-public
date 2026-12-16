@@ -37,6 +37,7 @@ struct ModelDetailView: View {
     @Environment(\.appColorScheme) private var colors
     @State private var customizing = false
     @State private var showMakerWorldWebSignIn = false
+    @State private var webSignInFromCaptcha = false
     @State private var resumeCustomizeAfterWebSignIn = false
 
     var body: some View {
@@ -59,6 +60,9 @@ struct ModelDetailView: View {
                 bambuSignedIn: browser.state.bambuSignedIn,
                 bambuSigningIn: browser.state.bambuSigningIn,
                 bambuNeedsCode: browser.state.bambuNeedsCode,
+                bambuIsTfa: !browser.state.bambuPendingTfaKey.isEmpty,
+                bambuNeedsWebChallenge: browser.state.bambuNeedsWebChallenge,
+                onConsumeBambuWebChallenge: { browser.bambuConsumeWebChallenge() },
                 bambuPendingEmail: browser.state.bambuPendingEmail,
                 printablesSignedIn: browser.state.printablesSignedIn,
                 printablesSigningIn: browser.state.printablesSigningIn,
@@ -75,8 +79,9 @@ struct ModelDetailView: View {
                 },
                 onBambuSignIn: { email, password, onDone in browser.bambuLogin(email, password: password, onDone: onDone) },
                 onBambuGoogleSignIn: { onDone in startBambuGoogleSignIn(onDone: onDone) },
-                onBambuWebSignIn: { forCustomize in
+                onBambuWebSignIn: { forCustomize, fromCaptcha in
                     resumeCustomizeAfterWebSignIn = forCustomize
+                    webSignInFromCaptcha = fromCaptcha
                     showMakerWorldWebSignIn = true
                 },
                 onCustomize: { customizing = true },
@@ -120,12 +125,15 @@ struct ModelDetailView: View {
                     MakerWorldWebViewScreen(
                         url: loginURL,
                         title: "Sign in to MakerWorld",
-                        bannerHint: "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically.",
+                        bannerHint: webSignInFromCaptcha
+                            ? "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically."
+                            : "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically.",
                         customizer: browser.customizer,
                         onCookies: { browser.customizer.setWebCookies($0) },
                         onWebSession: { access, refresh, uid in
                             browser.setBambuWebSession(accessToken: access, refreshToken: refresh, uid: uid)
                             showMakerWorldWebSignIn = false
+                            webSignInFromCaptcha = false
                             if resumeCustomizeAfterWebSignIn && detail.parametric != nil {
                                 resumeCustomizeAfterWebSignIn = false
                                 customizing = true
@@ -133,6 +141,7 @@ struct ModelDetailView: View {
                         },
                         onDismiss: {
                             resumeCustomizeAfterWebSignIn = false
+                            webSignInFromCaptcha = false
                             showMakerWorldWebSignIn = false
                         }
                     )
@@ -226,6 +235,9 @@ private struct ModelDetailScreen: View {
     let bambuSignedIn: Bool
     let bambuSigningIn: Bool
     let bambuNeedsCode: Bool
+    let bambuIsTfa: Bool
+    let bambuNeedsWebChallenge: Bool
+    let onConsumeBambuWebChallenge: () -> Void
     let bambuPendingEmail: String
     let printablesSignedIn: Bool
     let printablesSigningIn: Bool
@@ -235,7 +247,7 @@ private struct ModelDetailScreen: View {
     let onDownload: (ModelFile) -> Void
     let onBambuSignIn: (String, String, @escaping () -> Void) -> Void
     let onBambuGoogleSignIn: (@escaping () -> Void) -> Void
-    let onBambuWebSignIn: (Bool) -> Void
+    let onBambuWebSignIn: (Bool, Bool) -> Void
     let onCustomize: () -> Void
     let onBambuVerify: (String, @escaping () -> Void) -> Void
     let onBambuUseAnotherAccount: () -> Void
@@ -345,6 +357,14 @@ private struct ModelDetailScreen: View {
                 }
             }
         }
+        .onChange(of: bambuNeedsWebChallenge) { _, needed in
+            guard needed else { return }
+            let forCustomize = pendingCustomize
+            signingInFor = nil
+            pendingCustomize = false
+            onConsumeBambuWebChallenge()
+            onBambuWebSignIn(forCustomize, true)
+        }
         .overlay {
             if pickingFile {
                 DownloadPickerDialog(
@@ -369,6 +389,7 @@ private struct ModelDetailScreen: View {
                         MakerworldSignInDialog(
                             signingIn: bambuSigningIn,
                             needsCode: bambuNeedsCode,
+                            isTfa: bambuIsTfa,
                             pendingEmail: bambuPendingEmail,
                             error: error,
                             onSignIn: { mail, pass in onBambuSignIn(mail, pass) { completePostSignIn() } },
@@ -377,7 +398,7 @@ private struct ModelDetailScreen: View {
                                 let forCustomize = pendingCustomize
                                 signingInFor = nil
                                 pendingCustomize = false
-                                onBambuWebSignIn(forCustomize)
+                                onBambuWebSignIn(forCustomize, false)
                             },
                             onVerify: { code in onBambuVerify(code) { completePostSignIn() } },
                             onUseAnotherAccount: onBambuUseAnotherAccount,
@@ -907,6 +928,7 @@ private struct DownloadPickerDialog: View {
 private struct MakerworldSignInDialog: View {
     let signingIn: Bool
     let needsCode: Bool
+    let isTfa: Bool
     let pendingEmail: String
     let error: String?
     let onSignIn: (String, String) -> Void
@@ -928,10 +950,10 @@ private struct MakerworldSignInDialog: View {
 
     var body: some View {
         SignInDialog(
-            title: needsCode ? "Check your email" : "Sign in to MakerWorld",
-            symbol: needsCode ? "envelope.fill" : "person.fill",
+            title: needsCode ? (isTfa ? "Enter 2FA code" : "Check your email") : "Sign in to MakerWorld",
+            symbol: needsCode ? (isTfa ? "lock.shield.fill" : "envelope.fill") : "person.fill",
             message: needsCode
-                ? codeMessage
+                ? (isTfa ? "Enter the 6-digit code from your authenticator app." : codeMessage)
                 : "MakerWorld downloads need a free Bambu Lab account.",
             stage: needsCode ? .emailedCode : .credentials,
             emailLabel: "Bambu Lab email",

@@ -15,11 +15,15 @@ import Foundation
 enum ModelBrowserError: LocalizedError {
     case message(String)
     case bambuVerificationRequired(String)
+    case bambuTfaRequired(tfaKey: String, message: String)
+    case bambuCaptchaRequired(String)
 
     var errorDescription: String? {
         switch self {
         case .message(let m): m
         case .bambuVerificationRequired(let m): m
+        case .bambuTfaRequired(_, let m): m
+        case .bambuCaptchaRequired(let m): m
         }
     }
 }
@@ -869,8 +873,13 @@ enum MakerworldAPI {
             do {
                 return try await bambuLoginOnce(body: body)
             } catch let e as ModelBrowserError {
-                if case .bambuVerificationRequired = e { throw e }
-                lastError = e
+                switch e {
+                case .bambuVerificationRequired, .bambuTfaRequired, .bambuCaptchaRequired:
+                    throw e
+                case .message(let msg):
+                    lastError = e
+                    if isNonRetryableLoginError(msg) { throw e }
+                }
             } catch {
                 lastError = error
             }
@@ -882,8 +891,88 @@ enum MakerworldAPI {
         try await bambuLoginOnce(body: ["account": email, "code": code])
     }
 
+    static func bambuLoginWithTfa(tfaKey: String, tfaCode: String) async throws -> BambuSession {
+        guard let url = URL(string: "https://bambulab.com/api/sign-in/tfa") else {
+            throw ModelBrowserError.message("Invalid 2FA sign-in URL.")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.httpMethod = "POST"
+        req.setValue(ModelBrowserHTTP.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["tfaKey": tfaKey, "tfaCode": tfaCode])
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let http = resp as? HTTPURLResponse
+        let statusCode = http?.statusCode ?? 0
+        if let http, let fields = http.allHeaderFields as? [String: String], let respURL = http.url {
+            let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: respURL)
+            if let tokenCookie = cookies.first(where: { $0.name == "token" && !$0.value.isEmpty }) {
+                let refresh = cookies.first(where: { $0.name == "refreshToken" })?.value ?? ""
+                return BambuSession(accessToken: tokenCookie.value, refreshToken: refresh, uid: "")
+            }
+        }
+        return try parseBambuLoginResponse(statusCode: statusCode, data: data)
+    }
+
+    static func isCaptchaLikeError(statusCode: Int, loginType: String, errorText: String) -> Bool {
+        let lt = loginType.lowercased()
+        if lt.contains("captcha") || lt.contains("slider") || lt == "web" { return true }
+        let lower = errorText.lowercased()
+        let keywords = [
+            "captcha", "verify you are human", "human verification", "turnstile",
+            "geetest", "slider", "cloudflare", "attention required",
+            "security check", "robot", "challenge",
+        ]
+        if keywords.contains(where: { lower.contains($0) }) { return true }
+        return statusCode == 403 || statusCode == 429
+    }
+
+    static func isNonRetryableLoginError(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return [
+            "too many", "locked", "frozen", "suspended",
+            "account does not exist", "user not found", "account not found", "not registered",
+        ].contains(where: { lower.contains($0) })
+    }
+
+    static func parseBambuLoginResponse(statusCode: Int, data: Data) throws -> BambuSession {
+        guard !data.isEmpty,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            throw ModelBrowserError.bambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+        }
+        if let access = ModelBrowserHTTP.stringValue(json["accessToken"]) ?? ModelBrowserHTTP.stringValue(json["token"]),
+           !access.isEmpty
+        {
+            return BambuSession(
+                accessToken: access,
+                refreshToken: ModelBrowserHTTP.stringValue(json["refreshToken"]) ?? "",
+                uid: ModelBrowserHTTP.stringValue(json["uidStr"]) ?? ModelBrowserHTTP.stringValue(json["uid"]) ?? ""
+            )
+        }
+        let loginType = ModelBrowserHTTP.stringValue(json["loginType"]) ?? ""
+        if loginType.lowercased() == "verifycode" {
+            throw ModelBrowserError.bambuVerificationRequired("A sign-in code was emailed to your address.")
+        }
+        if loginType.lowercased() == "tfa" {
+            let tfaKey = (ModelBrowserHTTP.stringValue(json["tfaKey"]) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tfaKey.isEmpty {
+                throw ModelBrowserError.bambuTfaRequired(tfaKey: tfaKey, message: "Enter the 6-digit code from your authenticator app.")
+            }
+            throw ModelBrowserError.bambuCaptchaRequired("Two-factor sign-in requires completing verification in the web view.")
+        }
+        let errMsg = ModelBrowserHTTP.stringValue(json["error"])
+            ?? ModelBrowserHTTP.stringValue(json["message"])
+            ?? ModelBrowserHTTP.stringValue(json["errorDescription"])
+            ?? ""
+        if isCaptchaLikeError(statusCode: statusCode, loginType: loginType, errorText: errMsg) {
+            throw ModelBrowserError.bambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+        }
+        throw ModelBrowserError.message(errMsg.isEmpty ? "Bambu sign-in failed. Check the email and password." : errMsg)
+    }
+
     private static func bambuLoginOnce(body: [String: Any]) async throws -> BambuSession {
-        let (data, _) = try await ModelBrowserHTTP.postJSON(
+        let (data, statusCode) = try await ModelBrowserHTTP.postJSON(
             urlString: "https://api.bambulab.com/v1/user-service/user/login",
             body: body,
             headers: [
@@ -891,21 +980,7 @@ enum MakerworldAPI {
                 "x-bbl-region-global": "true",
             ]
         )
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ModelBrowserError.message("Bambu sign-in returned an unexpected response.")
-        }
-        if let access = ModelBrowserHTTP.stringValue(json["accessToken"]) {
-            return BambuSession(
-                accessToken: access,
-                refreshToken: ModelBrowserHTTP.stringValue(json["refreshToken"]) ?? "",
-                uid: ModelBrowserHTTP.stringValue(json["uidStr"]) ?? ModelBrowserHTTP.stringValue(json["uid"]) ?? ""
-            )
-        }
-        if ModelBrowserHTTP.stringValue(json["loginType"]) == "verifyCode" {
-            throw ModelBrowserError.bambuVerificationRequired("A sign-in code was emailed to your address.")
-        }
-        let errMsg = ModelBrowserHTTP.stringValue(json["error"]) ?? "Bambu sign-in failed. Check the email and password."
-        throw ModelBrowserError.message(errMsg)
+        return try parseBambuLoginResponse(statusCode: statusCode, data: data)
     }
 
     private static func aes128CbcBase64(_ plaintext: String, key keyStr: String, iv ivStr: String) -> String? {

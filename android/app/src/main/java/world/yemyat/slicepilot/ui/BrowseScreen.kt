@@ -501,6 +501,7 @@ fun ModelDetailHost(
         val context = LocalContext.current
         var customizing by rememberSaveable(detail.listing.source, detail.listing.id) { mutableStateOf(false) }
         var webSignIn by rememberSaveable(detail.listing.source, detail.listing.id) { mutableStateOf(false) }
+        var webSignInFromCaptcha by rememberSaveable(detail.listing.source, detail.listing.id) { mutableStateOf(false) }
         var resumeCustomizeAfterWebSignIn by rememberSaveable(detail.listing.source, detail.listing.id) {
             mutableStateOf(false)
         }
@@ -511,18 +512,25 @@ fun ModelDetailHost(
                 signInMode = true,
                 onBack = {
                     webSignIn = false
+                    webSignInFromCaptcha = false
                     resumeCustomizeAfterWebSignIn = false
                 },
                 onCookies = { browser.customizer.setWebCookies(it) },
                 onSession = { access, refresh, uid ->
                     browser.bambuAdoptSession(access, refresh, uid)
                     webSignIn = false
+                    webSignInFromCaptcha = false
                     if (resumeCustomizeAfterWebSignIn && detail.parametric != null) {
                         resumeCustomizeAfterWebSignIn = false
                         customizing = true
                     }
                 },
-                bannerHint = "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically.",
+                bannerHint =
+                    if (webSignInFromCaptcha) {
+                        "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically."
+                    } else {
+                        "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically."
+                    },
             )
             return true
         }
@@ -559,6 +567,9 @@ fun ModelDetailHost(
             bambuSigningIn = st.bambuSigningIn,
             bambuNeedsCode = st.bambuNeedsCode,
             bambuPendingEmail = st.bambuPendingEmail,
+            bambuIsTfa = st.bambuPendingTfaKey.isNotBlank(),
+            bambuNeedsWebChallenge = st.bambuNeedsWebChallenge,
+            onConsumeBambuWebChallenge = { browser.bambuConsumeWebChallenge() },
             printablesSignedIn = st.printablesSignedIn,
             printablesSigningIn = st.printablesSigningIn,
             printablesEmail = st.printablesEmail,
@@ -574,8 +585,9 @@ fun ModelDetailHost(
             onCustomize = { customizing = true },
             onBambuSignIn = { email, pass, onDone -> browser.bambuLogin(email, pass, onDone) },
             onBambuGoogleSignIn = { browser.bambuStartGoogleSignIn(context) },
-            onBambuWebSignIn = { forCustomize ->
+            onBambuWebSignIn = { forCustomize, fromCaptcha ->
                 resumeCustomizeAfterWebSignIn = forCustomize
+                webSignInFromCaptcha = fromCaptcha
                 webSignIn = true
             },
             onBambuVerify = { code, onDone -> browser.bambuVerify(code, onDone) },
@@ -895,6 +907,9 @@ private fun ModelDetailScreen(
     bambuNeedsCode: Boolean,
     /** The account Bambu Lab mailed the code to, named by the dialog's code step. */
     bambuPendingEmail: String,
+    bambuIsTfa: Boolean = false,
+    bambuNeedsWebChallenge: Boolean = false,
+    onConsumeBambuWebChallenge: () -> Unit = {},
     nexprintSignedIn: Boolean,
     onBack: () -> Unit,
     onDownload: (ModelFile) -> Unit,
@@ -907,7 +922,7 @@ private fun ModelDetailScreen(
     /** Signs in, then calls `onDone` so the file picker or customizer the user asked for can open. */
     onBambuSignIn: (email: String, password: String, onDone: () -> Unit) -> Unit,
     onBambuGoogleSignIn: () -> Unit = {},
-    onBambuWebSignIn: (forCustomize: Boolean) -> Unit = {},
+    onBambuWebSignIn: (forCustomize: Boolean, fromCaptcha: Boolean) -> Unit = { _, _ -> },
     onBambuVerify: (code: String, onDone: () -> Unit) -> Unit,
     /** Drops a pending code so the MakerWorld dialog returns to its email + password step. */
     onBambuUseAnotherAccount: () -> Unit,
@@ -963,6 +978,17 @@ private fun ModelDetailScreen(
             onCustomize()
         } else {
             pickingFile = true
+        }
+    }
+
+    // Hand off directly to the interactive MakerWorld WebView when Bambu asks for a CAPTCHA / security check.
+    LaunchedEffect(bambuNeedsWebChallenge) {
+        if (bambuNeedsWebChallenge) {
+            val wasCustomize = pendingCustomize
+            signingInFor = null
+            pendingCustomize = false
+            onConsumeBambuWebChallenge()
+            onBambuWebSignIn(wasCustomize, true)
         }
     }
 
@@ -1349,6 +1375,7 @@ private fun ModelDetailScreen(
             MakerworldSignInDialog(
                 signingIn = bambuSigningIn,
                 needsCode = bambuNeedsCode,
+                isTfa = bambuIsTfa,
                 pendingEmail = bambuPendingEmail,
                 error = error,
                 forCustomize = pendingCustomize,
@@ -1358,7 +1385,7 @@ private fun ModelDetailScreen(
                     val wasCustomize = pendingCustomize
                     signingInFor = null
                     pendingCustomize = false
-                    onBambuWebSignIn(wasCustomize)
+                    onBambuWebSignIn(wasCustomize, false)
                 },
                 onVerify = { code -> onBambuVerify(code) { resumeAfterSignIn() } },
                 onUseAnotherAccount = onBambuUseAnotherAccount,
@@ -1644,6 +1671,7 @@ private enum class SignInStage {
 private fun MakerworldSignInDialog(
     signingIn: Boolean,
     needsCode: Boolean,
+    isTfa: Boolean = false,
     /** The account the code went to, so the code stage can name it instead of guesswork. */
     pendingEmail: String,
     error: String?,
@@ -1664,10 +1692,17 @@ private fun MakerworldSignInDialog(
     var attempted by rememberSaveable { mutableStateOf(false) }
 
     SignInDialog(
-        title = if (needsCode) "Check your email" else "Sign in to MakerWorld",
-        mark = if (needsCode) Icons.Filled.Email else Icons.Filled.Person,
+        title =
+            when {
+                needsCode && isTfa -> "Enter 2FA code"
+                needsCode -> "Check your email"
+                else -> "Sign in to MakerWorld"
+            },
+        mark = if (needsCode && !isTfa) Icons.Filled.Email else Icons.Filled.Person,
         message =
-            if (needsCode) {
+            if (needsCode && isTfa) {
+                "Enter the 6-digit code from your authenticator app."
+            } else if (needsCode) {
                 makerworldCodeMessage(pendingEmail)
             } else if (forCustomize) {
                 "Customizing MakerWorld models needs a free Bambu Lab account."

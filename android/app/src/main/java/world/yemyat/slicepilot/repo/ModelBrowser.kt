@@ -195,6 +195,9 @@ data class BrowseState(
     val bambuSigningIn: Boolean = false,
     val bambuNeedsCode: Boolean = false,
     val bambuPendingEmail: String = "",
+    val bambuPendingTfaKey: String = "",
+    /** True when Bambu's login API asked for a CAPTCHA / web security check; UI hands off to the interactive WebView. */
+    val bambuNeedsWebChallenge: Boolean = false,
     /**
      * Printables' account, in the same shape as the four fields above: the source is asked for its
      * credential when a download needs it, and the answer is a token rather than a session (repo/
@@ -304,6 +307,8 @@ class ModelBrowser(
                 bambuSigningIn = false,
                 bambuNeedsCode = false,
                 bambuPendingEmail = "",
+                bambuPendingTfaKey = "",
+                bambuNeedsWebChallenge = false,
                 error = null,
             )
     }
@@ -336,22 +341,37 @@ class ModelBrowser(
         onDone: () -> Unit,
     ) {
         if (_state.value.bambuSigningIn) return
-        _state.value = _state.value.copy(bambuSigningIn = true, error = null)
+        _state.value = _state.value.copy(bambuSigningIn = true, bambuNeedsWebChallenge = false, error = null)
         scope.launch {
             try {
                 val session = withContext(Dispatchers.IO) { MakerworldApi.bambuLogin(email.trim(), password) }
                 bambuAdoptSession(session.accessToken, session.refreshToken, session.uid)
                 onDone()
             } catch (e: MakerworldApi.BambuVerificationRequired) {
-                // Not a failure, so `error` stays empty. This message used to travel through the
-                // shared error channel, which drew it in red — under the dialog's fields and at
-                // the top of the browse feed — for the normal case of a password that worked.
-                // The dialog now says it in its own words from bambuPendingEmail.
                 _state.value =
                     _state.value.copy(
                         bambuSigningIn = false,
                         bambuNeedsCode = true,
                         bambuPendingEmail = email.trim(),
+                        bambuPendingTfaKey = "",
+                        error = null,
+                    )
+            } catch (e: MakerworldApi.BambuTfaRequired) {
+                _state.value =
+                    _state.value.copy(
+                        bambuSigningIn = false,
+                        bambuNeedsCode = true,
+                        bambuPendingEmail = email.trim(),
+                        bambuPendingTfaKey = e.tfaKey,
+                        error = null,
+                    )
+            } catch (e: MakerworldApi.BambuCaptchaRequired) {
+                _state.value =
+                    _state.value.copy(
+                        bambuSigningIn = false,
+                        bambuNeedsCode = false,
+                        bambuPendingTfaKey = "",
+                        bambuNeedsWebChallenge = true,
                         error = null,
                     )
             } catch (e: Exception) {
@@ -360,17 +380,23 @@ class ModelBrowser(
         }
     }
 
+    /** Clears the one-shot CAPTCHA handoff flag once the interactive WebView opens. */
+    fun bambuConsumeWebChallenge() {
+        if (!_state.value.bambuNeedsWebChallenge) return
+        _state.value = _state.value.copy(bambuNeedsWebChallenge = false)
+    }
+
     /**
-     * Drops a pending emailed code without using it — the only way back to the sign-in dialog's
-     * email + password step. A code belongs to the account it was mailed for, so signing in as
-     * someone else means throwing the pending one away rather than waiting on it.
+     * Drops a pending emailed/TFA code without using it — returns to the email + password step.
      */
     fun bambuCancelVerification() {
-        if (!_state.value.bambuNeedsCode) return
+        if (!_state.value.bambuNeedsCode && !_state.value.bambuNeedsWebChallenge) return
         _state.value =
             _state.value.copy(
                 bambuNeedsCode = false,
                 bambuPendingEmail = "",
+                bambuPendingTfaKey = "",
+                bambuNeedsWebChallenge = false,
                 error = null,
             )
     }
@@ -381,12 +407,29 @@ class ModelBrowser(
     ) {
         if (_state.value.bambuSigningIn) return
         val email = _state.value.bambuPendingEmail
+        val tfaKey = _state.value.bambuPendingTfaKey
         _state.value = _state.value.copy(bambuSigningIn = true, error = null)
         scope.launch {
             try {
-                val session = withContext(Dispatchers.IO) { MakerworldApi.bambuLoginWithCode(email, code.trim()) }
+                val session =
+                    withContext(Dispatchers.IO) {
+                        if (tfaKey.isNotBlank()) {
+                            MakerworldApi.bambuLoginWithTfa(tfaKey, code.trim())
+                        } else {
+                            MakerworldApi.bambuLoginWithCode(email, code.trim())
+                        }
+                    }
                 bambuAdoptSession(session.accessToken, session.refreshToken, session.uid)
                 onDone()
+            } catch (e: MakerworldApi.BambuCaptchaRequired) {
+                _state.value =
+                    _state.value.copy(
+                        bambuSigningIn = false,
+                        bambuNeedsCode = false,
+                        bambuPendingTfaKey = "",
+                        bambuNeedsWebChallenge = true,
+                        error = null,
+                    )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(bambuSigningIn = false, error = readable(e))
             }

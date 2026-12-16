@@ -357,6 +357,8 @@ public struct BrowseState: Hashable, Sendable {
     public var bambuSigningIn: Bool = false
     public var bambuNeedsCode: Bool = false
     public var bambuPendingEmail: String = ""
+    public var bambuPendingTfaKey: String = ""
+    public var bambuNeedsWebChallenge: Bool = false
 
     /// Printables' Prusa Account (Android `BrowseState.printablesSignedIn/SigningIn/Email`): a download
     /// needs the bearer since Printables stopped handing files to anonymous callers.
@@ -1000,6 +1002,7 @@ public final class ModelBrowser: ObservableObject {
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !password.isEmpty else { return }
         state.bambuSigningIn = true
+        state.bambuNeedsWebChallenge = false
         state.error = nil
 
         let task = Task { [weak self] in
@@ -1013,6 +1016,8 @@ public final class ModelBrowser: ObservableObject {
                     self.state.bambuSignedIn = true
                     self.state.bambuNeedsCode = false
                     self.state.bambuPendingEmail = ""
+                    self.state.bambuPendingTfaKey = ""
+                    self.state.bambuNeedsWebChallenge = false
                     onDone()
                 }
             } catch let e as ModelBrowserError {
@@ -1023,6 +1028,17 @@ public final class ModelBrowser: ObservableObject {
                     case .bambuVerificationRequired:
                         self.state.bambuNeedsCode = true
                         self.state.bambuPendingEmail = trimmed
+                        self.state.bambuPendingTfaKey = ""
+                        self.state.error = nil
+                    case .bambuTfaRequired(let tfaKey, _):
+                        self.state.bambuNeedsCode = true
+                        self.state.bambuPendingEmail = trimmed
+                        self.state.bambuPendingTfaKey = tfaKey
+                        self.state.error = nil
+                    case .bambuCaptchaRequired:
+                        self.state.bambuNeedsCode = false
+                        self.state.bambuPendingTfaKey = ""
+                        self.state.bambuNeedsWebChallenge = true
                         self.state.error = nil
                     case .message(let msg):
                         self.state.error = msg
@@ -1039,16 +1055,26 @@ public final class ModelBrowser: ObservableObject {
         activeTasks.append(task)
     }
 
+    public func bambuConsumeWebChallenge() {
+        state.bambuNeedsWebChallenge = false
+    }
+
     public func bambuVerify(_ code: String, onDone: @escaping () -> Void = {}) {
         let email = state.bambuPendingEmail
+        let tfaKey = state.bambuPendingTfaKey
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !email.isEmpty, !trimmed.isEmpty else { return }
+        guard (!email.isEmpty || !tfaKey.isEmpty), !trimmed.isEmpty else { return }
         state.bambuSigningIn = true
         state.error = nil
 
         let task = Task { [weak self] in
             do {
-                let session = try await MakerworldAPI.bambuLoginWithCode(email: email, code: trimmed)
+                let session: BambuSession
+                if !tfaKey.isEmpty {
+                    session = try await MakerworldAPI.bambuLoginWithTfa(tfaKey: tfaKey, tfaCode: trimmed)
+                } else {
+                    session = try await MakerworldAPI.bambuLoginWithCode(email: email, code: trimmed)
+                }
                 await MainActor.run {
                     guard let self else { return }
                     self.bambuToken = session.accessToken
@@ -1057,7 +1083,22 @@ public final class ModelBrowser: ObservableObject {
                     self.state.bambuSignedIn = true
                     self.state.bambuNeedsCode = false
                     self.state.bambuPendingEmail = ""
+                    self.state.bambuPendingTfaKey = ""
+                    self.state.bambuNeedsWebChallenge = false
                     onDone()
+                }
+            } catch let e as ModelBrowserError {
+                await MainActor.run {
+                    guard let self else { return }
+                    self.state.bambuSigningIn = false
+                    if case .bambuCaptchaRequired = e {
+                        self.state.bambuNeedsCode = false
+                        self.state.bambuPendingTfaKey = ""
+                        self.state.bambuNeedsWebChallenge = true
+                        self.state.error = nil
+                    } else {
+                        self.state.error = e.localizedDescription
+                    }
                 }
             } catch {
                 await MainActor.run {
@@ -1073,6 +1114,8 @@ public final class ModelBrowser: ObservableObject {
     public func bambuCancelVerification() {
         state.bambuNeedsCode = false
         state.bambuPendingEmail = ""
+        state.bambuPendingTfaKey = ""
+        state.bambuNeedsWebChallenge = false
     }
 
     // --- Printables: one Prusa Account credential (Android `ModelBrowser.printables*`) ---------
@@ -1190,6 +1233,8 @@ public final class ModelBrowser: ObservableObject {
             state.bambuSigningIn = false
             state.error = nil
             state.bambuNeedsCode = false
+            state.bambuPendingTfaKey = ""
+            state.bambuNeedsWebChallenge = false
         }
     }
 

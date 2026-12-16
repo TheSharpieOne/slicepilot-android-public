@@ -440,12 +440,22 @@ internal object MakerworldApi {
         message: String,
     ) : IOException(message)
 
+    class BambuTfaRequired(
+        val tfaKey: String,
+        message: String,
+    ) : IOException(message)
+
+    class BambuCaptchaRequired(
+        message: String,
+    ) : IOException(message)
+
     fun bambuLogin(
         email: String,
         password: String,
     ): BambuSession {
         // The gateway accepts several password encodings depending on region/version;
-        // try the documented ones in order and report the last error if all fail.
+        // try the documented ones in order, but stop immediately on CAPTCHA/WAF, MFA,
+        // or definitive credential/rate-limit rejections so we never spam extra POSTs.
         var lastError = IOException("Bambu sign-in failed.")
         val attempts =
             buildList {
@@ -462,8 +472,15 @@ internal object MakerworldApi {
                 return bambuLoginOnce(body)
             } catch (e: BambuVerificationRequired) {
                 throw e
+            } catch (e: BambuTfaRequired) {
+                throw e
+            } catch (e: BambuCaptchaRequired) {
+                throw e
             } catch (e: IOException) {
                 lastError = e
+                if (isNonRetryableLoginError(e.message.orEmpty())) {
+                    throw e
+                }
             }
         }
         throw lastError
@@ -473,6 +490,147 @@ internal object MakerworldApi {
         email: String,
         code: String,
     ): BambuSession = bambuLoginOnce(JSONObject().put("account", email).put("code", code))
+
+    fun bambuLoginWithTfa(
+        tfaKey: String,
+        tfaCode: String,
+    ): BambuSession {
+        val conn = URL("https://bambulab.com/api/sign-in/tfa").openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 20_000
+        conn.doOutput = true
+        conn.setRequestProperty("User-Agent", USER_AGENT)
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.setRequestProperty("Accept", "application/json")
+        val payload = JSONObject().put("tfaKey", tfaKey).put("tfaCode", tfaCode).toString()
+        val httpCode: Int
+        val cookies: List<String>
+        val text =
+            try {
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                httpCode = conn.responseCode
+                cookies = conn.headerFields["Set-Cookie"].orEmpty() + conn.headerFields["set-cookie"].orEmpty()
+                (if (httpCode in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()
+                    ?.use { it.readText() } ?: ""
+            } finally {
+                conn.disconnect()
+            }
+        extractCookieValue(cookies, "token")?.let { cookieToken ->
+            val refresh = extractCookieValue(cookies, "refreshToken").orEmpty()
+            return BambuSession(accessToken = cookieToken, refreshToken = refresh)
+        }
+        return parseBambuLoginResponse(httpCode, text)
+    }
+
+    internal fun extractCookieValue(
+        setCookieHeaders: List<String>,
+        name: String,
+    ): String? {
+        val prefix = "$name="
+        for (raw in setCookieHeaders) {
+            val pair = raw.substringBefore(';').trim()
+            if (pair.startsWith(prefix)) {
+                val value = pair.removePrefix(prefix).trim()
+                if (value.isNotEmpty()) return value
+            }
+        }
+        return null
+    }
+
+    internal fun isCaptchaLikeError(
+        httpCode: Int,
+        loginType: String,
+        errorText: String,
+    ): Boolean {
+        val lt = loginType.lowercase()
+        if (lt.contains("captcha") || lt.contains("slider") || lt == "web") return true
+        val lower = errorText.lowercase()
+        val keywords =
+            listOf(
+                "captcha",
+                "verify you are human",
+                "human verification",
+                "turnstile",
+                "geetest",
+                "slider",
+                "cloudflare",
+                "attention required",
+                "security check",
+                "robot",
+                "challenge",
+            )
+        if (keywords.any { lower.contains(it) }) return true
+        return httpCode == 403 || httpCode == 429
+    }
+
+    internal fun isNonRetryableLoginError(message: String): Boolean {
+        val lower = message.lowercase()
+        return listOf(
+            "too many",
+            "locked",
+            "frozen",
+            "suspended",
+            "account does not exist",
+            "user not found",
+            "account not found",
+            "not registered",
+        ).any { lower.contains(it) }
+    }
+
+    internal fun parseBambuLoginResponse(
+        httpCode: Int,
+        rawText: String,
+        encryptedAttempt: Boolean = false,
+    ): BambuSession {
+        val trimmed = rawText.trim()
+        val json =
+            try {
+                if (trimmed.isEmpty()) throw org.json.JSONException("empty")
+                JSONObject(trimmed)
+            } catch (_: org.json.JSONException) {
+                try {
+                    android.util.Log.w("MakerWorld", "bambu login HTTP $httpCode: non-JSON response")
+                } catch (_: RuntimeException) {}
+                throw BambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+            }
+        val access = json.optString("accessToken", "").ifBlank { json.optString("token", "") }
+        val loginType = json.optString("loginType", "")
+        try {
+            android.util.Log.i(
+                "MakerWorld",
+                "bambu login HTTP $httpCode (encrypted=$encryptedAttempt, token=${access.isNotBlank()}, loginType=$loginType)",
+            )
+        } catch (_: RuntimeException) {}
+        if (access.isNotBlank()) {
+            return BambuSession(
+                accessToken = access,
+                refreshToken = json.optString("refreshToken", ""),
+                uid = json.optString("uidStr", "").ifBlank { json.optString("uid", "") },
+            )
+        }
+        if (loginType.equals("verifyCode", ignoreCase = true)) {
+            throw BambuVerificationRequired("A sign-in code was emailed to your address.")
+        }
+        if (loginType.equals("tfa", ignoreCase = true)) {
+            val tfaKey = json.optString("tfaKey", "").trim()
+            if (tfaKey.isNotBlank()) {
+                throw BambuTfaRequired(tfaKey, "Enter the 6-digit code from your authenticator app.")
+            }
+            throw BambuCaptchaRequired("Two-factor sign-in requires completing verification in the web view.")
+        }
+        val errText =
+            json.optString("error", "")
+                .ifBlank { json.optString("message", "") }
+                .ifBlank { json.optString("errorDescription", "") }
+        if (isCaptchaLikeError(httpCode, loginType, errText)) {
+            throw BambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+        }
+        throw IOException(
+            errText.ifBlank { "Bambu sign-in failed. Check the email and password." },
+        )
+    }
 
     private fun bambuLoginOnce(body: JSONObject): BambuSession {
         val conn = URL("https://api.bambulab.com/v1/user-service/user/login").openConnection() as HttpURLConnection
@@ -496,32 +654,7 @@ internal object MakerworldApi {
             } finally {
                 conn.disconnect()
             }
-        val json =
-            try {
-                JSONObject(text)
-            } catch (e: org.json.JSONException) {
-                android.util.Log.w("MakerWorld", "bambu login HTTP $httpCode: non-JSON response")
-                throw IOException("Bambu sign-in returned an unexpected response.")
-            }
-        val hasAccessToken = json.optString("accessToken", "").isNotBlank()
-        val loginType = json.optString("loginType", "")
-        android.util.Log.i(
-            "MakerWorld",
-            "bambu login HTTP $httpCode (encrypted=${body.optBoolean("encrypted", false)}, token=$hasAccessToken, loginType=$loginType)",
-        )
-        json.optString("accessToken", "").takeIf { it.isNotBlank() }?.let { access ->
-            return BambuSession(
-                accessToken = access,
-                refreshToken = json.optString("refreshToken", ""),
-                uid = json.optString("uidStr", "").ifBlank { json.optString("uid", "") },
-            )
-        }
-        if (loginType == "verifyCode") {
-            throw BambuVerificationRequired("A sign-in code was emailed to your address.")
-        }
-        throw IOException(
-            json.optString("error", "Bambu sign-in failed. Check the email and password.").ifBlank { "Bambu sign-in failed." },
-        )
+        return parseBambuLoginResponse(httpCode, text, body.optBoolean("encrypted", false))
     }
 
     /** AES-128-CBC with the Bambu gateway's configured key/IV (injected from `secrets/build.properties`). */
