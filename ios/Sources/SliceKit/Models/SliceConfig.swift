@@ -61,6 +61,9 @@ public struct SliceConfig: Hashable, Sendable {
     public var wallSpeed: Int?
     public var infillSpeed: Int?
     public var travelSpeed: Int?
+    // Temperatures (Advanced sheet); nil = the filament preset's values.
+    public var nozzleTemp: Int?
+    public var bedTemp: Int?
     // Colour changes (Advanced sheet), see FlushSettings.swift. nil multiplier = computed volumes.
     public var flushMultiplier: Float?
     /// Per-pair flush volume edits in mm³, keyed by `flushPairKey` (from colour -> to colour), so a
@@ -98,6 +101,8 @@ public struct SliceConfig: Hashable, Sendable {
         wallSpeed: Int? = nil,
         infillSpeed: Int? = nil,
         travelSpeed: Int? = nil,
+        nozzleTemp: Int? = nil,
+        bedTemp: Int? = nil,
         flushMultiplier: Float? = nil,
         flushPairs: [String: Int] = [:]
     ) {
@@ -131,6 +136,8 @@ public struct SliceConfig: Hashable, Sendable {
         self.wallSpeed = wallSpeed
         self.infillSpeed = infillSpeed
         self.travelSpeed = travelSpeed
+        self.nozzleTemp = nozzleTemp
+        self.bedTemp = bedTemp
         self.flushMultiplier = flushMultiplier
         self.flushPairs = flushPairs
     }
@@ -304,6 +311,40 @@ public func buildAdhesionOverrides(adhesion: String, brimWidth: Int?) -> String 
         ]
     default:
         return ""
+    }
+    return lines.joined(separator: "\n") + "\n"
+}
+
+public enum TemperatureBounds {
+    public static let sliceNozzleMin = 150
+    public static let nozzleMax = 320
+    public static let bedMin = 0
+    public static let bedMax = 120
+}
+
+/// Port of Android `buildTemperatureOverrides(nozzleTemp, bedTemp, filamentCount)` (`ui/AppModels.kt`).
+/// Repeats per-filament vector entries for every active filament slot and covers every plate type.
+public func buildTemperatureOverrides(nozzleTemp: Int?, bedTemp: Int?, filamentCount: Int = 1) -> String {
+    guard nozzleTemp != nil || bedTemp != nil else { return "" }
+    let count = max(1, filamentCount)
+    var lines: [String] = []
+    if let raw = nozzleTemp {
+        let clamped = min(max(raw, TemperatureBounds.sliceNozzleMin), TemperatureBounds.nozzleMax)
+        let vec = Array(repeating: String(clamped), count: count).joined(separator: ",")
+        lines.append("nozzle_temperature=\(vec)")
+        lines.append("nozzle_temperature_initial_layer=\(vec)")
+    }
+    if let raw = bedTemp {
+        let clamped = min(max(raw, TemperatureBounds.bedMin), TemperatureBounds.bedMax)
+        let vec = Array(repeating: String(clamped), count: count).joined(separator: ",")
+        lines.append("textured_plate_temp=\(vec)")
+        lines.append("textured_plate_temp_initial_layer=\(vec)")
+        lines.append("hot_plate_temp=\(vec)")
+        lines.append("hot_plate_temp_initial_layer=\(vec)")
+        lines.append("cool_plate_temp=\(vec)")
+        lines.append("cool_plate_temp_initial_layer=\(vec)")
+        lines.append("eng_plate_temp=\(vec)")
+        lines.append("eng_plate_temp_initial_layer=\(vec)")
     }
     return lines.joined(separator: "\n") + "\n"
 }

@@ -767,6 +767,8 @@ class AppViewModel(
                 wallSpeed = if (prefs.contains("cfg_wall_speed")) prefs.getInt("cfg_wall_speed", 120) else null,
                 infillSpeed = if (prefs.contains("cfg_infill_speed")) prefs.getInt("cfg_infill_speed", 150) else null,
                 travelSpeed = if (prefs.contains("cfg_travel_speed")) prefs.getInt("cfg_travel_speed", 300) else null,
+                nozzleTemp = if (prefs.contains("cfg_nozzle_temp")) prefs.getInt("cfg_nozzle_temp", 210) else null,
+                bedTemp = if (prefs.contains("cfg_bed_temp")) prefs.getInt("cfg_bed_temp", 60) else null,
                 flushMultiplier = if (prefs.contains("cfg_flush_multiplier")) prefs.getFloat("cfg_flush_multiplier", 1f) else null,
                 flushPairs = decodeFlushPairs(prefs.getString("cfg_flush_pairs", null)),
             ),
@@ -4198,6 +4200,16 @@ class AppViewModel(
         updateConfig(_config.value.copy(travelSpeed = v))
     }
 
+    fun setNozzleTemp(v: Int?) {
+        val clamped = v?.coerceIn(NOZZLE_TEMP_MIN, NOZZLE_TEMP_MAX)
+        updateConfig(_config.value.copy(nozzleTemp = clamped))
+    }
+
+    fun setBedTemp(v: Int?) {
+        val clamped = v?.coerceIn(BED_TEMP_MIN, BED_TEMP_MAX)
+        updateConfig(_config.value.copy(bedTemp = clamped))
+    }
+
     /** Edit one flush pair (mm³); null puts the pair back on the computed volume. */
     fun setFlushPair(
         fromHex: String,
@@ -4721,6 +4733,8 @@ class AppViewModel(
         newConfig.wallSpeed?.let { e.putInt("cfg_wall_speed", it) } ?: e.remove("cfg_wall_speed")
         newConfig.infillSpeed?.let { e.putInt("cfg_infill_speed", it) } ?: e.remove("cfg_infill_speed")
         newConfig.travelSpeed?.let { e.putInt("cfg_travel_speed", it) } ?: e.remove("cfg_travel_speed")
+        newConfig.nozzleTemp?.let { e.putInt("cfg_nozzle_temp", it) } ?: e.remove("cfg_nozzle_temp")
+        newConfig.bedTemp?.let { e.putInt("cfg_bed_temp", it) } ?: e.remove("cfg_bed_temp")
         newConfig.flushMultiplier?.let { e.putFloat("cfg_flush_multiplier", it) } ?: e.remove("cfg_flush_multiplier")
         if (newConfig.flushPairs.isEmpty()) {
             e.remove("cfg_flush_pairs")
@@ -4874,6 +4888,7 @@ class AppViewModel(
                 }
                 cfg.infillSpeed?.let { appendLine("sparse_infill_speed=$it") }
                 cfg.travelSpeed?.let { appendLine("travel_speed=$it") }
+                append(buildTemperatureOverrides(cfg.nozzleTemp, cfg.bedTemp, filamentArray.size))
                 append(buildFlushOverrides(cfg.flushMultiplier, swapsFilament = multiColourActive || dualSupport))
                 swapColours(cfg, multiAssignments, multiColourActive, dualSupport)?.let {
                     append(buildFlushMatrixOverride(it, cfg.flushPairs))

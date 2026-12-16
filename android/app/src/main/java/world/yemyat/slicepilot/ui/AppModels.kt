@@ -35,6 +35,10 @@ data class SliceConfig(
     val wallSpeed: Int? = null,
     val infillSpeed: Int? = null,
     val travelSpeed: Int? = null,
+    /** Custom slicer nozzle temperature override (°C); null = filament profile default. */
+    val nozzleTemp: Int? = null,
+    /** Custom slicer bed temperature override (°C; 0 = unheated); null = filament profile default. */
+    val bedTemp: Int? = null,
     /**
      * Scales every colour-change purge (`flush_multiplier`); null = the computed volumes as-is (1.0).
      * On CC2 the M6211 purge length is flush volume x multiplier, so this is the knob for dark
@@ -64,6 +68,45 @@ internal fun resolveSupportMachineProfile(
     val m = Regex("(\\d\\.\\d) nozzle").find(profile) ?: return profile
     val target = profile.replace(m.value, "${m.groupValues[1]}C nozzle")
     return if (target in availablePresets) target else profile
+}
+
+internal const val NOZZLE_TEMP_MIN = 150
+internal const val NOZZLE_TEMP_MAX = 320
+internal const val LIVE_NOZZLE_TEMP_MAX = 320
+internal const val BED_TEMP_MIN = 0
+internal const val BED_TEMP_MAX = 120
+
+/**
+ * Emit libslic3r per-filament temperature overrides repeated for every active filament slot so
+ * multi-colour vectors keep their expected length and every plate type honors a custom bed temp.
+ */
+internal fun buildTemperatureOverrides(
+    nozzleTemp: Int?,
+    bedTemp: Int?,
+    filamentCount: Int = 1,
+): String {
+    if (nozzleTemp == null && bedTemp == null) return ""
+    val count = filamentCount.coerceAtLeast(1)
+    return buildString {
+        nozzleTemp?.let { raw ->
+            val clamped = raw.coerceIn(NOZZLE_TEMP_MIN, NOZZLE_TEMP_MAX)
+            val vec = List(count) { clamped }.joinToString(",")
+            appendLine("nozzle_temperature=$vec")
+            appendLine("nozzle_temperature_initial_layer=$vec")
+        }
+        bedTemp?.let { raw ->
+            val clamped = raw.coerceIn(BED_TEMP_MIN, BED_TEMP_MAX)
+            val vec = List(count) { clamped }.joinToString(",")
+            appendLine("textured_plate_temp=$vec")
+            appendLine("textured_plate_temp_initial_layer=$vec")
+            appendLine("hot_plate_temp=$vec")
+            appendLine("hot_plate_temp_initial_layer=$vec")
+            appendLine("cool_plate_temp=$vec")
+            appendLine("cool_plate_temp_initial_layer=$vec")
+            appendLine("eng_plate_temp=$vec")
+            appendLine("eng_plate_temp_initial_layer=$vec")
+        }
+    }
 }
 
 internal fun buildSupportFilamentOverrides(interfaceOnly: Boolean): String =

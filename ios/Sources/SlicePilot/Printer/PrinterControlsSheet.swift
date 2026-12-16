@@ -239,51 +239,73 @@ enum HeaterSetting {
     case nozzle
     case bed
 
-    /// Compose's hardcoded preset list for each heater, `listOf(0, 180, 200, 220, 240)` and
-    /// `listOf(0, 45, 60, 80)`. `0` is Compose's "Off" (the same value
-    /// `AppViewModel.setPrinterTemperature` treats as "heater off").
-    ///
-    /// The port keeps them as Compose wrote them. They are the app's own constants rather than
-    /// something the engine exposes, so the only honest source is the Kotlin line itself — the
-    /// caller annotates them at each use.
+    var label: String {
+        switch self {
+        case .nozzle: "Nozzle"
+        case .bed: "Bed"
+        }
+    }
+
+    var maxTemp: Int {
+        switch self {
+        case .nozzle: TemperatureBounds.nozzleMax
+        case .bed: TemperatureBounds.bedMax
+        }
+    }
+
+    var defaultCustomTemp: Int {
+        switch self {
+        case .nozzle: 210
+        case .bed: 60
+        }
+    }
+
     static func presets(_ setting: HeaterSetting) -> [Int] {
         switch setting {
-        case .nozzle: [0, 180, 200, 220, 240]
-        case .bed: [0, 45, 60, 80]
+        case .nozzle: [0, 180, 200, 220, 240, 260]
+        case .bed: [0, 45, 60, 80, 100]
         }
     }
 }
 
-/// "A temperature set-point picker: current value plus the printer's preset list."
+/// "A temperature set-point picker: current value, quick presets, and a custom °C alert."
 struct TargetPicker: View {
     @ObservedObject var vm: PrinterViewModel
     let setting: HeaterSetting
 
     @Environment(\.appColorScheme) private var colors
+    @State private var customOpen = false
+    @State private var customInput = ""
 
     var body: some View {
         let presets = HeaterSetting.presets(setting)
         Menu {
             ForEach(presets, id: \.self) { temp in
                 Button(
-                    presets.count > 1 && temp == 0 ? "Off" : "\(temp) °C",   // Compose: `if (t == 0) "Off"`
+                    presets.count > 1 && temp == 0 ? "Off" : "\(temp) °C",
                     action: { pick(temp) }
                 )
+            }
+            Divider()
+            Button("Custom…") {
+                let current = currentTargetInt
+                customInput = String(current > 0 ? current : setting.defaultCustomTemp)
+                customOpen = true
             }
         } label: {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(setting == .nozzle ? "Nozzle" : "Bed")
+                    Text(setting.label)
                         .font(.system(size: 11, weight: .bold))
-                        .tracking(0.6)                                         // Compose: letterSpacing 0.6.sp
+                        .tracking(0.6)
                         .foregroundStyle(colors.onSurfaceVariant)
                     Text(currentText)
                         .font(.system(size: 14, weight: .bold))
                         .lineLimit(1)
                         .foregroundStyle(colors.onSurface)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)               // Compose: Modifier.weight(1f)
-                Image(systemName: "chevron.down")                               // Compose: Icons.Filled.ArrowDropDown
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down")
                     .font(.system(size: 13))
                     .foregroundStyle(colors.onSurfaceVariant)
             }
@@ -297,6 +319,27 @@ struct TargetPicker: View {
             .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
         }
         .buttonStyle(.plain)
+        .alert("\(setting.label) temperature", isPresented: $customOpen) {
+            TextField("0–\(setting.maxTemp) °C", text: $customInput)
+                .keyboardType(.numberPad)
+            Button("Set") {
+                if let parsed = Int(customInput.trimmingCharacters(in: .whitespacesAndNewlines)),
+                   (0...setting.maxTemp).contains(parsed)
+                {
+                    pick(parsed)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter a value between 0 and \(setting.maxTemp) °C (0 = Off).")
+        }
+    }
+
+    private var currentTargetInt: Int {
+        switch setting {
+        case .nozzle: Int(vm.printStatus?.nozzleTarget ?? 0)
+        case .bed: Int(vm.printStatus?.bedTarget ?? 0)
+        }
     }
 
     /// `if (currentTemp <= 0) "Off" else "$currentTemp °C"` — Compose renders an unset target as

@@ -167,6 +167,8 @@ final class PrintSetupViewModel: ObservableObject {
         static let adhesion = "slicepilot.adhesion"
         static let seamPosition = "slicepilot.seam_position"
         static let ironing = "slicepilot.ironing"
+        static let nozzleTemp = "slicepilot.nozzle_temp"
+        static let bedTemp = "slicepilot.bed_temp"
         static let flushMultiplier = "slicepilot.flush_multiplier"
         static let flushPairs = "slicepilot.flush_pairs"
     }
@@ -226,6 +228,12 @@ final class PrintSetupViewModel: ObservableObject {
         }
         if defaults.object(forKey: Prefs.ironing) != nil {
             initial.ironing = defaults.bool(forKey: Prefs.ironing)
+        }
+        if defaults.object(forKey: Prefs.nozzleTemp) != nil {
+            initial.nozzleTemp = defaults.integer(forKey: Prefs.nozzleTemp)
+        }
+        if defaults.object(forKey: Prefs.bedTemp) != nil {
+            initial.bedTemp = defaults.integer(forKey: Prefs.bedTemp)
         }
         if defaults.object(forKey: Prefs.flushMultiplier) != nil {
             initial.flushMultiplier = defaults.float(forKey: Prefs.flushMultiplier)
@@ -574,6 +582,8 @@ final class PrintSetupViewModel: ObservableObject {
         d.set(next.adhesion, forKey: Prefs.adhesion)
         d.set(next.seamPosition, forKey: Prefs.seamPosition)
         d.set(next.ironing, forKey: Prefs.ironing)
+        if let nt = next.nozzleTemp { d.set(nt, forKey: Prefs.nozzleTemp) } else { d.removeObject(forKey: Prefs.nozzleTemp) }
+        if let bt = next.bedTemp { d.set(bt, forKey: Prefs.bedTemp) } else { d.removeObject(forKey: Prefs.bedTemp) }
         if let m = next.flushMultiplier { d.set(m, forKey: Prefs.flushMultiplier) } else { d.removeObject(forKey: Prefs.flushMultiplier) }
         if let pairs = encodeFlushPairs(next.flushPairs) { d.set(pairs, forKey: Prefs.flushPairs) } else { d.removeObject(forKey: Prefs.flushPairs) }
     }
@@ -596,6 +606,12 @@ final class PrintSetupViewModel: ObservableObject {
     func setWallSpeed(_ value: Int?) { mutate { $0.wallSpeed = value } }
     func setInfillSpeed(_ value: Int?) { mutate { $0.infillSpeed = value } }
     func setTravelSpeed(_ value: Int?) { mutate { $0.travelSpeed = value } }
+    func setNozzleTemp(_ value: Int?) {
+        mutate { $0.nozzleTemp = value.map { min(max($0, TemperatureBounds.sliceNozzleMin), TemperatureBounds.nozzleMax) } }
+    }
+    func setBedTemp(_ value: Int?) {
+        mutate { $0.bedTemp = value.map { min(max($0, TemperatureBounds.bedMin), TemperatureBounds.bedMax) } }
+    }
     /// 1.0 (or less) clears the override, so the computed flush volumes apply unscaled.
     func setFlushMultiplier(_ value: Float?) { mutate { $0.flushMultiplier = value.flatMap { $0 > 1.0 ? $0 : nil } } }
 
@@ -704,6 +720,8 @@ final class PrintSetupViewModel: ObservableObject {
         setWallSpeed(nil)
         setInfillSpeed(nil)
         setTravelSpeed(nil)
+        setNozzleTemp(nil)
+        setBedTemp(nil)
         setFlushMultiplier(nil)
         clearFlushPairs()
         setSupportStyle(style)
@@ -1317,6 +1335,14 @@ final class PrintSetupViewModel: ObservableObject {
         }
         if let ispd = cfg.infillSpeed { lines.append("sparse_infill_speed=\(ispd)") }
         if let tspd = cfg.travelSpeed { lines.append("travel_speed=\(tspd)") }
+
+        let activeFilamentCount = multiColourActive ? multiAssignments.count : (dualSupport ? 2 : 1)
+        let temps = buildTemperatureOverrides(
+            nozzleTemp: cfg.nozzleTemp,
+            bedTemp: cfg.bedTemp,
+            filamentCount: activeFilamentCount
+        ).trimmingCharacters(in: .newlines)
+        if !temps.isEmpty { lines.append(temps) }
 
         let flush = buildFlushOverrides(multiplier: cfg.flushMultiplier, swapsFilament: multiColourActive || dualSupport)
             .trimmingCharacters(in: .newlines)

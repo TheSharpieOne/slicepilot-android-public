@@ -86,6 +86,7 @@ fun AdvancedSettingsSheet(
     val adhesionModified = config.adhesion != "auto" || config.seamPosition != "aligned"
     val speedsModified =
         config.wallSpeed != null || config.infillSpeed != null || config.travelSpeed != null
+    val temperaturesModified = config.nozzleTemp != null || config.bedTemp != null
     // Only printers that can swap spools (CC2, CC1 + Canvas, multi-extruder) ever purge.
     val swapCapable = vm.supportMaterialAvailable()
     val flushModified = config.flushMultiplier != null || config.flushPairs.isNotEmpty()
@@ -136,6 +137,11 @@ fun AdvancedSettingsSheet(
             config.infillSpeed?.let { "Infill $it" },
             config.travelSpeed?.let { "Travel $it" },
         ).ifEmpty { listOf("Preset defaults") }.joinToString(" · ")
+    val temperaturesSummary =
+        listOfNotNull(
+            config.nozzleTemp?.let { "Nozzle $it °C" },
+            config.bedTemp?.let { if (it == 0) "Bed Off" else "Bed $it °C" },
+        ).ifEmpty { listOf("Filament defaults") }.joinToString(" · ")
     val flushSummary =
         listOfNotNull(
             config.flushMultiplier?.let { "Flush ${multiplier(it)}" },
@@ -372,6 +378,39 @@ fun AdvancedSettingsSheet(
                 ) { vm.setTravelSpeed(it) }
             }
 
+            ExpandableFieldCard(
+                label = "Temperatures",
+                summary = temperaturesSummary,
+                modified = temperaturesModified,
+                initiallyExpanded = temperaturesModified,
+            ) {
+                TemperatureOverrideRow(
+                    label = "Nozzle temperature",
+                    current = config.nozzleTemp,
+                    presets = NozzleTempPresets,
+                    minTemp = NOZZLE_TEMP_MIN,
+                    maxTemp = NOZZLE_TEMP_MAX,
+                    defaultCustomTemp = 210,
+                    allowOff = false,
+                    onChange = { vm.setNozzleTemp(it) },
+                )
+                TemperatureOverrideRow(
+                    label = "Bed temperature",
+                    current = config.bedTemp,
+                    presets = BedTempPresets,
+                    minTemp = BED_TEMP_MIN,
+                    maxTemp = BED_TEMP_MAX,
+                    defaultCustomTemp = 60,
+                    allowOff = true,
+                    onChange = { vm.setBedTemp(it) },
+                )
+                Text(
+                    "Leave on Auto to use the selected filament preset's temperatures.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             if (swapCapable || flushModified) {
                 ExpandableFieldCard(
                     label = "Colour changes",
@@ -574,6 +613,8 @@ fun advancedSummary(config: SliceConfig): String {
             } else {
                 null
             },
+            config.nozzleTemp?.let { "Nozzle $it°C" },
+            config.bedTemp?.let { if (it == 0) "Bed off" else "Bed $it°C" },
             if (config.supportEnabled) "Support ${labelOf(config.supportStyle)}" else null,
             config.flushMultiplier?.let { "Flush ${multiplier(it)}" },
             pairsLabel(config.flushPairs.size),
@@ -601,6 +642,8 @@ private fun resetOverrides(vm: AppViewModel) {
     vm.setWallSpeed(null)
     vm.setInfillSpeed(null)
     vm.setTravelSpeed(null)
+    vm.setNozzleTemp(null)
+    vm.setBedTemp(null)
     vm.setFlushMultiplier(null)
     vm.clearFlushPairs()
     // Support stays as it was: switching it is a decision, not a default to clear.
@@ -619,6 +662,8 @@ private val WallSpeeds = listOf(20, 40, 60, 80, 100, 120, 150, 180, 200, 250, 30
 private val InfillSpeeds = listOf(20, 40, 60, 80, 100, 120, 150, 180, 200, 250, 300, 350, 400)
 private val TravelSpeeds = listOf(50, 80, 100, 120, 150, 200, 250, 300, 350, 400, 500, 600)
 private val BrimWidths = listOf(2, 3, 4, 5, 6, 8, 10, 12, 15)
+private val NozzleTempPresets = listOf(190, 200, 210, 220, 240, 260)
+private val BedTempPresets = listOf(0, 45, 60, 70, 80, 100)
 private val SupportAngles = listOf(10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80)
 private val SupportZDistances = listOf(0.00f, 0.05f, 0.10f, 0.15f, 0.20f, 0.25f, 0.30f, 0.35f, 0.40f)
 
@@ -674,6 +719,94 @@ private fun materialLabel(option: MaterialOption?): String =
         option.trayId != null -> "${option.label} \u00b7 Tray ${option.trayId + 1}"
         else -> option.label
     }
+
+/** Customisable slicer temperature row: Auto + quick preset chips + custom °C dialog. */
+@Composable
+private fun TemperatureOverrideRow(
+    label: String,
+    current: Int?,
+    presets: List<Int>,
+    minTemp: Int,
+    maxTemp: Int,
+    defaultCustomTemp: Int,
+    allowOff: Boolean,
+    onChange: (Int?) -> Unit,
+) {
+    var customOpen by remember { mutableStateOf(false) }
+    val valueText =
+        when {
+            current == null -> "Auto"
+            allowOff && current == 0 -> "Off (0 °C)"
+            else -> "$current °C"
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Text(
+                label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                valueText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color =
+                    if (current != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+            )
+            TextButton(
+                onClick = { customOpen = true },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text("Custom", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterChip(
+                selected = current == null,
+                onClick = { onChange(null) },
+                label = { Text("Auto", fontSize = 12.sp) },
+            )
+            presets.forEach { temp ->
+                FilterChip(
+                    selected = current == temp,
+                    onClick = { onChange(temp) },
+                    label = {
+                        Text(
+                            if (allowOff && temp == 0) "Off" else "$temp°",
+                            fontSize = 12.sp,
+                        )
+                    },
+                )
+            }
+        }
+    }
+    if (customOpen) {
+        CustomTemperatureDialog(
+            title = label,
+            initialTemp = current ?: defaultCustomTemp,
+            minTemp = minTemp,
+            maxTemp = maxTemp,
+            allowOff = allowOff,
+            onDismiss = { customOpen = false },
+            onConfirm = { temp ->
+                customOpen = false
+                onChange(temp)
+            },
+        )
+    }
+}
 
 /** Collapsible category card inside [AdvancedSettingsSheet] with an active-override dot + summary. */
 @Composable

@@ -32,6 +32,8 @@ func advancedSummary(_ config: SliceConfig) -> String {
     if config.wallSpeed != nil || config.infillSpeed != nil || config.travelSpeed != nil {
         overrides.append("Custom speeds")
     }
+    if let nt = config.nozzleTemp { overrides.append("Nozzle \(nt)°C") }
+    if let bt = config.bedTemp { overrides.append(bt == 0 ? "Bed off" : "Bed \(bt)°C") }
     if config.supportEnabled {
         overrides.append("Support \(capitalizeFirst(config.supportStyle))")
     }
@@ -80,6 +82,7 @@ struct AdvancedSettingsSheet: View {
         let adhesionModified = config.adhesion != "auto" || config.seamPosition != "aligned"
         let speedsModified =
             config.wallSpeed != nil || config.infillSpeed != nil || config.travelSpeed != nil
+        let temperaturesModified = config.nozzleTemp != nil || config.bedTemp != nil
 
         let supportSummary: String = {
             guard config.supportEnabled else { return "Off" }
@@ -127,6 +130,13 @@ struct AdvancedSettingsSheet: View {
             if let i = config.infillSpeed { parts.append("Infill \(i)") }
             if let t = config.travelSpeed { parts.append("Travel \(t)") }
             return parts.isEmpty ? "Preset defaults" : parts.joined(separator: " · ")
+        }()
+
+        let temperaturesSummary: String = {
+            var parts: [String] = []
+            if let nt = config.nozzleTemp { parts.append("Nozzle \(nt) °C") }
+            if let bt = config.bedTemp { parts.append(bt == 0 ? "Bed Off" : "Bed \(bt) °C") }
+            return parts.isEmpty ? "Filament defaults" : parts.joined(separator: " · ")
         }()
 
         ScrollView {
@@ -367,6 +377,37 @@ struct AdvancedSettingsSheet: View {
                     )
                 }
 
+                ExpandableFieldCard(
+                    label: "Temperatures",
+                    summary: temperaturesSummary,
+                    modified: temperaturesModified,
+                    initiallyExpanded: temperaturesModified
+                ) {
+                    TemperatureOverrideRow(
+                        label: "Nozzle temperature",
+                        current: config.nozzleTemp,
+                        presets: [190, 200, 210, 220, 240, 260],
+                        minTemp: TemperatureBounds.sliceNozzleMin,
+                        maxTemp: TemperatureBounds.nozzleMax,
+                        defaultCustomTemp: 210,
+                        allowOff: false,
+                        onChange: { vm.setNozzleTemp($0) }
+                    )
+                    TemperatureOverrideRow(
+                        label: "Bed temperature",
+                        current: config.bedTemp,
+                        presets: [0, 45, 60, 70, 80, 100],
+                        minTemp: TemperatureBounds.bedMin,
+                        maxTemp: TemperatureBounds.bedMax,
+                        defaultCustomTemp: 60,
+                        allowOff: true,
+                        onChange: { vm.setBedTemp($0) }
+                    )
+                    Text("Leave on Auto to use the selected filament preset's temperatures.")
+                        .styled(Typography.bodySmall)
+                        .foregroundStyle(colors.onSurfaceVariant)
+                }
+
                 if showFlush {
                     ExpandableFieldCard(
                         label: "Colour changes",
@@ -584,6 +625,94 @@ private func capitalizeFirst(_ value: String) -> String {
 }
 
 // MARK: - Subcomponents (AdvancedSettings.kt:468-629)
+
+private struct TemperatureOverrideRow: View {
+    let label: String
+    let current: Int?
+    let presets: [Int]
+    let minTemp: Int
+    let maxTemp: Int
+    let defaultCustomTemp: Int
+    let allowOff: Bool
+    let onChange: (Int?) -> Void
+
+    @Environment(\.appColorScheme) private var colors
+    @State private var customOpen = false
+    @State private var customInput = ""
+
+    private var valueText: String {
+        guard let current else { return "Auto" }
+        if allowOff && current == 0 { return "Off (0 °C)" }
+        return "\(current) °C"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.sm) {
+                Text(label)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(colors.onSurface)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(valueText)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(current != nil ? colors.primary : colors.onSurfaceVariant)
+                Button("Custom") {
+                    customInput = String(current ?? defaultCustomTemp)
+                    customOpen = true
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(colors.primary)
+            }
+            .frame(minHeight: 36)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    chip(title: "Auto", selected: current == nil) { onChange(nil) }
+                    ForEach(presets, id: \.self) { temp in
+                        chip(
+                            title: allowOff && temp == 0 ? "Off" : "\(temp)°",
+                            selected: current == temp
+                        ) { onChange(temp) }
+                    }
+                }
+            }
+        }
+        .alert(label, isPresented: $customOpen) {
+            TextField("\(minTemp)–\(maxTemp) °C", text: $customInput)
+                .keyboardType(.numberPad)
+            Button("Set") {
+                if let parsed = Int(customInput.trimmingCharacters(in: .whitespacesAndNewlines)),
+                   (minTemp...maxTemp).contains(parsed)
+                {
+                    onChange(parsed)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(allowOff && minTemp == 0
+                ? "Enter a value between \(minTemp) and \(maxTemp) °C (0 = Off)."
+                : "Enter a value between \(minTemp) and \(maxTemp) °C.")
+        }
+    }
+
+    private func chip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? colors.primary : colors.onSurface)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(selected ? colors.primary.opacity(0.14) : colors.surfaceVariant)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                        .strokeBorder(selected ? colors.primary.opacity(0.6) : colors.outline.opacity(0.25), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+        }
+        .buttonStyle(.plain)
+    }
+}
 
 private struct ExpandableFieldCard<Content: View>: View {
     let label: String

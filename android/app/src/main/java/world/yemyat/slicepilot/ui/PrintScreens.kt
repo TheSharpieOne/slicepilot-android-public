@@ -76,6 +76,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -948,13 +949,17 @@ fun DeviceStatusScreen(
                             TargetMenu(
                                 label = "Nozzle",
                                 currentTemp = status?.nozzleTarget?.toInt() ?: -1,
-                                presets = listOf(0, 180, 200, 220, 240),
+                                presets = listOf(0, 180, 200, 220, 240, 260),
+                                maxTemp = LIVE_NOZZLE_TEMP_MAX,
+                                defaultCustomTemp = 210,
                                 onPick = { vm.setNozzleTarget(it) },
                             )
                             TargetMenu(
                                 label = "Bed",
                                 currentTemp = status?.bedTarget?.toInt() ?: -1,
-                                presets = listOf(0, 45, 60, 80),
+                                presets = listOf(0, 45, 60, 80, 100),
+                                maxTemp = BED_TEMP_MAX,
+                                defaultCustomTemp = 60,
                                 onPick = { vm.setBedTarget(it) },
                             )
                         }
@@ -1115,9 +1120,12 @@ private fun TargetMenu(
     label: String,
     currentTemp: Int,
     presets: List<Int>,
+    maxTemp: Int,
+    defaultCustomTemp: Int,
     onPick: (Int) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var customOpen by remember { mutableStateOf(false) }
     Surface(
         onClick = { expanded = true },
         shape = RoundedCornerShape(12.dp),
@@ -1152,8 +1160,30 @@ private fun TargetMenu(
                         },
                     )
                 }
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Custom…", fontWeight = FontWeight.SemiBold) },
+                    onClick = {
+                        expanded = false
+                        customOpen = true
+                    },
+                )
             }
         }
+    }
+    if (customOpen) {
+        CustomTemperatureDialog(
+            title = "$label temperature",
+            initialTemp = if (currentTemp > 0) currentTemp else defaultCustomTemp,
+            minTemp = 0,
+            maxTemp = maxTemp,
+            allowOff = true,
+            onDismiss = { customOpen = false },
+            onConfirm = { temp ->
+                customOpen = false
+                onPick(temp)
+            },
+        )
     }
 }
 

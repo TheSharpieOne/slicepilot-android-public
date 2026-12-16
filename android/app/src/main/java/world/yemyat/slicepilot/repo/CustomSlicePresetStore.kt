@@ -36,6 +36,8 @@ data class CustomSlicePreset(
     val wallSpeed: Int? = null,
     val infillSpeed: Int? = null,
     val travelSpeed: Int? = null,
+    val nozzleTemp: Int? = null,
+    val bedTemp: Int? = null,
 ) {
     /** Applies this preset's overrides onto [base], preserving machine/filament/spool selection. */
     fun applyTo(base: SliceConfig): SliceConfig =
@@ -59,6 +61,8 @@ data class CustomSlicePreset(
             wallSpeed = wallSpeed,
             infillSpeed = infillSpeed,
             travelSpeed = travelSpeed,
+            nozzleTemp = nozzleTemp,
+            bedTemp = bedTemp,
         )
 
     /** True when [config] currently matches every override saved in this preset. */
@@ -81,7 +85,9 @@ data class CustomSlicePreset(
             config.ironing == ironing &&
             config.wallSpeed == wallSpeed &&
             config.infillSpeed == infillSpeed &&
-            config.travelSpeed == travelSpeed
+            config.travelSpeed == travelSpeed &&
+            config.nozzleTemp == nozzleTemp &&
+            config.bedTemp == bedTemp
 
     companion object {
         fun fromConfig(
@@ -113,6 +119,8 @@ data class CustomSlicePreset(
                 wallSpeed = config.wallSpeed,
                 infillSpeed = config.infillSpeed,
                 travelSpeed = config.travelSpeed,
+                nozzleTemp = config.nozzleTemp,
+                bedTemp = config.bedTemp,
             )
     }
 }
@@ -187,6 +195,8 @@ class CustomSlicePresetStore(
                 p.wallSpeed?.let { o.put("wallSpeed", it) }
                 p.infillSpeed?.let { o.put("infillSpeed", it) }
                 p.travelSpeed?.let { o.put("travelSpeed", it) }
+                p.nozzleTemp?.let { o.put("nozzleTemp", it) }
+                p.bedTemp?.let { o.put("bedTemp", it) }
                 arr.put(o)
             }
             return arr.toString()
@@ -226,6 +236,8 @@ class CustomSlicePresetStore(
                             wallSpeed = o.optIntOrNull("wallSpeed"),
                             infillSpeed = o.optIntOrNull("infillSpeed"),
                             travelSpeed = o.optIntOrNull("travelSpeed"),
+                            nozzleTemp = o.optIntOrNull("nozzleTemp"),
+                            bedTemp = o.optIntOrNull("bedTemp"),
                         ),
                     )
                 }

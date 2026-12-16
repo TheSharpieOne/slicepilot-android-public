@@ -30,6 +30,8 @@ public struct CustomSlicePreset: Codable, Hashable, Identifiable, Sendable {
     public let wallSpeed: Int?
     public let infillSpeed: Int?
     public let travelSpeed: Int?
+    public let nozzleTemp: Int?
+    public let bedTemp: Int?
 
     public init(
         id: String = UUID().uuidString,
@@ -57,6 +59,8 @@ public struct CustomSlicePreset: Codable, Hashable, Identifiable, Sendable {
         self.wallSpeed = config.wallSpeed
         self.infillSpeed = config.infillSpeed
         self.travelSpeed = config.travelSpeed
+        self.nozzleTemp = config.nozzleTemp
+        self.bedTemp = config.bedTemp
     }
 
     public func matches(_ config: SliceConfig) -> Bool {
@@ -76,7 +80,9 @@ public struct CustomSlicePreset: Codable, Hashable, Identifiable, Sendable {
         ironing == config.ironing &&
         wallSpeed == config.wallSpeed &&
         infillSpeed == config.infillSpeed &&
-        travelSpeed == config.travelSpeed
+        travelSpeed == config.travelSpeed &&
+        nozzleTemp == config.nozzleTemp &&
+        bedTemp == config.bedTemp
     }
 
     public func applied(to config: SliceConfig) -> SliceConfig {
@@ -98,6 +104,8 @@ public struct CustomSlicePreset: Codable, Hashable, Identifiable, Sendable {
         next.wallSpeed = wallSpeed
         next.infillSpeed = infillSpeed
         next.travelSpeed = travelSpeed
+        next.nozzleTemp = nozzleTemp
+        next.bedTemp = bedTemp
         return next
     }
 }
