@@ -199,14 +199,165 @@ class LanPrintMonitorMoonrakerTest {
             "http://192.168.1.42/webcam/?action=stream",
             LanPrintMonitorMoonraker.resolveWebcamUrl("192.168.1.42", 80, "/webcam/?action=stream"),
         )
+        // Relative /webcam/... paths are served by nginx on port 80 even when Moonraker is on 7125,
+        // with :7125 kept as a secondary fallback.
         assertEquals(
-            "http://192.168.1.42:7125/webcam/?action=stream",
-            LanPrintMonitorMoonraker.resolveWebcamUrl("192.168.1.42", 7125, "/webcam/?action=stream"),
+            listOf(
+                "http://192.168.1.42/webcam/?action=stream",
+                "http://192.168.1.42:7125/webcam/?action=stream",
+            ),
+            LanPrintMonitorMoonraker.resolveWebcamUrls("192.168.1.42", 7125, "/webcam/?action=stream"),
+        )
+        // Moonraker /server/... paths prefer :7125 first, falling back to nginx port 80.
+        assertEquals(
+            listOf(
+                "http://192.168.1.42:7125/server/files/camera/monitor.jpg",
+                "http://192.168.1.42/server/files/camera/monitor.jpg",
+            ),
+            LanPrintMonitorMoonraker.resolveWebcamUrls("192.168.1.42", 7125, "/server/files/camera/monitor.jpg"),
+        )
+        // Loopback hosts from moonraker.conf (e.g. Fluidd guides using localhost) are rewritten to the printer IP.
+        assertEquals(
+            "http://192.168.1.42:7125/server/files/camera/monitor.jpg",
+            LanPrintMonitorMoonraker.resolveWebcamUrl(
+                "192.168.1.42",
+                7125,
+                "http://localhost:7125/server/files/camera/monitor.jpg",
+            ),
+        )
+        assertEquals(
+            "http://192.168.1.42:8080/?action=stream",
+            LanPrintMonitorMoonraker.resolveWebcamUrl(
+                "192.168.1.42",
+                7125,
+                "http://127.0.0.1:8080/?action=stream",
+            ),
         )
         assertEquals(
             "http://10.0.0.5:8081/stream",
             LanPrintMonitorMoonraker.resolveWebcamUrl("192.168.1.42", 80, "http://10.0.0.5:8081/stream"),
         )
+    }
+
+    @Test
+    fun buildCameraPlanForSnapmakerU1ExtendedFirmwareDerivesMjpegAndPort80() {
+        val extendedCams = org.json.JSONArray(
+            """
+            [
+                {
+                    "name": "case",
+                    "enabled": true,
+                    "service": "webrtc-camerastreamer",
+                    "stream_url": "/webcam/webrtc",
+                    "snapshot_url": "/webcam/snapshot.jpg"
+                }
+            ]
+            """.trimIndent(),
+        )
+        val plan = LanPrintMonitorMoonraker.buildCameraPlan(
+            host = "192.168.1.77",
+            moonrakerPort = 7125,
+            cams = extendedCams,
+            isSnapmakerU1 = true,
+        )
+        assertTrue(plan.streamUrls.contains("http://192.168.1.77/webcam/stream.mjpg"))
+        assertEquals("http://192.168.1.77/webcam/stream", plan.streamUrls.first())
+        assertEquals("http://192.168.1.77/webcam/snapshot.jpg", plan.snapshotUrls.first())
+        assertTrue(plan.snapshotUrls.contains("http://192.168.1.77:7125/server/files/camera/monitor.jpg"))
+        assertTrue(plan.needsSnapmakerWake)
+    }
+
+    @Test
+    fun buildCameraPlanForSnapmakerU1StockFirmwareUsesMonitorJpgAndWake() {
+        val emptyCams = org.json.JSONArray("[]")
+        val plan = LanPrintMonitorMoonraker.buildCameraPlan(
+            host = "192.168.1.77",
+            moonrakerPort = 7125,
+            cams = emptyCams,
+            isSnapmakerU1 = true,
+        )
+        assertTrue(plan.needsSnapmakerWake)
+        assertEquals("http://192.168.1.77/webcam/stream.mjpg", plan.streamUrls.first())
+        assertEquals("http://192.168.1.77:7125/server/files/camera/monitor.jpg", plan.snapshotUrls.first())
+        assertTrue(plan.snapshotUrls.contains("http://192.168.1.77/server/files/camera/monitor.jpg"))
+    }
+
+    @Test
+    fun buildCameraPlanForManualSnapmakerLocalhostStaticCameraUsesSnapshotMode() {
+        val manualCams = org.json.JSONArray(
+            """
+            [
+                {
+                    "name": "static_file_camera",
+                    "enabled": true,
+                    "service": "custom",
+                    "stream_url": "http://localhost:7125/server/files/camera/monitor.jpg",
+                    "snapshot_url": "http://localhost:7125/server/files/camera/monitor.jpg"
+                }
+            ]
+            """.trimIndent(),
+        )
+        val plan = LanPrintMonitorMoonraker.buildCameraPlan(
+            host = "192.168.1.77",
+            moonrakerPort = 7125,
+            cams = manualCams,
+            isSnapmakerU1 = false,
+        )
+        assertTrue(plan.streamUrls.isEmpty())
+        assertEquals(listOf("http://192.168.1.77:7125/server/files/camera/monitor.jpg"), plan.snapshotUrls)
+        assertTrue(plan.needsSnapmakerWake)
+    }
+
+    @Test
+    fun buildCameraPlanForAdaptiveSnapshotOnlyWebcamSkipsMjpeg() {
+        val adaptiveCams = org.json.JSONArray(
+            """
+            [
+                {
+                    "name": "mjpeg",
+                    "enabled": true,
+                    "service": "mjpegstreamer-adaptive",
+                    "snapshot_url": "/webcam/snapshot.jpg"
+                }
+            ]
+            """.trimIndent(),
+        )
+        val plan = LanPrintMonitorMoonraker.buildCameraPlan(
+            host = "192.168.1.77",
+            moonrakerPort = 7125,
+            cams = adaptiveCams,
+            isSnapmakerU1 = false,
+        )
+        assertTrue(plan.streamUrls.isEmpty())
+        assertEquals(
+            listOf("http://192.168.1.77/webcam/snapshot.jpg", "http://192.168.1.77:7125/webcam/snapshot.jpg"),
+            plan.snapshotUrls,
+        )
+        assertFalse(plan.needsSnapmakerWake)
+    }
+
+    @Test
+    fun discoverHardwareMappingDetectsSnapmakerU1ObjectsAndCavityPeripherals() {
+        val u1Objects = listOf(
+            "print_stats",
+            "virtual_sdcard",
+            "display_status",
+            "extruder",
+            "heater_bed",
+            "fan",
+            "fan_generic cavity_fan",
+            "led cavity_led",
+            "temperature_sensor cavity",
+            "print_task_config",
+            "machine_state_manager",
+            "filament_feed left",
+            "filament_feed right",
+        )
+        assertTrue(LanPrintMonitorMoonraker.isSnapmakerU1Objects(u1Objects))
+        val hw = LanPrintMonitorMoonraker.discoverHardwareMapping(u1Objects)
+        assertEquals("fan_generic cavity_fan", hw.boxFanObject)
+        assertEquals("led cavity_led", hw.lightObject)
+        assertEquals("temperature_sensor cavity", hw.chamberSensorObject)
     }
 
     @Test

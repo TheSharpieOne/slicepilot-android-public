@@ -938,43 +938,151 @@ public final class PrinterViewModel: ObservableObject {
                         self.cameraTask = nil
                     }
                 }
-                let streamURL: String
                 switch printer.lanProtocol {
                 case .moonraker:
-                    streamURL = await LanPrinterClient.resolveMoonrakerCameraURL(printer: printer)
-                        ?? "http://\(ip):8080/stream"
+                    await self.runMoonrakerCameraLoop(printer: printer, gen: gen)
+                    return
                 case .cc2Mqtt:
                     monitor?.setCamera(enable: true)
-                    streamURL = monitor?.cameraStreamURL ?? "http://\(ip):8080/?action=stream"
+                    let streamURL = monitor?.cameraStreamURL ?? "http://\(ip):8080/?action=stream"
                     if monitor?.cameraNeedsArm == true {
                         try? await Task.sleep(for: .milliseconds(monitor?.cameraWarmupMs ?? 2500))
                     }
+                    await self.runSingleLanStream(url: streamURL, apiKey: "", gen: gen)
+                    return
                 case .cc1Sdcp:
-                    streamURL = monitor?.cameraStreamURL ?? "http://\(ip):3031/video"
-                }
-
-                guard !Task.isCancelled, self.cameraGen == gen, self.cameraOn else { return }
-                self.activeCameraURL = streamURL
-
-                do {
-                    for try await jpeg in CameraStreamClient.frames(from: streamURL) {
-                        if Task.isCancelled || self.cameraGen != gen { break }
-                        self.cameraFrameData = jpeg
-                        self.cameraError = nil
-                    }
-                    if !Task.isCancelled && self.cameraGen == gen && self.cameraFrameData == nil {
-                        self.cameraOn = false
-                        self.cameraError = "Camera stream closed before delivering a frame."
-                    }
-                } catch {
-                    if !Task.isCancelled && self.cameraGen == gen {
-                        self.cameraOn = false
-                        self.cameraError = error.localizedDescription
-                    }
+                    let streamURL = monitor?.cameraStreamURL ?? "http://\(ip):3031/video"
+                    await self.runSingleLanStream(url: streamURL, apiKey: "", gen: gen)
+                    return
                 }
             }
         } else {
             startCloudCamera(printer: printer, gen: gen)
+        }
+    }
+
+    private func runSingleLanStream(url streamURL: String, apiKey: String, gen: Int) async {
+        guard !Task.isCancelled, cameraGen == gen, cameraOn else { return }
+        activeCameraURL = streamURL
+        do {
+            for try await jpeg in CameraStreamClient.frames(from: streamURL, apiKey: apiKey) {
+                if Task.isCancelled || cameraGen != gen { break }
+                cameraFrameData = jpeg
+                cameraError = nil
+            }
+            if !Task.isCancelled && cameraGen == gen && cameraFrameData == nil {
+                cameraOn = false
+                cameraError = "Camera stream closed before delivering a frame."
+            }
+        } catch {
+            if !Task.isCancelled && cameraGen == gen {
+                cameraOn = false
+                cameraError = error.localizedDescription
+            }
+        }
+    }
+
+    private func startSnapmakerWakeHeartbeatIfNeeded(printer: ConnectedPrinter, gen: Int) {
+        guard cameraHeartbeatTask == nil else { return }
+        cameraHeartbeatTask = Task { [weak self] in
+            guard let self else { return }
+            let supported = await LanPrinterClient.wakeSnapmakerCamera(printer: printer)
+            if !supported { return }
+            while !Task.isCancelled && self.cameraGen == gen && self.cameraOn {
+                try? await Task.sleep(for: .seconds(8))
+                if Task.isCancelled || self.cameraGen != gen || !self.cameraOn { break }
+                _ = await LanPrinterClient.wakeSnapmakerCamera(printer: printer)
+            }
+        }
+    }
+
+    private func runMoonrakerCameraLoop(printer: ConnectedPrinter, gen: Int) async {
+        let plan = await LanPrinterClient.resolveMoonrakerCameraPlan(printer: printer)
+        guard !Task.isCancelled, cameraGen == gen, cameraOn else { return }
+
+        var targets: [(url: String, isSnapshot: Bool)] = []
+        var seen = Set<String>()
+        for u in plan.streamURLs where seen.insert(u).inserted {
+            targets.append((u, LanPrinterClient.isSnapshotLikeCameraURL(u)))
+        }
+        for u in plan.snapshotURLs where seen.insert(u).inserted {
+            targets.append((u, true))
+        }
+        if targets.isEmpty, let ip = printer.ip, !ip.isEmpty {
+            targets.append(("http://\(ip):8080/stream", false))
+        }
+
+        if plan.needsSnapmakerWake {
+            startSnapmakerWakeHeartbeatIfNeeded(printer: printer, gen: gen)
+        }
+
+        var lastError: String = "Couldn't load camera stream."
+        var snapmakerMonitorWarmupRetries = 0
+        var targetIndex = 0
+        var pass = 0
+
+        while !Task.isCancelled && cameraGen == gen && cameraOn && pass < 2 {
+            guard targetIndex < targets.count else {
+                pass += 1
+                if pass >= 2 { break }
+                targetIndex = 0
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
+            let target = targets[targetIndex]
+            activeCameraURL = target.url
+            if LanPrinterClient.isSnapmakerMonitorURL(target.url) {
+                startSnapmakerWakeHeartbeatIfNeeded(printer: printer, gen: gen)
+            }
+
+            var attemptFrames = 0
+            var attemptError: Error? = nil
+            do {
+                let stream: AsyncThrowingStream<Data, Error> = target.isSnapshot
+                    ? CameraStreamClient.snapshotFrames(
+                        from: target.url,
+                        intervalMs: LanPrinterClient.isSnapmakerMonitorURL(target.url) ? 1000 : 500,
+                        apiKey: printer.apiKey
+                    )
+                    : CameraStreamClient.frames(from: target.url, apiKey: printer.apiKey)
+                for try await jpeg in stream {
+                    if Task.isCancelled || cameraGen != gen { break }
+                    attemptFrames += 1
+                    cameraFrameData = jpeg
+                    cameraError = nil
+                }
+            } catch {
+                attemptError = error
+                lastError = error.localizedDescription
+            }
+
+            if Task.isCancelled || cameraGen != gen || !cameraOn { return }
+
+            if attemptFrames > 0 {
+                // Working target dropped mid-stream; retry the same target briefly.
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
+
+            if target.isSnapshot,
+               LanPrinterClient.isSnapmakerMonitorURL(target.url),
+               case .httpError(let code, _) = (attemptError as? CameraStreamError),
+               code == 404,
+               snapmakerMonitorWarmupRetries < 2
+            {
+                snapmakerMonitorWarmupRetries += 1
+                try? await Task.sleep(for: .milliseconds(1200))
+                continue
+            }
+
+            targetIndex += 1
+        }
+
+        if !Task.isCancelled && cameraGen == gen && cameraOn {
+            cameraHeartbeatTask?.cancel()
+            cameraHeartbeatTask = nil
+            cameraOn = false
+            cameraError = lastError
         }
     }
 

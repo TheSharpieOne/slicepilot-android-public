@@ -210,8 +210,22 @@ class CameraStreamTest {
 
         val siblings = LanPrintMonitorMoonraker.deriveMjpegSiblingUrls("http://192.168.0.145/webcam/webrtc")
         assertEquals(
-            listOf("http://192.168.0.145/webcam/stream", "http://192.168.0.145/webcam/?action=stream"),
+            listOf(
+                "http://192.168.0.145/webcam/stream",
+                "http://192.168.0.145/webcam/stream.mjpg",
+                "http://192.168.0.145/webcam/?action=stream",
+            ),
             siblings,
+        )
+
+        val playerSiblings = LanPrintMonitorMoonraker.deriveMjpegSiblingUrls("http://192.168.0.145/webcam/player")
+        assertEquals(
+            listOf(
+                "http://192.168.0.145/webcam/stream",
+                "http://192.168.0.145/webcam/stream.mjpg",
+                "http://192.168.0.145/webcam/?action=stream",
+            ),
+            playerSiblings,
         )
     }
 
@@ -227,6 +241,18 @@ class CameraStreamTest {
             assertEquals(CameraStream.StreamFailureReason.UNEXPECTED_CONTENT_TYPE, outcome?.reason)
             assertEquals(200, outcome?.httpCode)
         }
+    }
+
+    @Test
+    fun appendCacheBusterPreservesExistingQueryParams() {
+        assertEquals(
+            "http://192.168.1.50:7125/server/files/camera/monitor.jpg?t=12345",
+            CameraStream.appendCacheBuster("http://192.168.1.50:7125/server/files/camera/monitor.jpg", 12345L),
+        )
+        assertEquals(
+            "http://192.168.1.50/webcam/?action=snapshot&t=12345",
+            CameraStream.appendCacheBuster("http://192.168.1.50/webcam/?action=snapshot", 12345L),
+        )
     }
 
     @Test

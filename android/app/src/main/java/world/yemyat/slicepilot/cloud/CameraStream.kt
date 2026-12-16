@@ -113,8 +113,21 @@ object CameraStream {
             ct.contains("application/octet-stream")
     }
 
+    internal fun appendCacheBuster(url: String, token: Long = System.currentTimeMillis()): String {
+        val sep = if (url.contains('?')) '&' else '?'
+        return "$url${sep}t=$token"
+    }
+
+    private fun applyAuthHeaders(conn: HttpURLConnection, apiKey: String) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isNotBlank() && trimmed != LanPrintManager.CC2_DEFAULT_TOKEN) {
+            conn.setRequestProperty("X-Api-Key", trimmed)
+        }
+    }
+
     fun frames(
         url: String,
+        apiKey: String = "",
         onFinished: (StreamOutcome) -> Unit = {},
     ): Flow<Bitmap> = flow {
         val startedAt = System.currentTimeMillis()
@@ -155,6 +168,9 @@ object CameraStream {
         }
         conn.connectTimeout = 5000
         conn.readTimeout = 15000
+        conn.useCaches = false
+        conn.setRequestProperty("Accept", "multipart/x-mixed-replace, image/jpeg, */*")
+        applyAuthHeaders(conn, apiKey)
         try {
             conn.connect()
             connected = true
@@ -269,6 +285,7 @@ object CameraStream {
     fun snapshotFrames(
         url: String,
         intervalMs: Long = 500L,
+        apiKey: String = "",
         onFinished: (StreamOutcome) -> Unit = {},
     ): Flow<Bitmap> = flow {
         val startedAt = System.currentTimeMillis()
@@ -304,8 +321,9 @@ object CameraStream {
         try {
             while (true) {
                 val frameStarted = System.currentTimeMillis()
+                val reqUrl = appendCacheBuster(url, frameStarted)
                 val conn = try {
-                    URL(url).openConnection() as HttpURLConnection
+                    URL(reqUrl).openConnection() as HttpURLConnection
                 } catch (e: Exception) {
                     report(StreamFailureReason.IO_ERROR, "Invalid snapshot URL: ${e.message}", e)
                     return@flow
@@ -313,6 +331,8 @@ object CameraStream {
                 conn.connectTimeout = 5000
                 conn.readTimeout = 8000
                 conn.useCaches = false
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                applyAuthHeaders(conn, apiKey)
                 var connected = false
                 try {
                     conn.connect()

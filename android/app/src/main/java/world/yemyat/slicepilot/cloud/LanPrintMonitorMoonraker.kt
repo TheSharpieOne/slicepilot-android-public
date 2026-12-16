@@ -72,15 +72,20 @@ class LanPrintMonitorMoonraker : PrintMonitor {
 
     private var ws: WebSocket? = null
     private var reconnectJob: Job? = null
+    private var snapmakerWakeJob: Job? = null
     @Volatile private var running = false
     @Volatile private var configuredPort: Int = DEFAULT_PORT
     @Volatile private var currentHost: String = ""
     @Volatile private var currentPort: Int = DEFAULT_PORT
     @Volatile private var currentApiKey: String = ""
     @Volatile private var hw: HardwareMapping = HardwareMapping()
-    @Volatile private var resolvedCameraUrl: String? = null
-    @Volatile private var resolvedCameraFallbackUrls: List<String> = emptyList()
-    @Volatile private var resolvedCameraSnapshotUrl: String? = null
+    @Volatile private var isSnapmakerU1: Boolean = false
+    @Volatile private var snapmakerWakeSupported: Boolean? = null
+    @Volatile private var lastWebcams: JSONArray? = null
+    @Volatile private var webcamsReceived: Boolean = false
+    @Volatile private var objectsListReceived: Boolean = false
+    @Volatile private var cameraReadyDeferred: CompletableDeferred<Unit> = CompletableDeferred()
+    @Volatile private var cameraPlan: CameraPlan? = null
     @Volatile private var webcamService: String = ""
     @Volatile private var webcamSource: String = "default_fallback"
     @Volatile private var webcamCount: Int = -1
@@ -92,23 +97,60 @@ class LanPrintMonitorMoonraker : PrintMonitor {
     override val supportsExcludeObject: Boolean get() = hw.hasExcludeObject
     override val supportsBedLeveling: Boolean get() = hw.hasBedMesh
     val hasAfc: Boolean get() = hw.hasAfc
-    override val cameraNeedsArm: Boolean get() = false
+    override val cameraNeedsArm: Boolean
+        get() = snapmakerWakeSupported != false && (isSnapmakerU1 || cameraPlan?.needsSnapmakerWake == true)
     override val cameraWarmupMs: Long get() = 0L
 
     fun configurePort(port: Int) {
         configuredPort = if (port in 1..65535) port else DEFAULT_PORT
     }
 
+    private fun effectiveCameraPlan(ip: String): CameraPlan {
+        cameraPlan?.let { return it }
+        val (host, explicitPort) = parseHostAndPort(ip)
+        val cleanHost = host.ifBlank { currentHost }
+        val port = explicitPort ?: currentPort
+        return buildCameraPlan(cleanHost, port, lastWebcams, isSnapmakerU1)
+    }
+
     override fun cameraStreamUrl(ip: String): String {
-        resolvedCameraUrl?.let { return it }
+        val plan = effectiveCameraPlan(ip)
+        plan.streamUrls.firstOrNull()?.let { return it }
+        plan.snapshotUrls.firstOrNull()?.let { return it }
         val (host, _) = parseHostAndPort(ip)
         val cleanHost = host.ifBlank { currentHost }
         return "http://$cleanHost:8080/stream"
     }
 
-    override fun cameraFallbackUrls(ip: String): List<String> = resolvedCameraFallbackUrls
+    override fun cameraFallbackUrls(ip: String): List<String> {
+        val plan = effectiveCameraPlan(ip)
+        return if (plan.streamUrls.size > 1) plan.streamUrls.drop(1) else emptyList()
+    }
 
-    override fun cameraSnapshotUrl(ip: String): String? = resolvedCameraSnapshotUrl
+    override fun cameraStreamUrls(ip: String): List<String> = effectiveCameraPlan(ip).streamUrls
+
+    override fun cameraSnapshotUrl(ip: String): String? = effectiveCameraPlan(ip).snapshotUrls.firstOrNull()
+
+    override fun cameraSnapshotUrls(ip: String): List<String> = effectiveCameraPlan(ip).snapshotUrls
+
+    override fun cameraApiKey(): String = currentApiKey
+
+    override suspend fun awaitCameraReady(timeoutMs: Long) {
+        if (webcamsReceived && objectsListReceived) return
+        withTimeoutOrNull(timeoutMs) { cameraReadyDeferred.await() }
+    }
+
+    override fun prepareCameraEndpoint(url: String) {
+        if (snapmakerWakeSupported == false) return
+        if (isSnapmakerMonitorUrl(url) || isSnapmakerU1 || cameraPlan?.needsSnapmakerWake == true) {
+            startSnapmakerWakeKeepalive()
+        }
+    }
+
+    override fun onCameraStopped() {
+        snapmakerWakeJob?.cancel()
+        snapmakerWakeJob = null
+    }
 
     override fun cameraDiagnostics(): Map<String, Any> =
         buildMap {
@@ -116,6 +158,8 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             if (webcamService.isNotBlank()) put("webcam_service", webcamService)
             if (webcamCount >= 0) put("webcam_count", webcamCount)
             put("moonraker_port", currentPort)
+            if (isSnapmakerU1) put("snapmaker_u1", true)
+            snapmakerWakeSupported?.let { put("snapmaker_wake_ok", it) }
         }
 
     override suspend fun start(ip: String, serial: String, accessCode: String): Boolean =
@@ -126,9 +170,15 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             currentHost = parsedHost
             currentPort = parsedPort ?: configuredPort
             currentApiKey = accessCode.trim()
-            resolvedCameraUrl = null
-            resolvedCameraFallbackUrls = emptyList()
-            resolvedCameraSnapshotUrl = null
+            isSnapmakerU1 = false
+            snapmakerWakeSupported = null
+            lastWebcams = null
+            webcamsReceived = false
+            objectsListReceived = false
+            cameraReadyDeferred = CompletableDeferred()
+            cameraPlan = null
+            snapmakerWakeJob?.cancel()
+            snapmakerWakeJob = null
             metadataFilename = ""
             metadataLayers = 0
             metadataDurationSec = 0
@@ -284,7 +334,29 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             _status.value?.let { _status.value = it.copy(isLeveling = false) }
             return
         }
-        val result = json.optJSONObject("result") ?: return
+        if (tag == "camera_wake") {
+            val hasError = json.has("error") && !json.isNull("error")
+            if (hasError) {
+                snapmakerWakeSupported = false
+                snapmakerWakeJob?.cancel()
+                snapmakerWakeJob = null
+            } else {
+                snapmakerWakeSupported = true
+            }
+            return
+        }
+        val result = json.optJSONObject("result")
+        if (result == null) {
+            if (tag == "webcams") {
+                webcamsReceived = true
+                rebuildCameraPlan()
+                maybeCompleteCameraReady()
+            } else if (tag == "objects_list") {
+                objectsListReceived = true
+                maybeCompleteCameraReady()
+            }
+            return
+        }
 
         when (tag) {
             "objects_list" -> {
@@ -296,6 +368,12 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     }
                 }
                 hw = discoverHardwareMapping(names)
+                isSnapmakerU1 = isSnapmakerU1Objects(names)
+                objectsListReceived = true
+                if (webcamsReceived || isSnapmakerU1) {
+                    rebuildCameraPlan()
+                }
+                maybeCompleteCameraReady()
                 subscribeObjects(hw)
             }
 
@@ -305,25 +383,14 @@ class LanPrintMonitorMoonraker : PrintMonitor {
 
             "webcams" -> {
                 val cams = result.optJSONArray("webcams")
-                val picked = selectPreferredWebcamSelection(cams)
+                lastWebcams = cams
                 webcamCount = cams?.length() ?: 0
+                webcamsReceived = true
+                rebuildCameraPlan()
+                maybeCompleteCameraReady()
+                val picked = selectPreferredWebcamSelection(cams)
+                val plan = cameraPlan
                 if (picked != null) {
-                    val primaryResolved = resolveWebcamUrl(currentHost, currentPort, picked.streamUrl)
-                    val mjpegCandidates =
-                        if (isMjpegService(picked.service)) {
-                            listOf(primaryResolved)
-                        } else {
-                            // Non-MJPEG webcams (e.g. crowsnest/camera-streamer `webrtc-camerastreamer`
-                            // at `/webcam/webrtc`, which returns text/html) typically also serve MJPEG
-                            // on sibling `/stream` or `/?action=stream`, and provide `snapshot_url`.
-                            deriveMjpegSiblingUrls(primaryResolved) + primaryResolved
-                        }
-                    resolvedCameraUrl = mjpegCandidates.first()
-                    resolvedCameraFallbackUrls = mjpegCandidates.drop(1).distinct()
-                    resolvedCameraSnapshotUrl =
-                        picked.snapshotUrl
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { resolveWebcamUrl(currentHost, currentPort, it) }
                     webcamService = picked.service
                     webcamSource = "moonraker_list"
                     EventNotifier.trackEvent(
@@ -332,15 +399,20 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                             "count" to webcamCount,
                             "service" to picked.service,
                             "mjpeg_compatible" to isMjpegService(picked.service),
-                            "has_snapshot" to (resolvedCameraSnapshotUrl != null),
-                            "endpoint" to CameraStream.sanitizeEndpoint(resolvedCameraUrl.orEmpty()),
+                            "has_snapshot" to (plan?.snapshotUrls?.isNotEmpty() == true),
+                            "endpoint" to CameraStream.sanitizeEndpoint(
+                                plan?.streamUrls?.firstOrNull() ?: plan?.snapshotUrls?.firstOrNull().orEmpty(),
+                            ),
                         ),
                     )
                 } else {
-                    resolvedCameraFallbackUrls = emptyList()
-                    resolvedCameraSnapshotUrl = null
                     webcamService = ""
-                    webcamSource = if (webcamCount == 0) "none_configured" else "disabled_or_missing_url"
+                    webcamSource =
+                        when {
+                            isSnapmakerU1 -> "snapmaker_monitor"
+                            webcamCount == 0 -> "none_configured"
+                            else -> "disabled_or_missing_url"
+                        }
                     EventNotifier.trackEvent(
                         "moonraker_webcam_discovered",
                         mapOf("count" to webcamCount, "source" to webcamSource),
@@ -499,8 +571,47 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         sendGcode(gcode)
     }
 
+    private fun rebuildCameraPlan() {
+        if (currentHost.isBlank()) return
+        cameraPlan = buildCameraPlan(currentHost, currentPort, lastWebcams, isSnapmakerU1)
+    }
+
+    private fun maybeCompleteCameraReady() {
+        if (webcamsReceived && objectsListReceived && !cameraReadyDeferred.isCompleted) {
+            cameraReadyDeferred.complete(Unit)
+        }
+    }
+
+    private fun sendSnapmakerWakeOnce() {
+        if (!running || snapmakerWakeSupported == false) return
+        sendRpc(
+            "camera.start_monitor",
+            JSONObject().put("domain", "lan").put("interval", 0),
+            "camera_wake",
+        )
+    }
+
+    private fun startSnapmakerWakeKeepalive() {
+        if (!running || snapmakerWakeSupported == false) return
+        if (snapmakerWakeJob?.isActive == true) return
+        sendSnapmakerWakeOnce()
+        snapmakerWakeJob = scope.launch {
+            while (isActive && running && snapmakerWakeSupported != false) {
+                delay(SNAPMAKER_WAKE_INTERVAL_MS)
+                if (!isActive || !running || snapmakerWakeSupported == false) break
+                sendSnapmakerWakeOnce()
+            }
+        }
+    }
+
     override fun setCamera(enable: Boolean) {
-        // uStreamer runs continuously; nothing to arm over RPC.
+        if (enable) {
+            if (snapmakerWakeSupported != false && (isSnapmakerU1 || cameraPlan?.needsSnapmakerWake == true)) {
+                startSnapmakerWakeKeepalive()
+            }
+        } else {
+            onCameraStopped()
+        }
     }
 
     override fun excludeObject(name: String) {
@@ -571,6 +682,9 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         levelingInFlight = false
         reconnectJob?.cancel()
         reconnectJob = null
+        snapmakerWakeJob?.cancel()
+        snapmakerWakeJob = null
+        if (!cameraReadyDeferred.isCompleted) cameraReadyDeferred.complete(Unit)
         pendingRpc.clear()
         afcLaneStates.clear()
         afcCurrentLoad = null
@@ -585,6 +699,8 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         const val DEFAULT_PORT = 80
         const val STANDARD_MOONRAKER_PORT = 7125
         const val BED_LEVEL_GCODE = "G28\nBED_MESH_CALIBRATE"
+        const val SNAPMAKER_MONITOR_PATH = "/server/files/camera/monitor.jpg"
+        private const val SNAPMAKER_WAKE_INTERVAL_MS = 8_000L
 
         /**
          * Parse a user-entered host/IP string such as `"192.168.1.42"`, `"192.168.1.42:7125"`,
@@ -649,18 +765,75 @@ class LanPrintMonitorMoonraker : PrintMonitor {
         fun selectPreferredWebcam(cams: JSONArray?): Pair<String, String>? =
             selectPreferredWebcamSelection(cams)?.let { it.streamUrl to it.service }
 
+        data class CameraPlan(
+            val streamUrls: List<String>,
+            val snapshotUrls: List<String>,
+            val needsSnapmakerWake: Boolean = false,
+        )
+
+        /**
+         * Detect Snapmaker U1 Klipper firmware from its distinctive Klipper object names
+         * (stock firmware exposes `camera.start_monitor` + `/server/files/camera/monitor.jpg`).
+         */
+        fun isSnapmakerU1Objects(objects: List<String>): Boolean {
+            val set = objects.toSet()
+            return "print_task_config" in set ||
+                "machine_state_manager" in set ||
+                "filament_feed left" in set ||
+                "filament_feed right" in set ||
+                "led cavity_led" in set
+        }
+
+        /** True when a URL points to a single-frame JPEG snapshot rather than a continuous MJPEG stream. */
+        fun isSnapshotLikeUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            if (trimmed.isEmpty()) return false
+            val qIdx = trimmed.indexOf('?')
+            val path = (if (qIdx >= 0) trimmed.substring(0, qIdx) else trimmed).lowercase().trimEnd('/')
+            val query = if (qIdx >= 0) trimmed.substring(qIdx + 1).lowercase() else ""
+            return path.endsWith(".jpg") ||
+                path.endsWith(".jpeg") ||
+                path.endsWith("/snapshot") ||
+                query.contains("action=snapshot")
+        }
+
+        /** True when a URL targets Snapmaker U1 stock firmware's `monitor.jpg` endpoint. */
+        fun isSnapmakerMonitorUrl(url: String): Boolean =
+            url.lowercase().contains(SNAPMAKER_MONITOR_PATH)
+
+        /**
+         * Rewrite loopback hosts (`localhost`, `127.0.0.1`, `::1`, `0.0.0.0`) inside an absolute
+         * Moonraker webcam URL to the printer's actual LAN [host] so the mobile device can reach it.
+         */
+        fun rewriteLoopbackHost(url: String, host: String): String {
+            val cleanHost = host.trim()
+            if (cleanHost.isEmpty()) return url
+            val parsed = try { java.net.URI(url) } catch (_: Exception) { return url }
+            val urlHost = parsed.host?.lowercase()?.trim('[', ']') ?: return url
+            if (urlHost != "localhost" && urlHost != "127.0.0.1" && urlHost != "::1" && urlHost != "0.0.0.0") {
+                return url
+            }
+            val scheme = parsed.scheme ?: "http"
+            val portPart = if (parsed.port > 0) ":${parsed.port}" else ""
+            val pathPart = parsed.rawPath.orEmpty()
+            val queryPart = if (!parsed.rawQuery.isNullOrEmpty()) "?${parsed.rawQuery}" else ""
+            return "$scheme://$cleanHost$portPart$pathPart$queryPart"
+        }
+
         /**
          * Derive sibling MJPEG stream URLs for non-MJPEG webcams like crowsnest/camera-streamer
-         * (`http://host/webcam/webrtc` → `http://host/webcam/stream` and `http://host/webcam/?action=stream`).
+         * or Snapmaker U1 Extended Firmware (`paxx12/v4l2-mpp`):
+         * `http://host/webcam/webrtc` → `/webcam/stream`, `/webcam/stream.mjpg`, `/webcam/?action=stream`.
          */
         fun deriveMjpegSiblingUrls(resolvedUrl: String): List<String> {
             val clean = resolvedUrl.trim().trimEnd('/')
             val lower = clean.lowercase()
             val out = LinkedHashSet<String>()
-            for (suffix in listOf("/webrtc", "/hls", "/stream.m3u8")) {
+            for (suffix in listOf("/webrtc", "/player", "/hls", "/stream.m3u8")) {
                 if (lower.endsWith(suffix)) {
                     val base = clean.substring(0, clean.length - suffix.length)
                     out.add("$base/stream")
+                    out.add("$base/stream.mjpg")
                     out.add("$base/?action=stream")
                     break
                 }
@@ -668,17 +841,106 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             return out.toList()
         }
 
-        /** Resolve a Moonraker webcam `stream_url` (which COSMOS sets to `:8080/stream`) to a full HTTP URL. */
-        fun resolveWebcamUrl(host: String, moonrakerPort: Int, rawUrl: String?): String {
+        /**
+         * Resolve a Moonraker webcam URL to one or more candidate HTTP URLs in preference order:
+         *  - Rewrites `localhost`/`127.0.0.1` to [host].
+         *  - Supports COSMOS `:8080/stream` relative-port syntax.
+         *  - For leading-`/` paths when Moonraker is on a non-80 port (e.g. `:7125`):
+         *    - `/server/...` prefers `:$moonrakerPort` first (Moonraker file server), then port 80.
+         *    - `/webcam...` (nginx reverse-proxy paths) prefers port 80 first, then `:$moonrakerPort`.
+         */
+        fun resolveWebcamUrls(host: String, moonrakerPort: Int, rawUrl: String?): List<String> {
             val clean = rawUrl?.trim().orEmpty()
-            if (clean.isEmpty()) return "http://$host:8080/stream"
-            if (clean.startsWith("http://") || clean.startsWith("https://")) return clean
-            if (clean.startsWith(":")) return "http://$host$clean"
-            if (clean.startsWith("/")) {
-                val portPart = if (moonrakerPort == 80) "" else ":$moonrakerPort"
-                return "http://$host$portPart$clean"
+            if (clean.isEmpty()) return listOf("http://$host:8080/stream")
+            if (clean.startsWith("http://", ignoreCase = true) || clean.startsWith("https://", ignoreCase = true)) {
+                return listOf(rewriteLoopbackHost(clean, host))
             }
-            return "http://$host/$clean"
+            if (clean.startsWith(":")) return listOf("http://$host$clean")
+            val path = if (clean.startsWith("/")) clean else "/$clean"
+            if (moonrakerPort == 80 || moonrakerPort !in 1..65535) {
+                return listOf("http://$host$path")
+            }
+            return if (path.startsWith("/server/", ignoreCase = true)) {
+                listOf("http://$host:$moonrakerPort$path", "http://$host$path")
+            } else {
+                listOf("http://$host$path", "http://$host:$moonrakerPort$path")
+            }
+        }
+
+        /** Resolve a Moonraker webcam `stream_url` (which COSMOS sets to `:8080/stream`) to a full HTTP URL. */
+        fun resolveWebcamUrl(host: String, moonrakerPort: Int, rawUrl: String?): String =
+            resolveWebcamUrls(host, moonrakerPort, rawUrl).first()
+
+        /**
+         * Build the ordered list of MJPEG stream candidates and JPEG snapshot fallback candidates
+         * for a Moonraker printer (OpenCentauri COSMOS, generic Klipper/Mainsail/Fluidd, and
+         * Snapmaker U1 on both stock firmware and paxx12 Extended Firmware).
+         */
+        fun buildCameraPlan(
+            host: String,
+            moonrakerPort: Int,
+            cams: JSONArray?,
+            isSnapmakerU1: Boolean = false,
+        ): CameraPlan {
+            val cleanHost = host.trim()
+            val streams = LinkedHashSet<String>()
+            val snapshots = LinkedHashSet<String>()
+            val picked = selectPreferredWebcamSelection(cams)
+            val snapmakerMonitorUrls = resolveWebcamUrls(cleanHost, moonrakerPort, SNAPMAKER_MONITOR_PATH)
+            var needsWake = isSnapmakerU1
+
+            if (picked != null) {
+                val streamResolved = resolveWebcamUrls(cleanHost, moonrakerPort, picked.streamUrl)
+                val snapshotResolved =
+                    picked.snapshotUrl
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { resolveWebcamUrls(cleanHost, moonrakerPort, it) }
+                        .orEmpty()
+
+                val streamIsSnapshot = streamResolved.all { isSnapshotLikeUrl(it) }
+                if (streamIsSnapshot) {
+                    snapshots.addAll(streamResolved)
+                } else if (isMjpegService(picked.service)) {
+                    streams.addAll(streamResolved)
+                } else {
+                    for (url in streamResolved) {
+                        streams.addAll(deriveMjpegSiblingUrls(url))
+                    }
+                    streams.addAll(streamResolved)
+                }
+                snapshots.addAll(snapshotResolved)
+                if (streamResolved.any { isSnapmakerMonitorUrl(it) } ||
+                    snapshotResolved.any { isSnapmakerMonitorUrl(it) }
+                ) {
+                    needsWake = true
+                }
+                if (isSnapmakerU1) {
+                    snapshots.addAll(snapmakerMonitorUrls)
+                }
+            } else if (isSnapmakerU1) {
+                streams.add("http://$cleanHost/webcam/stream.mjpg")
+                streams.add("http://$cleanHost/webcam/?action=stream")
+                streams.add("http://$cleanHost/webcam/stream")
+                streams.add("http://$cleanHost:8080/stream")
+                snapshots.addAll(snapmakerMonitorUrls)
+                snapshots.add("http://$cleanHost/webcam/snapshot.jpg")
+                needsWake = true
+            } else {
+                streams.add("http://$cleanHost:8080/stream")
+                streams.add("http://$cleanHost/webcam/?action=stream")
+                streams.add("http://$cleanHost/webcam/stream")
+                streams.add("http://$cleanHost/webcam/stream.mjpg")
+                streams.add("http://$cleanHost:8080/?action=stream")
+                snapshots.add("http://$cleanHost/webcam/?action=snapshot")
+                snapshots.add("http://$cleanHost/webcam/snapshot.jpg")
+                snapshots.addAll(snapmakerMonitorUrls)
+            }
+
+            return CameraPlan(
+                streamUrls = streams.toList(),
+                snapshotUrls = snapshots.toList(),
+                needsSnapmakerWake = needsWake,
+            )
         }
 
         /** Build a safe Klipper `EXCLUDE_OBJECT NAME=...` command, rejecting control characters. */
@@ -710,11 +972,13 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     "fan_generic box_fan",
                     "fan_generic exhaust_fan",
                     "fan_generic chamber_fan",
+                    "fan_generic cavity_fan",
                 ).firstOrNull { it in set }
                     ?: objects.firstOrNull {
                         it.startsWith("fan_generic ") && it != auxFan &&
                             (it.contains("case", true) || it.contains("box", true) ||
-                                it.contains("exhaust", true) || it.contains("chamber", true))
+                                it.contains("exhaust", true) || it.contains("chamber", true) ||
+                                it.contains("cavity", true))
                     }
             val light =
                 listOf(
@@ -735,10 +999,12 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     "temperature_fan chamber",
                     "temperature_sensor box",
                     "temperature_sensor enclosure",
+                    "temperature_sensor cavity",
                 ).firstOrNull { it in set }
                     ?: objects.firstOrNull {
                         (it.startsWith("temperature_sensor ") || it.startsWith("temperature_fan ")) &&
-                            (it.contains("chamber", true) || it.contains("box", true) || it.contains("enclosure", true))
+                            (it.contains("chamber", true) || it.contains("box", true) ||
+                                it.contains("enclosure", true) || it.contains("cavity", true))
                     }
             val afcLanes =
                 objects

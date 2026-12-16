@@ -2192,12 +2192,24 @@ class AppViewModel(
             )
             val monitor = activeLanMonitor
             cameraOffJob?.cancel() // quick OFF/ON: keep the camera armed, don't cycle it
-            if (monitor.cameraNeedsArm) monitor.setCamera(true)
+            var armed = false
+            if (monitor.cameraNeedsArm) {
+                monitor.setCamera(true)
+                armed = true
+            }
             cameraJob?.cancel()
             val gen = ++cameraGen
             cameraJob =
                 viewModelScope.launch {
                     val sessionStartedAt = System.currentTimeMillis()
+                    // Wait briefly for Moonraker's async `server.webcams.list` + `printer.objects.list`
+                    // before probing camera endpoints so we don't race ahead with fallback URLs.
+                    monitor.awaitCameraReady()
+                    if (!isActive || gen != cameraGen || !_cameraOn.value) return@launch
+                    if (!armed && monitor.cameraNeedsArm) {
+                        monitor.setCamera(true)
+                        armed = true
+                    }
                     // The printer's camera + streaming pipeline needs a few seconds after
                     // the 1042 enable; connecting too early gets the stream yanked.
                     delay(monitor.cameraWarmupMs)
@@ -2209,33 +2221,62 @@ class AppViewModel(
                     var reportedFirstFrame = false
                     var lastOutcome: world.yemyat.slicepilot.cloud.CameraStream.StreamOutcome? = null
                     var lastUrl = ""
-                    var candidateIndex = 0
-                    var snapshotTried = false
+                    var targetIndex = 0
+                    var workingTarget: Pair<String, Boolean>? = null
+                    var snapmakerMonitorWarmupRetries = 0
+                    val apiKey = monitor.cameraApiKey()
 
                     while (isActive && gen == cameraGen && _cameraOn.value) {
                         val startedAt = System.currentTimeMillis()
-                        val candidates =
+                        val targets =
                             buildList {
-                                add(monitor.cameraStreamUrl(ip))
-                                addAll(monitor.cameraFallbackUrls(ip))
-                            }.distinct()
-                        val snapshotUrl = monitor.cameraSnapshotUrl(ip)
-                        val useSnapshot = candidateIndex >= candidates.size && snapshotUrl != null && !snapshotTried
-                        val url = if (useSnapshot) snapshotUrl!! else candidates[candidateIndex.coerceAtMost(candidates.lastIndex)]
-                        if (useSnapshot) snapshotTried = true
+                                val seen = LinkedHashSet<String>()
+                                for (u in monitor.cameraStreamUrls(ip)) {
+                                    if (seen.add(u)) {
+                                        add(u to world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.isSnapshotLikeUrl(u))
+                                    }
+                                }
+                                for (u in monitor.cameraSnapshotUrls(ip)) {
+                                    if (seen.add(u)) {
+                                        add(u to true)
+                                    }
+                                }
+                                if (isEmpty()) {
+                                    val fallback = monitor.cameraStreamUrl(ip)
+                                    add(fallback to world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.isSnapshotLikeUrl(fallback))
+                                }
+                            }
+                        val currentTarget = workingTarget ?: targets[targetIndex.coerceAtMost(targets.lastIndex)]
+                        val (url, useSnapshot) = currentTarget
                         lastUrl = url
                         totalAttempts++
+                        monitor.prepareCameraEndpoint(url)
                         var attemptOutcome: world.yemyat.slicepilot.cloud.CameraStream.StreamOutcome? = null
+                        var attemptFrames = 0
                         val frameFlow =
                             if (useSnapshot) {
-                                world.yemyat.slicepilot.cloud.CameraStream.snapshotFrames(url) { attemptOutcome = it }
+                                world.yemyat.slicepilot.cloud.CameraStream.snapshotFrames(
+                                    url = url,
+                                    intervalMs =
+                                        if (world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.isSnapmakerMonitorUrl(url)) {
+                                            1000L
+                                        } else {
+                                            500L
+                                        },
+                                    apiKey = apiKey,
+                                ) { attemptOutcome = it }
                             } else {
-                                world.yemyat.slicepilot.cloud.CameraStream.frames(url) { attemptOutcome = it }
+                                world.yemyat.slicepilot.cloud.CameraStream.frames(
+                                    url = url,
+                                    apiKey = apiKey,
+                                ) { attemptOutcome = it }
                             }
                         frameFlow
                             .collect { frame ->
                                 _cameraFrame.value = frame
+                                attemptFrames++
                                 totalFrames++
+                                workingTarget = currentTarget
                                 if (!reportedFirstFrame) {
                                     reportedFirstFrame = true
                                     EventNotifier.trackEvent(
@@ -2264,17 +2305,43 @@ class AppViewModel(
                             reason?.isLikelyPermanent == true ||
                                 (reason == world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.HTTP_ERROR &&
                                     attemptOutcome?.httpCode in listOf(401, 403, 404))
-                        // On a permanent URL mismatch (e.g. HTML WebRTC page or 404), advance immediately
-                        // to the next sibling MJPEG candidate or snapshot URL instead of retrying the bad URL.
-                        if (!useSnapshot && isPermanentUrlMismatch) {
-                            candidateIndex++
-                            if (candidateIndex < candidates.size || (snapshotUrl != null && !snapshotTried)) {
-                                attempt = 0
+
+                        // Stock Snapmaker U1 writes `/tmp/.monitor.jpg` ~1-2s after `camera.start_monitor`.
+                        // Give it a brief grace retry if the first probe sees 404 while the MIPI sensor wakes.
+                        if (useSnapshot &&
+                            attemptFrames == 0 &&
+                            world.yemyat.slicepilot.cloud.LanPrintMonitorMoonraker.isSnapmakerMonitorUrl(url) &&
+                            reason == world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.HTTP_ERROR &&
+                            attemptOutcome?.httpCode == 404 &&
+                            snapmakerMonitorWarmupRetries < 2
+                        ) {
+                            snapmakerMonitorWarmupRetries++
+                            delay(1200L)
+                            continue
+                        }
+
+                        // When multiple candidates exist (Moonraker MJPEG siblings + port 80/7125 +
+                        // snapshots), advance immediately through failed candidates instead of
+                        // burning retries on a single broken URL or closed port.
+                        if (workingTarget == null && attemptFrames == 0 && targets.size > 1) {
+                            targetIndex++
+                            if (targetIndex < targets.size) {
                                 continue
                             }
+                            targetIndex = 0
+                        } else if (workingTarget != null && attemptFrames == 0 && isPermanentUrlMismatch) {
+                            workingTarget = null
+                            targetIndex = 0
                         }
-                        // Don't burn all 5 retries on clearly permanent mismatches (e.g. HTML/WebRTC or 404).
-                        val maxAttempts = if (isPermanentUrlMismatch) 2 else 5
+
+                        // Don't burn all 5 retries on clearly permanent mismatches (e.g. HTML/WebRTC or 404)
+                        // or after exhausting every Moonraker candidate across multiple passes.
+                        val maxAttempts =
+                            when {
+                                isPermanentUrlMismatch -> 2
+                                workingTarget == null && targets.size > 1 -> 2
+                                else -> 5
+                            }
                         attempt = if (System.currentTimeMillis() - startedAt > 3000) 0 else attempt + 1
                         if (attempt >= maxAttempts) break
                         if (monitor.cameraNeedsArm && attempt % 2 == 0) monitor.setCamera(true)
@@ -2483,15 +2550,18 @@ class AppViewModel(
         cameraJob?.cancel()
         cameraJob = null
         val sp = selectedPrinter
-        if (sp?.isLocal == true && activeLanMonitor.cameraNeedsArm) {
-            // Debounce the 1042 disable: a quick OFF/ON toggle must not cycle the
-            // printer's camera (the disable/enable churn wedges its stream server).
-            cameraOffJob?.cancel()
-            cameraOffJob =
-                viewModelScope.launch {
-                    delay(5000)
-                    if (!_cameraOn.value) activeLanMonitor.setCamera(false)
-                }
+        if (sp?.isLocal == true) {
+            activeLanMonitor.onCameraStopped()
+            if (activeLanMonitor.cameraNeedsArm) {
+                // Debounce the 1042 disable: a quick OFF/ON toggle must not cycle the
+                // printer's camera (the disable/enable churn wedges its stream server).
+                cameraOffJob?.cancel()
+                cameraOffJob =
+                    viewModelScope.launch {
+                        delay(5000)
+                        if (!_cameraOn.value) activeLanMonitor.setCamera(false)
+                    }
+            }
         } else if (sp != null && !sp.isLocal) {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id }
             cloudCameraHeartbeatJob?.cancel()

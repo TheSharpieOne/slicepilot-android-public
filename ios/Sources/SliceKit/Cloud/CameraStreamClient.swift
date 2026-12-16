@@ -45,8 +45,20 @@ public enum CameraStreamClient {
             || ct.contains("application/octet-stream")
     }
 
+    public static func appendCacheBuster(to urlString: String, token: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> String {
+        let sep = urlString.contains("?") ? "&" : "?"
+        return "\(urlString)\(sep)t=\(token)"
+    }
+
+    private static func applyAuthHeaders(to req: inout URLRequest, apiKey: String) {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty && trimmed != LanPrinterClient.cc2DefaultToken {
+            req.setValue(trimmed, forHTTPHeaderField: "X-Api-Key")
+        }
+    }
+
     /// Streams decoded JPEG byte frames from an MJPEG HTTP endpoint.
-    public static func frames(from urlString: String) -> AsyncThrowingStream<Data, Error> {
+    public static func frames(from urlString: String, apiKey: String = "") -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
             let task = Task.detached(priority: .userInitiated) {
                 guard let url = URL(string: urlString) else {
@@ -61,6 +73,7 @@ public enum CameraStreamClient {
 
                 var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 12)
                 req.setValue("multipart/x-mixed-replace, image/jpeg, */*", forHTTPHeaderField: "Accept")
+                applyAuthHeaders(to: &req, apiKey: apiKey)
 
                 var framesEmitted = 0
                 do {
@@ -124,6 +137,92 @@ public enum CameraStreamClient {
                         continuation.finish(throwing: CameraStreamError.connectionFailed(error.localizedDescription))
                     }
                 }
+            }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
+    /// Polls a single-frame JPEG snapshot endpoint (e.g. Moonraker `snapshot_url` or
+    /// Snapmaker U1 `/server/files/camera/monitor.jpg`) when no continuous MJPEG stream works.
+    public static func snapshotFrames(
+        from urlString: String,
+        intervalMs: Int = 500,
+        apiKey: String = ""
+    ) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task.detached(priority: .userInitiated) {
+                let config = URLSessionConfiguration.ephemeral
+                config.timeoutIntervalForRequest = 8
+                config.timeoutIntervalForResource = 12
+                let session = URLSession(configuration: config)
+                defer { session.invalidateAndCancel() }
+
+                var framesEmitted = 0
+                var consecutiveErrors = 0
+
+                while !Task.isCancelled {
+                    let startedAt = Date()
+                    let busted = appendCacheBuster(to: urlString)
+                    guard let url = URL(string: busted) else {
+                        continuation.finish(throwing: CameraStreamError.invalidURL(urlString))
+                        return
+                    }
+                    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 8)
+                    req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+                    applyAuthHeaders(to: &req, apiKey: apiKey)
+
+                    do {
+                        let (data, response) = try await session.data(for: req)
+                        guard let http = response as? HTTPURLResponse else {
+                            continuation.finish(throwing: CameraStreamError.connectionFailed("No HTTP response from camera."))
+                            return
+                        }
+                        guard (200...299).contains(http.statusCode) else {
+                            continuation.finish(throwing: CameraStreamError.httpError(http.statusCode, ""))
+                            return
+                        }
+                        let ct = http.value(forHTTPHeaderField: "Content-Type")
+                        guard isLikelyImageContentType(ct) else {
+                            continuation.finish(throwing: CameraStreamError.unsupportedContentType(ct ?? "unknown"))
+                            return
+                        }
+                        let isValidJpeg = data.count >= 4 && data.count <= maxFrameBytes
+                            && data[data.startIndex] == 0xFF
+                            && data[data.index(after: data.startIndex)] == 0xD8
+                        if isValidJpeg {
+                            consecutiveErrors = 0
+                            framesEmitted += 1
+                            continuation.yield(data)
+                        } else {
+                            consecutiveErrors += 1
+                            if consecutiveErrors >= 3 {
+                                continuation.finish(throwing: CameraStreamError.eofNoFrames)
+                                return
+                            }
+                        }
+                    } catch is CancellationError {
+                        continuation.finish()
+                        return
+                    } catch {
+                        if Task.isCancelled {
+                            continuation.finish()
+                            return
+                        }
+                        consecutiveErrors += 1
+                        if framesEmitted == 0 || consecutiveErrors >= 3 {
+                            continuation.finish(throwing: CameraStreamError.connectionFailed(error.localizedDescription))
+                            return
+                        }
+                    }
+
+                    let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+                    let sleepMs = max(50, intervalMs - elapsedMs)
+                    try? await Task.sleep(for: .milliseconds(sleepMs))
+                }
+                continuation.finish()
             }
 
             continuation.onTermination = { _ in

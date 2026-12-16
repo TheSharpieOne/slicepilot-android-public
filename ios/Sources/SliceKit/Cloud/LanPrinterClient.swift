@@ -1097,36 +1097,269 @@ public enum LanPrinterClient {
         }
     }
 
-    /// Queries Moonraker `/server/webcams/list` and resolves the preferred MJPEG stream URL,
-    /// falling back to `http://<host>:8080/stream` (`LanPrintMonitorMoonraker.kt:93,280`).
-    public static func resolveMoonrakerCameraURL(printer: ConnectedPrinter) async -> String? {
-        guard let ip = printer.ip, !ip.isEmpty else { return nil }
-        let base = baseURL(host: ip, port: printer.port)
-        if let obj = await fetchOptionalJSON("\(base)/server/webcams/list", apiKey: printer.apiKey),
-           let result = obj["result"] as? [String: Any],
-           let cams = result["webcams"] as? [[String: Any]]
-        {
-            let enabled = cams.filter { ($0["enabled"] as? Bool) ?? true }
-            let preferred = enabled.first(where: { cam in
-                let svc = (cam["service"] as? String)?.lowercased() ?? ""
-                return svc.contains("mjpeg") || svc.contains("ustreamer") || svc.isEmpty
-            }) ?? enabled.first
-            if let raw = preferred?["stream_url"] as? String, !raw.trimmingCharacters(in: .whitespaces).isEmpty {
-                let trimmed = raw.trimmingCharacters(in: .whitespaces)
-                if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://") {
-                    return trimmed
+    public struct MoonrakerCameraPlan: Sendable, Equatable {
+        public let streamURLs: [String]
+        public let snapshotURLs: [String]
+        public let needsSnapmakerWake: Bool
+
+        public init(streamURLs: [String], snapshotURLs: [String], needsSnapmakerWake: Bool = false) {
+            self.streamURLs = streamURLs
+            self.snapshotURLs = snapshotURLs
+            self.needsSnapmakerWake = needsSnapmakerWake
+        }
+    }
+
+    public static let snapmakerMonitorPath = "/server/files/camera/monitor.jpg"
+
+    public static func isSnapmakerU1Objects(_ objects: [String]) -> Bool {
+        let set = Set(objects)
+        return set.contains("print_task_config")
+            || set.contains("machine_state_manager")
+            || set.contains("filament_feed left")
+            || set.contains("filament_feed right")
+            || set.contains("led cavity_led")
+    }
+
+    public static func isMjpegWebcamService(_ service: String) -> Bool {
+        let s = service.lowercased()
+        return s.isEmpty || s.contains("mjpeg") || s.contains("uv4l") || s.contains("ipstream") || s.contains("ustreamer")
+    }
+
+    public static func isSnapshotLikeCameraURL(_ url: String) -> Bool {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let parts = trimmed.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let path = String(parts[0]).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let query = parts.count > 1 ? String(parts[1]).lowercased() : ""
+        return path.hasSuffix(".jpg")
+            || path.hasSuffix(".jpeg")
+            || path.hasSuffix("/snapshot")
+            || path == "snapshot"
+            || query.contains("action=snapshot")
+    }
+
+    public static func isSnapmakerMonitorURL(_ url: String) -> Bool {
+        url.lowercased().contains(snapmakerMonitorPath)
+    }
+
+    public static func rewriteLoopbackCameraHost(_ urlString: String, host: String) -> String {
+        let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanHost.isEmpty, var comps = URLComponents(string: urlString),
+              let rawHost = comps.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        else { return urlString }
+        guard rawHost == "localhost" || rawHost == "127.0.0.1" || rawHost == "::1" || rawHost == "0.0.0.0" else {
+            return urlString
+        }
+        comps.host = cleanHost
+        return comps.string ?? urlString
+    }
+
+    public static func deriveMjpegSiblingURLs(_ resolvedUrl: String) -> [String] {
+        var clean = resolvedUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while clean.hasSuffix("/") { clean.removeLast() }
+        let lower = clean.lowercased()
+        var out: [String] = []
+        for suffix in ["/webrtc", "/player", "/hls", "/stream.m3u8"] {
+            if lower.hasSuffix(suffix) {
+                let base = String(clean.dropLast(suffix.count))
+                for candidate in ["\(base)/stream", "\(base)/stream.mjpg", "\(base)/?action=stream"] {
+                    if !out.contains(candidate) { out.append(candidate) }
                 }
-                // COSMOS returns ":8080/stream" — prepend "http://<host>" instead of "<base>/:8080/stream".
-                if trimmed.hasPrefix(":") {
-                    return "http://\(ip)\(trimmed)"
-                }
-                if trimmed.hasPrefix("/") {
-                    return "\(base)\(trimmed)"
-                }
-                return "\(base)/\(trimmed)"
+                break
             }
         }
-        return "http://\(ip):8080/stream"
+        return out
+    }
+
+    public static func resolveMoonrakerWebcamURLs(host: String, moonrakerPort: Int, rawUrl: String?) -> [String] {
+        let clean = rawUrl?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if clean.isEmpty { return ["http://\(host):8080/stream"] }
+        let lower = clean.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            return [rewriteLoopbackCameraHost(clean, host: host)]
+        }
+        if clean.hasPrefix(":") {
+            return ["http://\(host)\(clean)"]
+        }
+        let path = clean.hasPrefix("/") ? clean : "/\(clean)"
+        if moonrakerPort == 80 || !(1...65535).contains(moonrakerPort) {
+            return ["http://\(host)\(path)"]
+        }
+        if path.lowercased().hasPrefix("/server/") {
+            return ["http://\(host):\(moonrakerPort)\(path)", "http://\(host)\(path)"]
+        }
+        return ["http://\(host)\(path)", "http://\(host):\(moonrakerPort)\(path)"]
+    }
+
+    public static func buildMoonrakerCameraPlan(
+        host: String,
+        moonrakerPort: Int,
+        cams: [[String: Any]]?,
+        isSnapmakerU1: Bool = false
+    ) -> MoonrakerCameraPlan {
+        let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        var streams: [String] = []
+        var snapshots: [String] = []
+        func appendUnique(_ list: inout [String], _ items: [String]) {
+            for item in items where !item.isEmpty && !list.contains(item) {
+                list.append(item)
+            }
+        }
+
+        let enabled = (cams ?? []).filter { ($0["enabled"] as? Bool) ?? true }
+        var picked: (stream: String, service: String, snapshot: String?)? = nil
+        var fallback: (stream: String, service: String, snapshot: String?)? = nil
+        for cam in enabled {
+            let raw = (cam["stream_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let snapRaw = (cam["snapshot_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let snap = (snapRaw?.isEmpty == false) ? snapRaw : nil
+            if raw.isEmpty && snap == nil { continue }
+            let service = (cam["service"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let candidate = (raw.isEmpty ? snap! : raw, service, snap)
+            if !raw.isEmpty && isMjpegWebcamService(service) {
+                picked = candidate
+                break
+            }
+            if fallback == nil || (fallback?.snapshot == nil && snap != nil) {
+                fallback = candidate
+            }
+        }
+        let selected = picked ?? fallback
+        let snapmakerMonitorURLs = resolveMoonrakerWebcamURLs(host: cleanHost, moonrakerPort: moonrakerPort, rawUrl: snapmakerMonitorPath)
+        var needsWake = isSnapmakerU1
+
+        if let sel = selected {
+            let streamResolved = resolveMoonrakerWebcamURLs(host: cleanHost, moonrakerPort: moonrakerPort, rawUrl: sel.stream)
+            let snapResolved = sel.snapshot.map {
+                resolveMoonrakerWebcamURLs(host: cleanHost, moonrakerPort: moonrakerPort, rawUrl: $0)
+            } ?? []
+            if !streamResolved.isEmpty && streamResolved.allSatisfy({ isSnapshotLikeCameraURL($0) }) {
+                appendUnique(&snapshots, streamResolved)
+            } else if isMjpegWebcamService(sel.service) {
+                appendUnique(&streams, streamResolved)
+            } else {
+                for url in streamResolved {
+                    appendUnique(&streams, deriveMjpegSiblingURLs(url))
+                }
+                appendUnique(&streams, streamResolved)
+            }
+            appendUnique(&snapshots, snapResolved)
+            if streamResolved.contains(where: { isSnapmakerMonitorURL($0) })
+                || snapResolved.contains(where: { isSnapmakerMonitorURL($0) })
+            {
+                needsWake = true
+            }
+            if isSnapmakerU1 {
+                appendUnique(&snapshots, snapmakerMonitorURLs)
+            }
+        } else if isSnapmakerU1 {
+            appendUnique(&streams, [
+                "http://\(cleanHost)/webcam/stream.mjpg",
+                "http://\(cleanHost)/webcam/?action=stream",
+                "http://\(cleanHost)/webcam/stream",
+                "http://\(cleanHost):8080/stream",
+            ])
+            appendUnique(&snapshots, snapmakerMonitorURLs)
+            appendUnique(&snapshots, ["http://\(cleanHost)/webcam/snapshot.jpg"])
+            needsWake = true
+        } else {
+            appendUnique(&streams, [
+                "http://\(cleanHost):8080/stream",
+                "http://\(cleanHost)/webcam/?action=stream",
+                "http://\(cleanHost)/webcam/stream",
+                "http://\(cleanHost)/webcam/stream.mjpg",
+                "http://\(cleanHost):8080/?action=stream",
+            ])
+            appendUnique(&snapshots, [
+                "http://\(cleanHost)/webcam/?action=snapshot",
+                "http://\(cleanHost)/webcam/snapshot.jpg",
+            ])
+            appendUnique(&snapshots, snapmakerMonitorURLs)
+        }
+
+        return MoonrakerCameraPlan(streamURLs: streams, snapshotURLs: snapshots, needsSnapmakerWake: needsWake)
+    }
+
+    /// Queries Moonraker `/server/webcams/list` and `/printer/objects/list` and builds the full
+    /// camera candidate plan (COSMOS, generic Klipper/Mainsail/Fluidd, and Snapmaker U1 stock/extended).
+    public static func resolveMoonrakerCameraPlan(printer: ConnectedPrinter) async -> MoonrakerCameraPlan {
+        guard let ip = printer.ip, !ip.isEmpty else {
+            return MoonrakerCameraPlan(streamURLs: [], snapshotURLs: [], needsSnapmakerWake: false)
+        }
+        let base = baseURL(host: ip, port: printer.port)
+        async let webcamsTask = fetchOptionalJSON("\(base)/server/webcams/list", apiKey: printer.apiKey)
+        async let objectsTask = fetchOptionalJSON("\(base)/printer/objects/list", apiKey: printer.apiKey)
+        let webcamsObj = await webcamsTask
+        let objectsObj = await objectsTask
+        let cams = (webcamsObj?["result"] as? [String: Any])?["webcams"] as? [[String: Any]]
+        let objects = ((objectsObj?["result"] as? [String: Any])?["objects"] as? [String]) ?? []
+        let isSnapmaker = isSnapmakerU1Objects(objects)
+        return buildMoonrakerCameraPlan(host: ip, moonrakerPort: printer.port, cams: cams, isSnapmakerU1: isSnapmaker)
+    }
+
+    /// Queries Moonraker `/server/webcams/list` and resolves the preferred MJPEG stream URL,
+    /// falling back to `http://<host>:8080/stream` (`LanPrintMonitorMoonraker.kt`).
+    public static func resolveMoonrakerCameraURL(printer: ConnectedPrinter) async -> String? {
+        guard let ip = printer.ip, !ip.isEmpty else { return nil }
+        let plan = await resolveMoonrakerCameraPlan(printer: printer)
+        return plan.streamURLs.first ?? plan.snapshotURLs.first ?? "http://\(ip):8080/stream"
+    }
+
+    /// Sends Snapmaker U1 stock firmware's `camera.start_monitor` JSON-RPC command over Moonraker's
+    /// WebSocket so `/server/files/camera/monitor.jpg` wakes and stays fresh. Returns `false` if the
+    /// server rejects the method (e.g. `-32601 Method not found` on non-Snapmaker Moonraker).
+    @discardableResult
+    public static func wakeSnapmakerCamera(printer: ConnectedPrinter) async -> Bool {
+        guard let ip = printer.ip, !ip.isEmpty else { return false }
+        let hostPart = (printer.port == 80 || !(1...65535).contains(printer.port)) ? ip : "\(ip):\(printer.port)"
+        guard let wsURL = URL(string: "ws://\(hostPart)/websocket") else { return false }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 4
+        let session = URLSession(configuration: config)
+        var req = URLRequest(url: wsURL, timeoutInterval: 4)
+        let trimmedKey = printer.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedKey.isEmpty && trimmedKey != cc2DefaultToken {
+            req.setValue(trimmedKey, forHTTPHeaderField: "X-Api-Key")
+        }
+        let ws = session.webSocketTask(with: req)
+        ws.resume()
+        defer {
+            ws.cancel(with: .normalClosure, reason: nil)
+            session.invalidateAndCancel()
+        }
+
+        let payload = #"{"jsonrpc":"2.0","method":"camera.start_monitor","params":{"domain":"lan","interval":0},"id":4242}"#
+        do {
+            try await ws.send(.string(payload))
+            let deadline = Date().addingTimeInterval(3.0)
+            while Date() < deadline {
+                let remaining = max(0.2, deadline.timeIntervalSinceNow)
+                let msg = try await withThrowingTaskGroup(of: URLSessionWebSocketTask.Message.self) { group in
+                    group.addTask { try await ws.receive() }
+                    group.addTask {
+                        try await Task.sleep(for: .milliseconds(Int(remaining * 1000)))
+                        throw URLError(.timedOut)
+                    }
+                    guard let first = try await group.next() else { throw URLError(.timedOut) }
+                    group.cancelAll()
+                    return first
+                }
+                let text: String
+                switch msg {
+                case .string(let s): text = s
+                case .data(let d): text = String(data: d, encoding: .utf8) ?? ""
+                @unknown default: continue
+                }
+                guard let raw = text.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+                      let id = json["id"] as? Int, id == 4242
+                else { continue }
+                return json["error"] == nil
+            }
+        } catch {
+            return false
+        }
+        return false
     }
 
     // MARK: - Elegoo CC2 LAN Upload (`PUT /upload`) + Start Print (MQTT 1883 method 1020)

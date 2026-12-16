@@ -664,6 +664,96 @@ class OpenCentauriPrinterSimulationTest {
         }
     }
 
+    @Test
+    fun snapmakerU1StockFirmwareWakesCameraAndResolvesMonitorJpgOverRealWebSocket() = runBlocking {
+        val wakeCalls = CopyOnWriteArrayList<JSONObject>()
+        SimulatedHttpWsServer(
+            onWsText = { conn, text ->
+                val req = JSONObject(text)
+                val id = req.optInt("id", -1)
+                val method = req.optString("method", "")
+                val params = req.optJSONObject("params") ?: JSONObject()
+                when (method) {
+                    "printer.objects.list" -> {
+                        conn.sendText(
+                            """{"jsonrpc":"2.0","id":$id,"result":{"objects":["print_stats","virtual_sdcard","display_status","extruder","heater_bed","fan","fan_generic cavity_fan","led cavity_led","temperature_sensor cavity","print_task_config","machine_state_manager","filament_feed left"]}}""",
+                        )
+                    }
+                    "server.webcams.list" -> {
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"webcams":[]}}""")
+                    }
+                    "printer.objects.subscribe" -> {
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"status":{"print_stats":{"state":"printing","filename":"u1_test.gcode"},"virtual_sdcard":{"progress":0.4}}}}""")
+                    }
+                    "camera.start_monitor" -> {
+                        wakeCalls.add(params)
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"status":"ok"}}""")
+                    }
+                }
+            },
+        ).use { server ->
+            val monitor = LanPrintMonitorMoonraker().apply { configurePort(server.port) }
+            try {
+                assertTrue(monitor.start("127.0.0.1", "u1", ""))
+                monitor.awaitCameraReady(2000)
+                assertTrue("Snapmaker U1 stock monitor should arm camera", monitor.cameraNeedsArm)
+                val snapshots = monitor.cameraSnapshotUrls("127.0.0.1")
+                assertEquals(
+                    "http://127.0.0.1:${server.port}/server/files/camera/monitor.jpg",
+                    snapshots.firstOrNull(),
+                )
+                monitor.prepareCameraEndpoint(snapshots.first())
+                val gotWake = awaitUntil(2000) { wakeCalls.firstOrNull() }
+                assertNotNull("Expected camera.start_monitor RPC over Moonraker WS", gotWake)
+                assertEquals("lan", gotWake!!.optString("domain"))
+                assertEquals(0, gotWake.optInt("interval", -1))
+                val wakeConfirmed = awaitUntil(2000) { (monitor.cameraDiagnostics()["snapmaker_wake_ok"] as? Boolean)?.takeIf { it } }
+                assertEquals(true, wakeConfirmed)
+                monitor.onCameraStopped()
+            } finally {
+                monitor.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun nonSnapmakerMoonrakerDisablesWakeOnMethodNotFoundOverRealWebSocket() = runBlocking {
+        SimulatedHttpWsServer(
+            onWsText = { conn, text ->
+                val req = JSONObject(text)
+                val id = req.optInt("id", -1)
+                when (req.optString("method", "")) {
+                    "printer.objects.list" -> {
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"objects":["print_stats","extruder","heater_bed","fan"]}}""")
+                    }
+                    "server.webcams.list" -> {
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"webcams":[]}}""")
+                    }
+                    "printer.objects.subscribe" -> {
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"result":{"status":{"print_stats":{"state":"standby"}}}}""")
+                    }
+                    "camera.start_monitor" -> {
+                        conn.sendText("""{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"Method not found"}}""")
+                    }
+                }
+            },
+        ).use { server ->
+            val monitor = LanPrintMonitorMoonraker().apply { configurePort(server.port) }
+            try {
+                assertTrue(monitor.start("127.0.0.1", "klipper", ""))
+                monitor.awaitCameraReady(2000)
+                assertFalse("Standard Klipper monitor should not arm camera by default", monitor.cameraNeedsArm)
+                monitor.prepareCameraEndpoint("http://127.0.0.1:${server.port}/server/files/camera/monitor.jpg")
+                val rejected = awaitUntil(2000) {
+                    (monitor.cameraDiagnostics()["snapmaker_wake_ok"] as? Boolean)?.takeIf { !it }
+                }
+                assertEquals(false, rejected)
+            } finally {
+                monitor.shutdown()
+            }
+        }
+    }
+
     // =========================================================================
     // Helpers: COSMOS Klipper macro simulator, INI->G-code renderer, WS server
     // =========================================================================

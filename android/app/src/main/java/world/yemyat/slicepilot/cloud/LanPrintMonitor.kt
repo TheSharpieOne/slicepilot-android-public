@@ -219,8 +219,26 @@ interface PrintMonitor {
     /** Additional MJPEG URLs to try if [cameraStreamUrl] fails permanently (e.g. WebRTC → MJPEG sibling). */
     fun cameraFallbackUrls(ip: String): List<String> = emptyList()
 
+    /** Ordered list of MJPEG stream candidates (may be empty when only a snapshot URL is configured). */
+    fun cameraStreamUrls(ip: String): List<String> = (listOf(cameraStreamUrl(ip)) + cameraFallbackUrls(ip)).distinct()
+
     /** Single-frame JPEG snapshot endpoint for snapshot-polling fallback when no MJPEG stream works. */
     fun cameraSnapshotUrl(ip: String): String? = null
+
+    /** Ordered list of single-frame JPEG snapshot endpoints for polling fallback. */
+    fun cameraSnapshotUrls(ip: String): List<String> = listOfNotNull(cameraSnapshotUrl(ip))
+
+    /** Optional API key header (`X-Api-Key`) for authenticated Moonraker camera/snapshot endpoints. */
+    fun cameraApiKey(): String = ""
+
+    /** Wait briefly for initial async camera discovery (e.g. Moonraker `server.webcams.list`). */
+    suspend fun awaitCameraReady(timeoutMs: Long = 1500L) {}
+
+    /** Hook invoked before attempting a camera URL (e.g. wake Snapmaker U1 `camera.start_monitor`). */
+    fun prepareCameraEndpoint(url: String) {}
+
+    /** Hook invoked when camera playback stops so per-session keepalives can be cancelled. */
+    fun onCameraStopped() {}
 
     /** Extra camera diagnostic fields (e.g. Moonraker webcam service/source) for telemetry. */
     fun cameraDiagnostics(): Map<String, Any> = emptyMap()
