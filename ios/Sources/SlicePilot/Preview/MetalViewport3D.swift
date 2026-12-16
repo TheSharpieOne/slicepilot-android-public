@@ -1056,23 +1056,29 @@ private final class MetalModelCoordinator: NSObject, MTKViewDelegate {
         let camPos4 = SIMD4<Float>(eye.x, eye.y, eye.z, 1.0)
         enc.setDepthStencilState(depthState)
 
-        // 1. Build plate
-        if let pPos = platePosBuffer, let pNorm = plateNormBuffer {
+        // 1. Build plate. Opaque and first from above; from below (the orbit reaches under the
+        // plate, as on Android) that would hide the model, so it is drawn last at Android's
+        // `PreviewRenderer.PLATE_ALPHA` instead and the underside shows through.
+        let plateFromBelow = eye.z < 0
+        func drawPlate(alpha: Float) {
+            guard let pPos = platePosBuffer, let pNorm = plateNormBuffer else { return }
             var u = MeshUniforms(
                 model: matrix_identity_float4x4,
                 viewProj: vp,
-                color: SIMD4<Float>(plateColor.x, plateColor.y, plateColor.z, 1.0),
+                color: SIMD4<Float>(plateColor.x, plateColor.y, plateColor.z, alpha),
                 plateMinMax: SIMD4<Float>(0, 0, volume.width, volume.depth),
                 cameraPos: camPos4,
                 plateEdge: 3.0
             )
             enc.setRenderPipelineState(meshPipe)
+            enc.setDepthStencilState(depthState)
             enc.setVertexBuffer(pPos, offset: 0, index: 0)
             enc.setVertexBuffer(pNorm, offset: 0, index: 1)
             enc.setVertexBytes(&u, length: MemoryLayout<MeshUniforms>.size, index: 2)
             enc.setFragmentBytes(&u, length: MemoryLayout<MeshUniforms>.size, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
+        if !plateFromBelow { drawPlate(alpha: 1.0) }
 
         // 2. Grid lines
         if let gBuf = gridBuffer, gridVertCount > 0 {
@@ -1262,6 +1268,8 @@ private final class MetalModelCoordinator: NSObject, MTKViewDelegate {
                 }
             }
         }
+
+        if plateFromBelow { drawPlate(alpha: 0.5) }
 
         enc.endEncoding()
         cmd.present(drawable)
@@ -1706,23 +1714,29 @@ private final class MetalGcodeCoordinator: NSObject, MTKViewDelegate {
         let camPos4 = SIMD4<Float>(eye.x, eye.y, eye.z, 1.0)
         enc.setDepthStencilState(depthState)
 
-        // 1. Build plate
-        if let pPos = platePosBuffer, let pNorm = plateNormBuffer {
+        // 1. Build plate. Opaque and first from above; from below (the orbit reaches under the
+        // plate, as on Android) that would hide the model, so it is drawn last at Android's
+        // `PreviewRenderer.PLATE_ALPHA` instead and the underside shows through.
+        let plateFromBelow = eye.z < 0
+        func drawPlate(alpha: Float) {
+            guard let pPos = platePosBuffer, let pNorm = plateNormBuffer else { return }
             var u = MeshUniforms(
                 model: matrix_identity_float4x4,
                 viewProj: vp,
-                color: SIMD4<Float>(plateColor.x, plateColor.y, plateColor.z, 1.0),
+                color: SIMD4<Float>(plateColor.x, plateColor.y, plateColor.z, alpha),
                 plateMinMax: SIMD4<Float>(0, 0, volume.width, volume.depth),
                 cameraPos: camPos4,
                 plateEdge: 3.0
             )
             enc.setRenderPipelineState(meshPipe)
+            enc.setDepthStencilState(depthState)
             enc.setVertexBuffer(pPos, offset: 0, index: 0)
             enc.setVertexBuffer(pNorm, offset: 0, index: 1)
             enc.setVertexBytes(&u, length: MemoryLayout<MeshUniforms>.size, index: 2)
             enc.setFragmentBytes(&u, length: MemoryLayout<MeshUniforms>.size, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
+        if !plateFromBelow { drawPlate(alpha: 1.0) }
 
         // 2. Grid lines
         if let gBuf = gridBuffer, gridVertCount > 0 {
@@ -1789,6 +1803,8 @@ private final class MetalGcodeCoordinator: NSObject, MTKViewDelegate {
                 enc.drawPrimitives(type: .line, vertexStart: 0, vertexCount: travelVertexCount)
             }
         }
+
+        if plateFromBelow { drawPlate(alpha: 0.5) }
 
         enc.endEncoding()
         cmd.present(drawable)
