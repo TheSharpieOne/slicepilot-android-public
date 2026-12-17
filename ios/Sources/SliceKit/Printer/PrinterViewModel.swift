@@ -806,7 +806,8 @@ public final class PrinterViewModel: ObservableObject {
                     printer: printer,
                     gcodeURL: gcodeURL,
                     slots: slots,
-                    bedLeveling: bedLeveling
+                    bedLeveling: bedLeveling,
+                    onStatus: onStatus
                 )
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)

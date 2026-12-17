@@ -525,7 +525,7 @@ struct PrintMonitorView: View {
         do {
             let url = URL(fileURLWithPath: gcodePath)
             stepIndex = 1
-            progress = 0.30
+            progress = PrintSendProgress.uploadStart
             statusText = "Uploading G-code…"
             try await printerVM.sendGcodeToPrinter(
                 gcodeURL: url,
@@ -536,17 +536,9 @@ struct PrintMonitorView: View {
                 onStatus: { text in
                     Task { @MainActor in
                         statusText = text
-                        let lower = text.lowercased()
-                        if lower.contains("start") {
-                            stepIndex = max(stepIndex, 3)
-                            progress = max(progress, 0.92)
-                        } else if lower.contains("download") || lower.contains("prepar") || lower.contains("send") {
-                            stepIndex = max(stepIndex, 2)
-                            progress = max(progress, 0.72)
-                        } else if lower.contains("upload") {
-                            stepIndex = max(stepIndex, 1)
-                            progress = max(progress, 0.45)
-                        }
+                        let next = PrintSendProgress.apply(text: text, stepIndex: stepIndex, progress: progress)
+                        stepIndex = next.stepIndex
+                        progress = next.progress
                     }
                 }
             )

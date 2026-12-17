@@ -1112,7 +1112,8 @@ public enum LanPrinterClient {
         printer: ConnectedPrinter,
         gcodeURL: URL,
         slots: [PrintSlot] = [],
-        bedLeveling: Bool = false
+        bedLeveling: Bool = false,
+        onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
         guard let ip = printer.ip, !ip.isEmpty else {
             throw LanPrinterError.message("Missing printer IP address.")
@@ -1142,15 +1143,24 @@ public enum LanPrinterClient {
         body.append(fileData)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
-        var req = URLRequest(url: url, timeoutInterval: 180)
+        // With print=true Moonraker answers only after it has parsed the file's metadata (and run
+        // object processing when enabled), which takes minutes for a large file on COSMOS' CC1
+        // SoC; a shorter idle timeout failed uploads that had actually landed.
+        var req = URLRequest(url: url, timeoutInterval: moonrakerUploadResponseTimeout)
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         if !printer.apiKey.isEmpty {
             req.setValue(printer.apiKey, forHTTPHeaderField: "X-Api-Key")
         }
-        req.httpBody = body
 
-        let (respData, resp) = try await URLSession.shared.data(for: req)
+        let progress = UploadProgressDelegate { sent, total in
+            if sent >= total {
+                onStatus?("Upload complete — waiting for the printer to process the file…")
+            } else {
+                onStatus?("Uploading G-code… \(Int(sent * 100 / max(total, 1)))%")
+            }
+        }
+        let (respData, resp) = try await URLSession.shared.upload(for: req, from: body, delegate: progress)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 {
             throw LanPrinterError.message("API key rejected by \(ip). Check your Moonraker API key.")
@@ -1743,10 +1753,8 @@ public enum LanPrinterClient {
         let total = fileData.count
         let chunkSize = 1024 * 1024
         let fileName = gcodeURL.lastPathComponent
-        let uploadBase = baseURL(host: ip, port: httpPort ?? printer.port)
-        guard let uploadURL = URL(string: "\(uploadBase)/uploadFile/upload") else {
-            throw LanPrinterError.message("Invalid CC1 upload URL.")
-        }
+        let ports = cc1UploadPorts(httpPort ?? printer.port)
+        var portIndex = 0
 
         onStatus?("Uploading G-code to \(printer.name.isEmpty ? ip : printer.name)…")
         var offset = 0
@@ -1771,12 +1779,25 @@ public enum LanPrinterClient {
             body.append(chunk)
             body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
-            var req = URLRequest(url: uploadURL, timeoutInterval: 60)
+            guard let uploadURL = URL(string: "\(baseURL(host: ip, port: ports[portIndex]))/uploadFile/upload") else {
+                throw LanPrinterError.message("Invalid CC1 upload URL.")
+            }
+            // The last chunk is answered only after the printer has MD5-checked the whole file.
+            var req = URLRequest(url: uploadURL, timeoutInterval: 120)
             req.httpMethod = "POST"
             req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
 
-            let (respData, resp) = try await URLSession.shared.data(for: req)
+            let respData: Data
+            let resp: URLResponse
+            do {
+                (respData, resp) = try await URLSession.shared.data(for: req)
+            } catch let err as URLError where err.code == .cannotConnectToHost && offset == 0 && portIndex + 1 < ports.count {
+                // Nothing listening on this port: SDCP v3 documents the upload on 3030, while stock
+                // CC1 also serves it on 80. Only switch before the first chunk landed.
+                portIndex += 1
+                continue
+            }
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             let text = String(data: respData, encoding: .utf8) ?? ""
             guard (200...299).contains(code), text.contains("000000") else {
@@ -1807,6 +1828,16 @@ public enum LanPrinterClient {
         guard ok else {
             throw LanPrinterError.message("The printer rejected the print command.")
         }
+    }
+
+    /// Idle timeout for the Moonraker upload POST (Android `MOONRAKER_UPLOAD_RESPONSE_TIMEOUT_S`).
+    static let moonrakerUploadResponseTimeout: TimeInterval = 300
+
+    /// HTTP ports to try for the CC1 upload: the configured one (default 80), then SDCP's 3030
+    /// (Android `LanPrintManager.cc1UploadPorts`).
+    public static func cc1UploadPorts(_ configuredPort: Int) -> [Int] {
+        let first = (1...65535).contains(configuredPort) ? configuredPort : 80
+        return first == 3030 ? [3030] : [first, 3030]
     }
 
     public static func md5Hex(_ data: Data) -> String {
@@ -1859,5 +1890,37 @@ private final class LockedStringQueue: @unchecked Sendable {
 
     func popFirst() -> String? {
         lock.withLock { items.isEmpty ? nil : items.removeFirst() }
+    }
+}
+
+/// Reports bytes written for one upload task, at most once per whole percent plus once when the
+/// whole body is sent (Android `ProgressFileRequestBody`).
+private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastPercent = -1
+    private var finished = false
+    private let onProgress: @Sendable (_ sent: Int64, _ total: Int64) -> Void
+
+    init(onProgress: @escaping @Sendable (_ sent: Int64, _ total: Int64) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64,
+        totalBytesExpectedToSend: Int64
+    ) {
+        let total = max(totalBytesExpectedToSend, 1)
+        let percent = Int(totalBytesSent * 100 / total)
+        let report: Bool = lock.withLock {
+            if finished { return false }
+            if totalBytesSent >= total { finished = true; return true }
+            guard percent != lastPercent else { return false }
+            lastPercent = percent
+            return true
+        }
+        if report { onProgress(totalBytesSent, total) }
     }
 }
