@@ -93,6 +93,11 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.21.1)
+• Fixed Centauri Carbon 2 print speed mode snapping back to Balanced after switching speed
+• Fixed Bambu Lab and Prusa profiles loading their printer-specific start, end, and filament-change G-code templates
+• Added Bambu Lab Authorization Control detection with a LAN/cloud hint and cleaner cloud sign-in cards
+
 ## What's new (1.21.0)
 • Added Bambu Lab Cloud: sign in to see your Bambu printers, follow live status, and print over the cloud
 • Local Wi-Fi uploads now show real progress
