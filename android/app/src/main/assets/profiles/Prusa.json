@@ -1261,6 +1261,18 @@
     ],
     "filament_list": [
         {
+            "name": "fdm_filament_template_nextruder_pet",
+            "sub_path": "filament/fdm_filament_template_nextruder_pet.json"
+        },
+        {
+            "name": "fdm_filament_template_nextruder_pla",
+            "sub_path": "filament/fdm_filament_template_nextruder_pla.json"
+        },
+        {
+            "name": "fdm_filament_template_nextruder_pla_hf",
+            "sub_path": "filament/fdm_filament_template_nextruder_pla_hf.json"
+        },
+        {
             "name": "Generic PC @Prusa",
             "sub_path": "filament/Generic PC @Prusa.json"
         },

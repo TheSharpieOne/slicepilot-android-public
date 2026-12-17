@@ -33,6 +33,7 @@
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Preset.hpp"
 #include "libslic3r/PresetBundle.hpp"
+#include "libslic3r/SlicePilotPrinterSupport.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Utils.hpp"
@@ -1609,6 +1610,11 @@ bool sliceWithFilaments(const std::string &modelPath,
                 set_error("Preset not found (printer=" + std::to_string(ok_p) +
                           " filament=" + std::to_string(ok_f) +
                           " process=" + std::to_string(ok_r) + ")");
+                return false;
+            }
+            if (const std::string why = slicepilot_unsupported_printer_reason(g_preset_bundle->printers.get_edited_preset().config);
+                !why.empty()) {
+                set_error(why);
                 return false;
             }
             const std::string primary = g_preset_bundle->filaments.get_selected_preset_name();

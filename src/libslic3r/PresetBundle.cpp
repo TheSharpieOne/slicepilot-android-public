@@ -4861,7 +4861,13 @@ std::pair<PresetsConfigSubstitutions, size_t> PresetBundle::load_vendor_configs_
     PresetCollection         *presets = nullptr;
     size_t                   presets_loaded = 0;
 
-    auto parse_subfile = [this, path, vendor_name, presets_loaded, current_vendor_profile, base_bundle](
+    // `include` targets (G-code / filament-variant templates): each holds its diff against the
+    // collection default and is layered between the parent and the includer's own keys
+    // (port of OrcaSlicer 2b602943a5, "Load profile includes so synced Bambu Lab presets get
+    // their G-code back"). Cleared together with the per-kind config maps below.
+    std::map<std::string, DynamicPrintConfig> include_maps;
+
+    auto parse_subfile = [this, path, vendor_name, presets_loaded, current_vendor_profile, base_bundle, &include_maps](
         ConfigSubstitutionContext& substitution_context,
         PresetsConfigSubstitutions& substitutions,
         LoadConfigBundleAttributes& flags,
@@ -4952,7 +4958,31 @@ std::pair<PresetsConfigSubstitutions, size_t> PresetBundle::load_vendor_configs_
                     default_config = &presets_collection->default_preset().config;
             }
             config = *default_config;
+            // Layer each included preset's own keys over the parent, in the order listed;
+            // this preset's own keys go on top.
+            if (auto inc_it = key_values.find(BBL_JSON_KEY_INCLUDES); inc_it != key_values.end()) {
+                nlohmann::json includes = nlohmann::json::parse(inc_it->second);
+                if (!includes.is_array())
+                    includes = nlohmann::json::array({std::move(includes)});
+                for (const auto& inc : includes) {
+                    auto found = inc.is_string() ? include_maps.find(inc.get<std::string>()) : include_maps.end();
+                    if (found == include_maps.end()) {
+                        ++m_errors;
+                        BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ": can not find include " << inc.dump() << " for " << preset_name;
+                        continue;
+                    }
+                    config.apply(found->second);
+                }
+            }
             config.apply(config_src);
+            // Record what a base states, its diff against the default, for the presets that
+            // include it - taken before extend_default_config_length pads per-variant keys, whose
+            // padded defaults would otherwise override what each includer inherits.
+            if (instantiation == "false") {
+                DynamicPrintConfig included;
+                included.apply_only(config, config.diff(presets_collection->default_preset_for(config).config));
+                include_maps[preset_name] = std::move(included);
+            }
             extend_default_config_length(config, true, *default_config);
             if (instantiation == "false" && "Template" != vendor_name) {
                 // Report configuration fields, which are misplaced into a wrong group.
@@ -5145,6 +5175,7 @@ std::pair<PresetsConfigSubstitutions, size_t> PresetBundle::load_vendor_configs_
     //3.1) paste the process
     presets = &this->prints;
     configs.clear();
+    include_maps.clear();
     filament_id_maps.clear();
     for (auto& subfile : process_subfiles)
     {
@@ -5161,6 +5192,7 @@ std::pair<PresetsConfigSubstitutions, size_t> PresetBundle::load_vendor_configs_
     //3.2) paste the filaments
     presets = &this->filaments;
     configs.clear();
+    include_maps.clear();
     filament_id_maps.clear();
     const auto is_orca_lib = vendor_name == ORCA_FILAMENT_LIBRARY;
     for (auto& subfile : filament_subfiles)
@@ -5183,6 +5215,7 @@ std::pair<PresetsConfigSubstitutions, size_t> PresetBundle::load_vendor_configs_
     //3.3) paste the printers
     presets = &this->printers;
     configs.clear();
+    include_maps.clear();
     filament_id_maps.clear();
     for (auto& subfile : machine_subfiles)
     {
