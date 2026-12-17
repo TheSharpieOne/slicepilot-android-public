@@ -326,6 +326,55 @@ class ElegooCloudClient(
             }
         }
 
+        private val REPORT_STATUS_SECTIONS =
+            listOf(
+                "machine_status",
+                "print_status",
+                "extruder",
+                "heater_bed",
+                "ztemperature_sensor",
+                "fans",
+                "led",
+                "gcode_move_inf",
+                "gcode_move",
+            )
+
+        /**
+         * Flatten an Elegoo Cloud `/device/report-data/list` `data` payload into a [PrintStatus].
+         * Each section arrives either as `[{reportLinkKey, reportValue}, …]` or as a JSON object.
+         */
+        internal fun parseReportStatusData(data: JSONObject): PrintStatus? {
+            val result = JSONObject()
+            for (section in REPORT_STATUS_SECTIONS) {
+                val directObj = data.optJSONObject(section)
+                if (directObj != null) {
+                    if (directObj.length() > 0) result.put(section, directObj)
+                    continue
+                }
+                val arr = data.optJSONArray(section) ?: continue
+                val obj = JSONObject()
+                for (i in 0 until arr.length()) {
+                    val e = arr.optJSONObject(i) ?: continue
+                    val key = e.optString("reportLinkKey", "")
+                    if (key.isBlank()) continue
+                    var value: Any? = e.opt("reportValue")
+                    // Nested sections (fans, led, gcode_move_inf) may arrive as JSON strings.
+                    if (value is String && value.trimStart().startsWith("{")) {
+                        value =
+                            try {
+                                JSONObject(value)
+                            } catch (_: Exception) {
+                                value
+                            }
+                    }
+                    obj.put(key, value)
+                }
+                if (obj.length() > 0) result.put(section, obj)
+            }
+            if (result.length() == 0) return null
+            return LanPrintMonitor.mergePrintStatus(PrintStatus(), result)
+        }
+
         /**
          * Parses filament metadata from Elegoo Cloud `/device/report-data/list` payloads (or
          * cloud MQTT pushes using the same `{reportLinkKey, reportValue}` array format).
@@ -521,41 +570,7 @@ class ElegooCloudClient(
                     )
                 if (!isSuccess(json)) return@withContext null
                 val data = json.optJSONObject("data") ?: return@withContext null
-                val result = JSONObject()
-                for (section in listOf(
-                    "machine_status",
-                    "print_status",
-                    "extruder",
-                    "heater_bed",
-                    "ztemperature_sensor",
-                    "fans",
-                    "led",
-                )) {
-                    val arr = data.optJSONArray(section) ?: continue
-                    val obj = JSONObject()
-                    for (i in 0 until arr.length()) {
-                        val e = arr.optJSONObject(i) ?: continue
-                        val key = e.optString("reportLinkKey", "")
-                        if (key.isBlank()) continue
-                        var value: Any? = e.opt("reportValue")
-                        // Nested sections (fans) arrive as JSON strings.
-                        if (value is String && value.startsWith("{")) {
-                            value =
-                                try {
-                                    JSONObject(value)
-                                } catch (_: Exception) {
-                                    value
-                                }
-                        }
-                        obj.put(key, value)
-                    }
-                    if (obj.length() > 0) result.put(section, obj)
-                }
-                if (result.length() == 0) return@withContext null
-                result.optJSONObject("led")?.let {
-                    android.util.Log.d("CloudClient", "report-status led=$it")
-                }
-                LanPrintMonitor.mergePrintStatus(PrintStatus(), result)
+                parseReportStatusData(data)
             } catch (e: Exception) {
                 android.util.Log.w("CloudClient", "getReportStatus failed: ${e.message}")
                 null

@@ -344,6 +344,9 @@ public struct PrintStatus: Hashable, Sendable {
     /// Exact speed percentage reported by Moonraker (`speed_factor`) or CC1 (`PrintSpeedPct`); nil on CC2.
     public var reportedSpeedPercent: Int? = nil
 
+    /// True once a status payload from the printer has explicitly reported print speed.
+    public var speedModeReported: Bool = false
+
     /// Enclosure (chamber) temperature from `ztemperature_sensor` (°C); 0 until seen.
     public var chamberTemp: Float = 0
 
@@ -398,6 +401,7 @@ public struct PrintStatus: Hashable, Sendable {
         bedTarget: Float = 0,
         speedMode: Int = 1,
         reportedSpeedPercent: Int? = nil,
+        speedModeReported: Bool = false,
         chamberTemp: Float = 0,
         partFanSpeed: Int = -1,
         auxFanSpeed: Int = -1,
@@ -424,6 +428,7 @@ public struct PrintStatus: Hashable, Sendable {
         self.bedTarget = bedTarget
         self.speedMode = speedMode
         self.reportedSpeedPercent = reportedSpeedPercent
+        self.speedModeReported = speedModeReported
         self.chamberTemp = chamberTemp
         self.partFanSpeed = partFanSpeed
         self.auxFanSpeed = auxFanSpeed

@@ -362,6 +362,18 @@ class LanPrintMonitorFlashForge : PrintMonitor {
             } else {
                 base.reportedSpeedPercent
             }
+            val speedMode =
+                if (detail.has("printSpeedAdjust") && speedPct != null) {
+                    when {
+                        speedPct <= 75 -> 0
+                        speedPct <= 125 -> 1
+                        speedPct <= 175 -> 2
+                        else -> 3
+                    }
+                } else {
+                    base.speedMode
+                }
+            val speedModeReported = base.speedModeReported || detail.has("printSpeedAdjust")
             val elapsed = if (detail.has("printDuration")) detail.optInt("printDuration", base.elapsedSec).coerceAtLeast(0) else base.elapsedSec
             val estLeft = if (detail.has("estimatedTime")) detail.optInt("estimatedTime", 0).coerceAtLeast(0) else base.remainingSec
 
@@ -381,7 +393,9 @@ class LanPrintMonitorFlashForge : PrintMonitor {
                 partFanSpeed = partFan,
                 boxFanSpeed = boxFan,
                 lightOn = lightOn,
+                speedMode = speedMode,
                 reportedSpeedPercent = speedPct,
+                speedModeReported = speedModeReported,
                 isLeveling = rawState == "calibrating",
                 live = true,
             )

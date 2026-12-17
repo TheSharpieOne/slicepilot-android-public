@@ -67,6 +67,7 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
     private var reconnectTask: Task<Void, Never>?
     private var controlRetryTask: Task<Void, Never>?
     private var lightRetryTask: Task<Void, Never>?
+    private var speedRetryTask: Task<Void, Never>?
 
     public var onStatus: (@Sendable (PrintStatus) -> Void)?
     public var onFilament: (@Sendable (FilamentInfo) -> Void)?
@@ -447,7 +448,31 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
         } else {
             resolved = min(3, max(0, mode))
         }
+        updateOptimistic {
+            $0.speedMode = resolved
+            $0.reportedSpeedPercent = nil
+            $0.speedModeReported = false
+        }
         publishMethod(1031, params: ["mode": resolved])
+        lock.withLock { speedRetryTask?.cancel() }
+        let retry = Task.detached(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1000))
+            guard let self, !Task.isCancelled else { return }
+            let confirmedQuickly = self.lock.withLock {
+                self.currentStatus.speedModeReported && self.currentStatus.speedMode == resolved
+            }
+            if confirmedQuickly { return }
+            self.requestStatus()
+            try? await Task.sleep(for: .milliseconds(2500))
+            guard !Task.isCancelled else { return }
+            let confirmedAfterPoll = self.lock.withLock {
+                self.currentStatus.speedModeReported && self.currentStatus.speedMode == resolved
+            }
+            if confirmedAfterPoll { return }
+            self.publishMethod(1031, params: ["mode": resolved])
+            self.requestStatus()
+        }
+        lock.withLock { speedRetryTask = retry }
     }
 
     public func setLight(on: Bool) {
@@ -495,10 +520,11 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
     public func shutdown() {
         let tasks = lock.withLock { () -> [Task<Void, Never>?] in
             running = false
-            let t = [reconnectTask, controlRetryTask, lightRetryTask]
+            let t = [reconnectTask, controlRetryTask, lightRetryTask, speedRetryTask]
             reconnectTask = nil
             controlRetryTask = nil
             lightRetryTask = nil
+            speedRetryTask = nil
             return t
         }
         for t in tasks { t?.cancel() }

@@ -482,9 +482,11 @@ class LanPrintMonitorBambu : PrintMonitor {
 
             var speedMode = base.speedMode
             var reportedSpeed = base.reportedSpeedPercent
+            var speedModeReported = base.speedModeReported
             if (pr.has("spd_lvl")) {
                 val lvl = pr.optInt("spd_lvl", 2).coerceIn(1, 4)
                 speedMode = lvl - 1
+                speedModeReported = true
                 reportedSpeed = when (lvl) {
                     1 -> 50
                     2 -> 100
@@ -518,6 +520,7 @@ class LanPrintMonitorBambu : PrintMonitor {
                 lightOn = lightOn,
                 speedMode = speedMode,
                 reportedSpeedPercent = reportedSpeed,
+                speedModeReported = speedModeReported,
                 authorizationControl = authorizationControl,
                 live = true,
             )

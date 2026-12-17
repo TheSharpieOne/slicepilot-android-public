@@ -587,7 +587,10 @@ public final class PrusaLinkLanMonitor: LanLiveMonitor, @unchecked Sendable {
             if let v = (p["target_nozzle"] as? NSNumber)?.floatValue { s.nozzleTarget = v }
             if let v = (p["temp_bed"] as? NSNumber)?.floatValue { s.bedTemp = v }
             if let v = (p["target_bed"] as? NSNumber)?.floatValue { s.bedTarget = v }
-            if let spd = (p["speed"] as? NSNumber)?.intValue, spd > 0 { s.reportedSpeedPercent = spd }
+            if let spd = (p["speed"] as? NSNumber)?.intValue, spd > 0 {
+                s.reportedSpeedPercent = spd
+                s.speedModeReported = true
+            }
         }
         if let j = status["job"] as? [String: Any] {
             if let p = (j["progress"] as? NSNumber)?.doubleValue { s.progress = min(100, max(0, Int(p))) }
@@ -907,7 +910,11 @@ public final class FlashForgeLanMonitor: LanLiveMonitor, @unchecked Sendable {
         if let cf = ModelBrowserHTTP.intValue(detail["coolingFanSpeed"]) { s.partFanSpeed = min(255, max(0, cf * 255 / 100)) }
         if let bf = ModelBrowserHTTP.intValue(detail["chamberFanSpeed"]) { s.boxFanSpeed = min(255, max(0, bf * 255 / 100)) }
         if let ls = detail["lightStatus"] as? String { s.lightOn = ls.lowercased() == "open" }
-        if let sp = ModelBrowserHTTP.intValue(detail["printSpeedAdjust"]), sp > 0 { s.reportedSpeedPercent = sp }
+        if let sp = ModelBrowserHTTP.intValue(detail["printSpeedAdjust"]), sp > 0 {
+            s.reportedSpeedPercent = sp
+            s.speedMode = sp <= 75 ? 0 : (sp <= 125 ? 1 : (sp <= 175 ? 2 : 3))
+            s.speedModeReported = true
+        }
         if s.state == .idle { s.progress = 0; s.elapsedSec = 0; s.remainingSec = nil }
         s.live = true
         return s
@@ -1229,7 +1236,11 @@ public final class CrealityLanMonitor: LanLiveMonitor, @unchecked Sendable {
         if let f = ModelBrowserHTTP.intValue(json["caseFanPct"]) { s.boxFanSpeed = min(255, max(0, f * 255 / 100)) }
         if let f = ModelBrowserHTTP.intValue(json["auxiliaryFanPct"]) { s.auxFanSpeed = min(255, max(0, f * 255 / 100)) }
         if let sw = ModelBrowserHTTP.intValue(json["lightSw"]) { s.lightOn = sw != 0 }
-        if let sp = ModelBrowserHTTP.intValue(json["curFeedratePct"]), sp > 0 { s.reportedSpeedPercent = sp }
+        if let sp = ModelBrowserHTTP.intValue(json["curFeedratePct"]), sp > 0 {
+            s.reportedSpeedPercent = sp
+            s.speedMode = sp <= 75 ? 0 : (sp <= 125 ? 1 : (sp <= 175 ? 2 : 3))
+            s.speedModeReported = true
+        }
         if s.state == .idle { s.progress = 0; s.elapsedSec = 0; s.remainingSec = nil }
         s.live = true
         return s
@@ -1561,6 +1572,7 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
             let clamped = min(4, max(1, lvl))
             s.speedMode = clamped - 1
             s.reportedSpeedPercent = [50, 100, 124, 166][clamped - 1]
+            s.speedModeReported = true
         }
         if let ac = Self.parseAuthorizationControl(pr["fun"]) {
             s.authorizationControl = ac
@@ -2036,6 +2048,7 @@ public final class AnycubicLanMonitor: LanLiveMonitor, @unchecked Sendable {
         if let sm, sm > 0 {
             s.speedMode = min(2, max(0, sm - 1))
             s.reportedSpeedPercent = sm == 1 ? 50 : (sm == 3 ? 150 : 100)
+            s.speedModeReported = true
         }
         if s.state == .idle { s.progress = 0; s.elapsedSec = 0; s.remainingSec = nil }
         s.live = true

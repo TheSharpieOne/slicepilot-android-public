@@ -143,10 +143,9 @@ public enum LanStatusMerger {
             if let t = floatVal(bed["temperature"]) { s.bedTemp = t }
             if let t = floatVal(bed["target"]) { s.bedTarget = t }
         }
-        if let gm = (json["gcode_move_inf"] as? [String: Any]) ?? (json["gcode_move"] as? [String: Any]) {
-            if let mode = ModelBrowserHTTP.intValue(gm["speed_mode"]) {
-                s.speedMode = min(3, max(0, mode))
-            }
+        if let parsedMode = parseCC2SpeedMode(json: json, printStatus: ps) {
+            s.speedMode = parsedMode
+            s.speedModeReported = true
         }
         if let cz = (json["ztemperature_sensor"] as? [String: Any]) ?? (json["chamber"] as? [String: Any]) {
             if let t = floatVal(cz["temperature"]) { s.chamberTemp = t }
@@ -170,6 +169,44 @@ public enum LanStatusMerger {
         }
         s.live = true
         return s
+    }
+
+    private static func dictOrJSONString(_ raw: Any?) -> [String: Any]? {
+        if let d = raw as? [String: Any] { return d }
+        if let str = raw as? String {
+            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("{"),
+               let data = trimmed.data(using: .utf8),
+               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            {
+                return parsed
+            }
+        }
+        return nil
+    }
+
+    private static func parseCC2SpeedMode(json: [String: Any], printStatus: [String: Any]?) -> Int? {
+        if let gmRaw = dictOrJSONString(json["gcode_move_inf"]) ?? dictOrJSONString(json["gcode_move"]) {
+            let gm = dictOrJSONString(gmRaw["gcode_move_inf"])
+                ?? dictOrJSONString(gmRaw["gcode_move"])
+                ?? gmRaw
+            if let mode = ModelBrowserHTTP.intValue(gm["speed_mode"]) {
+                return min(3, max(0, mode))
+            }
+            if let sf = floatVal(gm["speed_factor"]), sf > 0 {
+                if sf < 0.75 { return 0 }
+                if sf < 1.25 { return 1 }
+                if sf < 1.75 { return 2 }
+                return 3
+            }
+        }
+        if let ps = printStatus, let mode = ModelBrowserHTTP.intValue(ps["speed_mode"]) {
+            return min(3, max(0, mode))
+        }
+        if let mode = ModelBrowserHTTP.intValue(json["speed_mode"]) {
+            return min(3, max(0, mode))
+        }
+        return nil
     }
 
     /// Merges a CC1 SDCP `Data.Status` object into `PrintStatus` (`LanPrintMonitorCC1.kt:528`).
@@ -216,6 +253,7 @@ public enum LanStatusMerger {
             if let pct = ModelBrowserHTTP.intValue(info["Progress"]) { s.progress = min(100, max(0, pct)) }
             if let spdPct = ModelBrowserHTTP.intValue(info["PrintSpeedPct"]) {
                 s.reportedSpeedPercent = max(1, spdPct)
+                s.speedModeReported = true
                 if spdPct <= 75 { s.speedMode = 0 }
                 else if spdPct <= 115 { s.speedMode = 1 }
                 else if spdPct <= 145 { s.speedMode = 2 }
@@ -594,6 +632,7 @@ public enum LanStatusMerger {
         {
             let pct = max(1, Int((Double(sf) * 100.0).rounded()))
             s.reportedSpeedPercent = pct
+            s.speedModeReported = true
             if sf < 0.75 { s.speedMode = 0 }
             else if sf < 1.25 { s.speedMode = 1 }
             else if sf < 1.75 { s.speedMode = 2 }

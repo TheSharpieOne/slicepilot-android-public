@@ -68,6 +68,20 @@ public final class CloudMqttManager: @unchecked Sendable {
         return merged
     }
 
+    /// Record a user-requested CC2 speed mode in the cached cloud status so routine MQTT deltas
+    /// that omit `gcode_move_inf` keep the chosen mode until the printer reports `speed_mode`.
+    public func applyOptimisticSpeedMode(deviceCode: String, mode: Int) {
+        guard !deviceCode.isEmpty else { return }
+        let clamped = min(3, max(0, mode))
+        lock.withLock {
+            guard var existing = printStatusMap[deviceCode] else { return }
+            existing.speedMode = clamped
+            existing.reportedSpeedPercent = nil
+            existing.speedModeReported = false
+            printStatusMap[deviceCode] = existing
+        }
+    }
+
     /// Resets any latched terminal state (`.error` / `.stopped` / `.completed`) in the live
     /// cloud status cache when starting a brand-new print job, preserving known temps/light/fans.
     public func resetForNewPrint(deviceCode: String, filename: String, totalLayers: Int, estimatedSeconds: Int?) {
@@ -221,6 +235,11 @@ public final class CloudMqttManager: @unchecked Sendable {
             } else if out.remainingSec == nil {
                 out.remainingSec = live.remainingSec
             }
+        }
+        if !snapshot.speedModeReported {
+            out.speedMode = live.speedMode
+            out.reportedSpeedPercent = live.reportedSpeedPercent
+            out.speedModeReported = live.speedModeReported
         }
         if out.lightOn == nil { out.lightOn = live.lightOn }
         out.live = true

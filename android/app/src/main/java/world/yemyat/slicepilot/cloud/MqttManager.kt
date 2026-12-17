@@ -79,6 +79,18 @@ class MqttManager {
         _printStatuses.value = HashMap(printStatusMap)
     }
 
+    /**
+     * Record a user-requested CC2 speed mode in the cached cloud status so routine MQTT deltas
+     * that omit `gcode_move_inf` keep the chosen mode until the printer reports `speed_mode`.
+     */
+    fun applyOptimisticSpeedMode(deviceCode: String, mode: Int) {
+        if (deviceCode.isBlank()) return
+        val clamped = mode.coerceIn(0, 3)
+        printStatusMap.computeIfPresent(deviceCode) { _, existing ->
+            existing.copy(speedMode = clamped, reportedSpeedPercent = null, speedModeReported = false)
+        }
+    }
+
     fun start(
         host: String,
         port: Int,
@@ -283,12 +295,16 @@ class MqttManager {
                 snapshot.state.isInProgress &&
                     live.state.isInProgress &&
                     (snapshot.filename.isBlank() || live.filename.isBlank() || snapshot.filename == live.filename)
+            val useSnapshotSpeed = snapshot.speedModeReported
             return snapshot.copy(
                 filename = snapshot.filename.ifBlank { if (sameActiveJob) live.filename else "" },
                 totalLayer = if (snapshot.totalLayer > 0) snapshot.totalLayer else if (sameActiveJob) live.totalLayer else 0,
                 currentLayer = if (sameActiveJob) maxOf(snapshot.currentLayer, live.currentLayer) else snapshot.currentLayer,
                 progress = if (sameActiveJob) maxOf(snapshot.progress, live.progress) else snapshot.progress,
                 elapsedSec = if (sameActiveJob) maxOf(snapshot.elapsedSec, live.elapsedSec) else snapshot.elapsedSec,
+                speedMode = if (useSnapshotSpeed) snapshot.speedMode else live.speedMode,
+                reportedSpeedPercent = if (useSnapshotSpeed) snapshot.reportedSpeedPercent else live.reportedSpeedPercent,
+                speedModeReported = useSnapshotSpeed || live.speedModeReported,
                 lightOn = snapshot.lightOn ?: live.lightOn,
                 live = true,
             )

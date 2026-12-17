@@ -931,6 +931,7 @@ class AppViewModel(
         backgroundShutdownJob?.cancel()
         backgroundShutdownJob = null
         printMonitorJob?.cancel()
+        clearPendingSpeedHold()
         val monitor: world.yemyat.slicepilot.cloud.PrintMonitor =
             when (protocol) {
                 world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER -> {
@@ -1011,7 +1012,7 @@ class AppViewModel(
                 if (!isActive) return@launch
                 if (ok) {
                     monitor.status.collect { incoming ->
-                        _printStatus.value = incoming?.let { applyLightHold(_printStatus.value, it) }
+                        _printStatus.value = incoming?.let { applyStatusHolds(_printStatus.value, it) }
                     }
                 } else {
                     // Print started fine, monitoring is unavailable — show "no live status"
@@ -1023,7 +1024,7 @@ class AppViewModel(
                     // The CC1 is still reconnecting: show its status once the printer answers.
                     if (isCc1) {
                         monitor.status.collect { incoming ->
-                            if (incoming != null) _printStatus.value = applyLightHold(_printStatus.value, incoming)
+                            if (incoming != null) _printStatus.value = applyStatusHolds(_printStatus.value, incoming)
                         }
                     }
                 }
@@ -1052,6 +1053,9 @@ class AppViewModel(
         }
         EventNotifier.trackEvent("print_monitor_started", mapOf("transport" to "cloud"))
         val switchingPrinter = monitoredCloudSerial != null && monitoredCloudSerial != serial
+        if (justStarted || switchingPrinter) {
+            clearPendingSpeedHold()
+        }
         if (justStarted || switchingPrinter || _printStatus.value == null) {
             _printStatus.value =
                 world.yemyat.slicepilot.cloud.PrintStatus(
@@ -1088,7 +1092,7 @@ class AppViewModel(
                 snapshot?.let {
                     if (freshEnough(it.state)) {
                         mqtt.seedPrintStatus(serial, it)
-                        _printStatus.value = applyLightHold(_printStatus.value, it)
+                        _printStatus.value = applyStatusHolds(_printStatus.value, it)
                     }
                 }
                 startMqtt()
@@ -1098,7 +1102,7 @@ class AppViewModel(
                         .filterNotNull()
                         .collect {
                             if (freshEnough(it.state)) {
-                                _printStatus.value = applyLightHold(_printStatus.value, it)
+                                _printStatus.value = applyStatusHolds(_printStatus.value, it)
                             }
                         }
                 }
@@ -1122,7 +1126,7 @@ class AppViewModel(
                         } else {
                             live
                         }
-                    _printStatus.value = applyLightHold(prev, merged)
+                    _printStatus.value = applyStatusHolds(prev, merged)
                 }
             }
     }
@@ -1357,6 +1361,7 @@ class AppViewModel(
         cloudMonitorJob = null
         cloudControlRetryJob?.cancel()
         cloudControlRetryJob = null
+        clearPendingSpeedHold()
         monitoredCloudSerial = null
         lanPrintMonitor.shutdown()
         lanPrintMonitorCc1.shutdown()
@@ -1710,10 +1715,15 @@ class AppViewModel(
         val presets = speedModePresets()
         val clamped = mode.coerceIn(0, presets.lastIndex)
         val pct = presets[clamped].second
+        val optimisticPct = if (customSpeedPercentRange() != null) pct else null
+        pendingSpeedMode = clamped
+        pendingSpeedPercent = optimisticPct
+        pendingSpeedUntilMs = android.os.SystemClock.elapsedRealtime() + 12_000L
         _printStatus.update { cur ->
             cur?.copy(
                 speedMode = clamped,
-                reportedSpeedPercent = if (customSpeedPercentRange() != null) pct else null,
+                reportedSpeedPercent = optimisticPct,
+                speedModeReported = false,
             )
         }
         EventNotifier.trackEvent(
@@ -1728,12 +1738,36 @@ class AppViewModel(
             bambuCloudMqtt.setPrintSpeed(serial, mode = clamped)
         } else {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id } ?: return
-            viewModelScope.launch {
-                val r = cloudPrint.control(cp, 1031, org.json.JSONObject().put("mode", clamped))
-                if (r is CloudResult.Err) {
-                    android.util.Log.w("AppViewModel", "set print speed failed: ${r.message}")
+            mqtt.applyOptimisticSpeedMode(cp.id, clamped)
+            speedCommandJob?.cancel()
+            speedCommandJob =
+                viewModelScope.launch {
+                    val r = cloudPrint.control(cp, 1031, org.json.JSONObject().put("mode", clamped))
+                    if (r is CloudResult.Err) {
+                        if (pendingSpeedMode == clamped) {
+                            pendingSpeedMode = null
+                            pendingSpeedPercent = null
+                        }
+                        android.util.Log.w("AppViewModel", "set print speed failed: ${r.message}")
+                        return@launch
+                    }
+                    // Give the printer a moment to apply 1031 and report `gcode_move_inf.speed_mode`,
+                    // then pull a fresh report snapshot if MQTT hasn't confirmed yet.
+                    delay(2_000)
+                    if (pendingSpeedMode != clamped) return@launch
+                    val refreshed = cloud.getReportStatus(cp.id) ?: return@launch
+                    if (refreshed.speedModeReported && refreshed.speedMode == clamped) {
+                        mqtt.seedPrintStatus(cp.id, refreshed)
+                        val prev = _printStatus.value
+                        val merged =
+                            if (prev != null && prev.live) {
+                                world.yemyat.slicepilot.cloud.MqttManager.mergeSnapshotWithLive(refreshed, prev)
+                            } else {
+                                refreshed
+                            }
+                        _printStatus.value = applyStatusHolds(prev, merged)
+                    }
                 }
-            }
         }
     }
 
@@ -1759,8 +1793,11 @@ class AppViewModel(
                     else -> 3
                 }
             }
+        pendingSpeedMode = mappedMode
+        pendingSpeedPercent = clamped
+        pendingSpeedUntilMs = android.os.SystemClock.elapsedRealtime() + 12_000L
         _printStatus.update { cur ->
-            cur?.copy(speedMode = mappedMode, reportedSpeedPercent = clamped)
+            cur?.copy(speedMode = mappedMode, reportedSpeedPercent = clamped, speedModeReported = false)
         }
         EventNotifier.trackEvent(
             "printer_speed_set",
@@ -1775,6 +1812,44 @@ class AppViewModel(
     @Volatile private var pendingLightState: Boolean? = null
     @Volatile private var pendingLightUntilMs: Long = 0L
     private var lightCommandJob: Job? = null
+
+    @Volatile private var pendingSpeedMode: Int? = null
+    @Volatile private var pendingSpeedPercent: Int? = null
+    @Volatile private var pendingSpeedUntilMs: Long = 0L
+    private var speedCommandJob: Job? = null
+
+    private fun clearPendingSpeedHold() {
+        speedCommandJob?.cancel()
+        speedCommandJob = null
+        pendingSpeedMode = null
+        pendingSpeedPercent = null
+        pendingSpeedUntilMs = 0L
+    }
+
+    /**
+     * Apply both optimistic light and print-speed holds (plus unreported-field carry-forward)
+     * before publishing an incoming status frame to the UI.
+     */
+    private fun applyStatusHolds(
+        prev: world.yemyat.slicepilot.cloud.PrintStatus?,
+        incoming: world.yemyat.slicepilot.cloud.PrintStatus,
+    ): world.yemyat.slicepilot.cloud.PrintStatus {
+        val afterLight = applyLightHold(prev, incoming)
+        val speedResult =
+            world.yemyat.slicepilot.cloud.LanPrintMonitor.applySpeedHold(
+                prev = prev,
+                incoming = afterLight,
+                pendingMode = pendingSpeedMode,
+                pendingPercent = pendingSpeedPercent,
+                pendingUntilMs = pendingSpeedUntilMs,
+                nowMs = android.os.SystemClock.elapsedRealtime(),
+            )
+        if (speedResult.clearPending) {
+            pendingSpeedMode = null
+            pendingSpeedPercent = null
+        }
+        return speedResult.status
+    }
 
     /**
      * Keep a newly-toggled case light state from flipping back when a stale 5s cloud poll
@@ -6195,6 +6270,9 @@ class AppViewModel(
         }
         EventNotifier.trackEvent("print_monitor_started", mapOf("transport" to "bambu_cloud"))
         val switchingPrinter = monitoredCloudSerial != null && monitoredCloudSerial != serial
+        if (justStarted || switchingPrinter) {
+            clearPendingSpeedHold()
+        }
         if (justStarted || switchingPrinter || _printStatus.value == null) {
             _printStatus.value =
                 world.yemyat.slicepilot.cloud.PrintStatus(
@@ -6227,7 +6305,7 @@ class AppViewModel(
                     .filterNotNull()
                     .collect { incoming ->
                         if (freshEnough(incoming.state)) {
-                            _printStatus.value = applyLightHold(_printStatus.value, incoming)
+                            _printStatus.value = applyStatusHolds(_printStatus.value, incoming)
                         }
                     }
             }

@@ -346,6 +346,18 @@ class LanPrintMonitorCreality : PrintMonitor {
             val auxFan = if (json.has("auxiliaryFanPct")) (json.optInt("auxiliaryFanPct", 0) * 255 / 100).coerceIn(0, 255) else base.auxFanSpeed
             val lightOn = if (json.has("lightSw")) json.optInt("lightSw", 0) != 0 else base.lightOn
             val speedPct = if (json.has("curFeedratePct")) json.optInt("curFeedratePct", 100).coerceAtLeast(1) else base.reportedSpeedPercent
+            val speedMode =
+                if (json.has("curFeedratePct") && speedPct != null) {
+                    when {
+                        speedPct <= 75 -> 0
+                        speedPct <= 125 -> 1
+                        speedPct <= 175 -> 2
+                        else -> 3
+                    }
+                } else {
+                    base.speedMode
+                }
+            val speedModeReported = base.speedModeReported || json.has("curFeedratePct")
 
             var objects = base.objects
             var excluded = base.excludedObjects
@@ -393,7 +405,9 @@ class LanPrintMonitorCreality : PrintMonitor {
                 auxFanSpeed = auxFan,
                 boxFanSpeed = boxFan,
                 lightOn = lightOn,
+                speedMode = speedMode,
                 reportedSpeedPercent = speedPct,
+                speedModeReported = speedModeReported,
                 objects = objects,
                 excludedObjects = excluded,
                 currentObject = currentObj,

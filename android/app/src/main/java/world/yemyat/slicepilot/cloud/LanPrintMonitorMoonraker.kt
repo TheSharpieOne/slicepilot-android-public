@@ -1408,6 +1408,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
             var bedTarget = base.bedTarget
             var speedMode = base.speedMode
             var reportedSpeedPercent = base.reportedSpeedPercent
+            var speedModeReported = base.speedModeReported
             var chamberTemp = base.chamberTemp
             var partFan = base.partFanSpeed
             var auxFan = base.auxFanSpeed
@@ -1519,6 +1520,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                     val sf = gm.optDouble("speed_factor", 1.0)
                     val pct = Math.round(sf * 100.0).toInt().coerceAtLeast(1)
                     reportedSpeedPercent = pct
+                    speedModeReported = true
                     speedMode = when {
                         sf < 0.75 -> 0
                         sf < 1.25 -> 1
@@ -1564,6 +1566,7 @@ class LanPrintMonitorMoonraker : PrintMonitor {
                 bedTarget = bedTarget,
                 speedMode = speedMode,
                 reportedSpeedPercent = reportedSpeedPercent,
+                speedModeReported = speedModeReported,
                 chamberTemp = chamberTemp,
                 partFanSpeed = partFan,
                 auxFanSpeed = auxFan,

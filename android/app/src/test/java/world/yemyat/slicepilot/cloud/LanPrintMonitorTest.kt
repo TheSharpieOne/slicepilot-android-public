@@ -472,4 +472,266 @@ class LanPrintMonitorTest {
         assertEquals(0, LanPrintMonitor.parseStartPrintErrorCode(JSONObject("""{"id":3001,"result":{"code":0}}""")))
         assertEquals(-1, LanPrintMonitor.parseStartPrintErrorCode(JSONObject("""{"id":3001}""")))
     }
+
+    @Test
+    fun parseReportStatusDataReadsGcodeMoveInfSpeedMode() {
+        val data =
+            JSONObject(
+                """
+                {
+                    "machine_status": [
+                        {"reportLinkKey": "status", "reportValue": "2"}
+                    ],
+                    "print_status": [
+                        {"reportLinkKey": "state", "reportValue": "printing"},
+                        {"reportLinkKey": "filename", "reportValue": "benchy.gcode"}
+                    ],
+                    "gcode_move_inf": [
+                        {"reportLinkKey": "speed_mode", "reportValue": "0"},
+                        {"reportLinkKey": "x", "reportValue": "42.5"}
+                    ]
+                }
+                """.trimIndent(),
+            )
+        val parsed = ElegooCloudClient.parseReportStatusData(data)!!
+        assertEquals(PrintJobState.PRINTING, parsed.state)
+        assertEquals(0, parsed.speedMode)
+        assertEquals(50, parsed.speedPercent)
+        assertEquals(true, parsed.speedModeReported)
+
+        val wrappedData =
+            JSONObject(
+                """
+                {
+                    "print_status": [
+                        {"reportLinkKey": "state", "reportValue": "printing"}
+                    ],
+                    "gcode_move_inf": [
+                        {"reportLinkKey": "gcode_move_inf", "reportValue": "{\"speed_mode\": 3, \"speed\": 12000}"}
+                    ]
+                }
+                """.trimIndent(),
+            )
+        val wrapped = ElegooCloudClient.parseReportStatusData(wrappedData)!!
+        assertEquals(3, wrapped.speedMode)
+        assertEquals(200, wrapped.speedPercent)
+        assertEquals(true, wrapped.speedModeReported)
+
+        val withoutSpeed =
+            JSONObject(
+                """
+                {
+                    "print_status": [
+                        {"reportLinkKey": "state", "reportValue": "printing"}
+                    ]
+                }
+                """.trimIndent(),
+            )
+        val noSpeed = ElegooCloudClient.parseReportStatusData(withoutSpeed)!!
+        assertEquals(1, noSpeed.speedMode)
+        assertEquals(false, noSpeed.speedModeReported)
+    }
+
+    @Test
+    fun mergePrintStatusParsesAlternateCc2SpeedShapes() {
+        val fromJsonString =
+            LanPrintMonitor.mergePrintStatus(
+                PrintStatus(),
+                JSONObject("""{"gcode_move_inf": "{\"speed_mode\": 0}"}"""),
+            )
+        assertEquals(0, fromJsonString.speedMode)
+        assertEquals(true, fromJsonString.speedModeReported)
+
+        val fromSpeedFactor =
+            LanPrintMonitor.mergePrintStatus(
+                PrintStatus(),
+                JSONObject("""{"gcode_move": {"speed_factor": 0.5}}"""),
+            )
+        assertEquals(0, fromSpeedFactor.speedMode)
+        assertEquals(true, fromSpeedFactor.speedModeReported)
+
+        val unrelatedDelta =
+            LanPrintMonitor.mergePrintStatus(
+                PrintStatus(),
+                JSONObject("""{"extruder": {"temperature": 215.0}}"""),
+            )
+        assertEquals(1, unrelatedDelta.speedMode)
+        assertEquals(false, unrelatedDelta.speedModeReported)
+    }
+
+    @Test
+    fun mergeSnapshotWithLivePreservesLiveSpeedWhenSnapshotOmitsGcodeMoveInf() {
+        val snapshotWithoutSpeed =
+            PrintStatus(
+                state = PrintJobState.PRINTING,
+                filename = "benchy.gcode",
+                progress = 20,
+                speedMode = 1,
+                speedModeReported = false,
+                live = true,
+            )
+        val liveSilent =
+            PrintStatus(
+                state = PrintJobState.PRINTING,
+                filename = "benchy.gcode",
+                progress = 21,
+                speedMode = 0,
+                speedModeReported = true,
+                live = true,
+            )
+        val merged = MqttManager.mergeSnapshotWithLive(snapshot = snapshotWithoutSpeed, live = liveSilent)
+        assertEquals(0, merged.speedMode)
+        assertEquals(50, merged.speedPercent)
+        assertEquals(true, merged.speedModeReported)
+
+        val snapshotWithSport = snapshotWithoutSpeed.copy(speedMode = 2, speedModeReported = true)
+        val updated = MqttManager.mergeSnapshotWithLive(snapshot = snapshotWithSport, live = liveSilent)
+        assertEquals(2, updated.speedMode)
+        assertEquals(true, updated.speedModeReported)
+    }
+
+    @Test
+    fun applySpeedHoldPreventsInstantSnapBackAndAcceptsConfirmation() {
+        val optimisticSilent = PrintStatus(state = PrintJobState.PRINTING, speedMode = 0, speedModeReported = false, live = true)
+        val staleBalancedDelta = PrintStatus(state = PrintJobState.PRINTING, speedMode = 1, speedModeReported = true, live = true)
+
+        // Stale in-flight delta arriving 200 ms after clicking Silent must stay Silent.
+        val held =
+            LanPrintMonitor.applySpeedHold(
+                prev = optimisticSilent,
+                incoming = staleBalancedDelta,
+                pendingMode = 0,
+                pendingPercent = null,
+                pendingUntilMs = 12_000L,
+                nowMs = 200L,
+            )
+        assertEquals(0, held.status.speedMode)
+        assertEquals(false, held.clearPending)
+
+        // Unreported delta does not prematurely clear the hold.
+        val unreportedDelta = PrintStatus(state = PrintJobState.PRINTING, speedMode = 0, speedModeReported = false, live = true)
+        val stillHolding =
+            LanPrintMonitor.applySpeedHold(
+                prev = held.status,
+                incoming = unreportedDelta,
+                pendingMode = 0,
+                pendingPercent = null,
+                pendingUntilMs = 12_000L,
+                nowMs = 500L,
+            )
+        assertEquals(0, stillHolding.status.speedMode)
+        assertEquals(false, stillHolding.clearPending)
+
+        // Printer confirms Silent -> hold clears.
+        val confirmedSilent = PrintStatus(state = PrintJobState.PRINTING, speedMode = 0, speedModeReported = true, live = true)
+        val confirmed =
+            LanPrintMonitor.applySpeedHold(
+                prev = stillHolding.status,
+                incoming = confirmedSilent,
+                pendingMode = 0,
+                pendingPercent = null,
+                pendingUntilMs = 12_000L,
+                nowMs = 1_200L,
+            )
+        assertEquals(0, confirmed.status.speedMode)
+        assertEquals(true, confirmed.status.speedModeReported)
+        assertEquals(true, confirmed.clearPending)
+
+        // Subsequent touchscreen change to Sport updates immediately once hold is cleared.
+        val touchscreenSport = PrintStatus(state = PrintJobState.PRINTING, speedMode = 2, speedModeReported = true, live = true)
+        val afterTouchscreen =
+            LanPrintMonitor.applySpeedHold(
+                prev = confirmed.status,
+                incoming = touchscreenSport,
+                pendingMode = null,
+                pendingPercent = null,
+                pendingUntilMs = 0L,
+                nowMs = 5_000L,
+            )
+        assertEquals(2, afterTouchscreen.status.speedMode)
+        assertEquals(false, afterTouchscreen.clearPending)
+
+        // Subsequent snapshot omitting speed carries forward Sport instead of resetting to Balanced.
+        val snapshotNoSpeed = PrintStatus(state = PrintJobState.PRINTING, speedMode = 1, speedModeReported = false, live = true)
+        val carried =
+            LanPrintMonitor.applySpeedHold(
+                prev = afterTouchscreen.status,
+                incoming = snapshotNoSpeed,
+                pendingMode = null,
+                pendingPercent = null,
+                pendingUntilMs = 0L,
+                nowMs = 10_000L,
+            )
+        assertEquals(2, carried.status.speedMode)
+        assertEquals(true, carried.status.speedModeReported)
+
+        // Even if firmware never reports speed_mode and the hold expires, Silent is preserved.
+        val expiredNoSpeed =
+            LanPrintMonitor.applySpeedHold(
+                prev = optimisticSilent,
+                incoming = snapshotNoSpeed,
+                pendingMode = 0,
+                pendingPercent = null,
+                pendingUntilMs = 12_000L,
+                nowMs = 15_000L,
+            )
+        assertEquals(0, expiredNoSpeed.status.speedMode)
+        assertEquals(true, expiredNoSpeed.clearPending)
+    }
+
+    @Test
+    fun lanMonitorSetPrintSpeedKeepsOptimisticModeAcrossRoutineDeltas() {
+        val monitor = LanPrintMonitor()
+        monitor.handlePayload(
+            """
+            {
+                "id": 1002,
+                "method": 1002,
+                "result": {
+                    "print_status": {"state": "printing", "filename": "cube.gcode", "progress": 10},
+                    "gcode_move_inf": {"speed_mode": 1}
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(1, monitor.status.value?.speedMode)
+        assertEquals(true, monitor.status.value?.speedModeReported)
+
+        // User selects Silent -> cached monitor status flips optimistically without marking confirmed.
+        monitor.setPrintSpeed(mode = 0)
+        assertEquals(0, monitor.status.value?.speedMode)
+        assertEquals(false, monitor.status.value?.speedModeReported)
+
+        // Routine 6000 delta without gcode_move_inf must NOT snap monitor status back to Balanced.
+        monitor.handlePayload(
+            """
+            {
+                "id": 42,
+                "method": 6000,
+                "result": {
+                    "extruder": {"temperature": 218.5},
+                    "print_status": {"progress": 11}
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(0, monitor.status.value?.speedMode)
+        assertEquals(false, monitor.status.value?.speedModeReported)
+
+        // Confirmation from printer marks speedModeReported = true.
+        monitor.handlePayload(
+            """
+            {
+                "id": 43,
+                "method": 6000,
+                "result": {
+                    "gcode_move_inf": {"speed_mode": 0}
+                }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(0, monitor.status.value?.speedMode)
+        assertEquals(true, monitor.status.value?.speedModeReported)
+        monitor.shutdown()
+    }
 }

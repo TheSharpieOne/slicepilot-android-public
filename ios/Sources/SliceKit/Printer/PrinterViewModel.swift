@@ -89,6 +89,8 @@ public final class PrinterViewModel: ObservableObject {
     @Published public var scanningLan: Bool = false
 
     private var pendingLight: (state: Bool, until: ContinuousClock.Instant)?
+    private var pendingSpeed: (mode: Int, percent: Int?, until: ContinuousClock.Instant)?
+    private var speedCommandTask: Task<Void, Never>?
     private var justStartedPrintUntil: Date? = nil
     private var remainingTimeEstimator = RemainingTimeEstimator()
     private var cameraClaimants: Set<CameraSurface> = []
@@ -174,6 +176,9 @@ public final class PrinterViewModel: ObservableObject {
         watchTask?.cancel()
         watchTask = nil
         watchingPrinterId = nil
+        speedCommandTask?.cancel()
+        speedCommandTask = nil
+        pendingSpeed = nil
         activeLanMonitor?.shutdown()
         activeLanMonitor = nil
     }
@@ -2086,9 +2091,12 @@ public final class PrinterViewModel: ObservableObject {
         let presets = speedModePresets()
         let clamped = min(presets.count - 1, max(0, mode))
         let pct = presets[clamped].percent
+        let optimisticPct: Int? = customSpeedPercentRange() != nil ? pct : nil
+        pendingSpeed = (clamped, optimisticPct, ContinuousClock.now + .seconds(12))
         if var status = printStatus {
             status.speedMode = clamped
-            status.reportedSpeedPercent = customSpeedPercentRange() != nil ? pct : nil
+            status.reportedSpeedPercent = optimisticPct
+            status.speedModeReported = false
             printStatus = status
         }
         if demoMode { return }
@@ -2108,12 +2116,34 @@ public final class PrinterViewModel: ObservableObject {
                     bambuCloudMqtt.setPrintSpeed(serial: serial, mode: clamped)
                     return
                 }
+                cloudMqtt.applyOptimisticSpeedMode(deviceCode: serial, mode: clamped)
                 let payload = Self.encodeJSON(["mode": clamped])
                 let rtm = cloudRtm
-                Task {
+                speedCommandTask?.cancel()
+                speedCommandTask = Task { [weak self] in
                     let res = await rtm.control(serial: serial, method: 1031, paramsJSON: payload)
                     if case .failure(let err) = res {
+                        await MainActor.run {
+                            if self?.pendingSpeed?.mode == clamped {
+                                self?.pendingSpeed = nil
+                            }
+                        }
                         print("CloudRtm: setPrintSpeedMode failed: \(err.localizedDescription)")
+                        return
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                    guard let self, !Task.isCancelled else { return }
+                    let stillPending = await MainActor.run { self.pendingSpeed?.mode == clamped }
+                    guard stillPending else { return }
+                    if let refreshed = await self.cloudClient.getReportStatus(deviceCode: serial),
+                       refreshed.speedModeReported,
+                       refreshed.speedMode == clamped
+                    {
+                        let merged = self.cloudMqtt.seedPrintStatus(deviceCode: serial, snapshot: refreshed)
+                        await MainActor.run {
+                            guard self.selectedPrinter?.id == printer.id else { return }
+                            self.printStatus = self.applyIncomingStatus(merged)
+                        }
                     }
                 }
             }
@@ -2135,9 +2165,11 @@ public final class PrinterViewModel: ObservableObject {
             else if clamped <= 175 { mappedMode = 2 }
             else { mappedMode = 3 }
         }
+        pendingSpeed = (mappedMode, clamped, ContinuousClock.now + .seconds(12))
         if var status = printStatus {
             status.speedMode = mappedMode
             status.reportedSpeedPercent = clamped
+            status.speedModeReported = false
             printStatus = status
         }
         if demoMode { return }
@@ -2244,9 +2276,10 @@ public final class PrinterViewModel: ObservableObject {
     }
 
     private func applyIncomingStatus(_ incoming: PrintStatus, applyGrace: Bool = true) -> PrintStatus {
-        let held = applyGrace
+        let afterLightAndGrace = applyGrace
             ? applyGraceAndLightHold(prev: printStatus, incoming: incoming)
             : applyLightHold(prev: printStatus, incoming: incoming)
+        let held = applySpeedHold(prev: printStatus, incoming: afterLightAndGrace)
         return remainingTimeEstimator.smooth(held)
     }
 
@@ -2283,6 +2316,34 @@ public final class PrinterViewModel: ObservableObject {
         if incoming.lightOn == nil, let previous = prev?.lightOn {
             var carried = incoming
             carried.lightOn = previous
+            return carried
+        }
+        return incoming
+    }
+
+    public func applySpeedHold(prev: PrintStatus?, incoming: PrintStatus) -> PrintStatus {
+        if let pending = pendingSpeed {
+            let confirmed = incoming.speedModeReported
+                && incoming.speedMode == pending.mode
+                && (pending.percent == nil || incoming.reportedSpeedPercent == pending.percent)
+            if confirmed {
+                pendingSpeed = nil
+                return incoming
+            }
+            if ContinuousClock.now < pending.until {
+                var held = incoming
+                held.speedMode = pending.mode
+                held.reportedSpeedPercent = pending.percent
+                held.speedModeReported = false
+                return held
+            }
+            pendingSpeed = nil
+        }
+        if !incoming.speedModeReported, let prev {
+            var carried = incoming
+            carried.speedMode = prev.speedMode
+            carried.reportedSpeedPercent = prev.reportedSpeedPercent
+            carried.speedModeReported = prev.speedModeReported
             return carried
         }
         return incoming

@@ -266,6 +266,7 @@ class LanPrintMonitorPrusaLink : PrintMonitor {
             var bedTemp = base.bedTemp
             var bedTarget = base.bedTarget
             var reportedSpeed = base.reportedSpeedPercent
+            var speedModeReported = base.speedModeReported
 
             statusJson.optJSONObject("printer")?.let { p ->
                 val raw = p.optString("state", "").uppercase()
@@ -285,7 +286,10 @@ class LanPrintMonitorPrusaLink : PrintMonitor {
                 if (p.has("target_bed") && !p.isNull("target_bed")) bedTarget = p.optDouble("target_bed").toFloat()
                 if (p.has("speed") && !p.isNull("speed")) {
                     val spd = p.optInt("speed", 0)
-                    if (spd > 0) reportedSpeed = spd
+                    if (spd > 0) {
+                        reportedSpeed = spd
+                        speedModeReported = true
+                    }
                 }
             }
 
@@ -323,6 +327,7 @@ class LanPrintMonitorPrusaLink : PrintMonitor {
                 bedTemp = bedTemp,
                 bedTarget = bedTarget,
                 reportedSpeedPercent = reportedSpeed,
+                speedModeReported = speedModeReported,
                 live = true,
             )
         }

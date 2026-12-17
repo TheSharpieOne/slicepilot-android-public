@@ -440,6 +440,7 @@ class LanPrintMonitorAnycubic : PrintMonitor {
             var lightOn = base.lightOn
             var speedMode = base.speedMode
             var reportedSpeed = base.reportedSpeedPercent
+            var speedModeReported = base.speedModeReported
 
             val rawState = (data.optString("state", "").ifBlank { data.optJSONObject("project")?.optString("state", "").orEmpty() }).lowercase()
             val mapped = when (rawState) {
@@ -489,6 +490,7 @@ class LanPrintMonitorAnycubic : PrintMonitor {
                 ?: proj.optJSONObject("settings")?.optInt("print_speed_mode", -1)?.takeIf { it > 0 }
             if (sm != null) {
                 speedMode = (sm - 1).coerceIn(0, 2)
+                speedModeReported = true
                 reportedSpeed = when (sm) {
                     1 -> 50
                     3 -> 150
@@ -514,6 +516,7 @@ class LanPrintMonitorAnycubic : PrintMonitor {
                 lightOn = lightOn,
                 speedMode = speedMode,
                 reportedSpeedPercent = reportedSpeed,
+                speedModeReported = speedModeReported,
                 isLeveling = rawState == "leveling",
                 live = true,
             )

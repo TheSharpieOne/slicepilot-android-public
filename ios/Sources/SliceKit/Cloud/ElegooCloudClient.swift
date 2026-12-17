@@ -652,14 +652,32 @@ public final class ElegooCloudClient: @unchecked Sendable {
         ), Self.isSuccess(json), let data = json["data"] as? [String: Any] else {
             return nil
         }
+        return Self.parseReportStatusData(data)
+    }
+
+    public static func parseReportStatusData(_ data: [String: Any]) -> PrintStatus? {
         var flattened: [String: Any] = [:]
-        for section in ["machine_status", "print_status", "extruder", "heater_bed", "ztemperature_sensor", "fans", "led"] {
+        for section in [
+            "machine_status",
+            "print_status",
+            "extruder",
+            "heater_bed",
+            "ztemperature_sensor",
+            "fans",
+            "led",
+            "gcode_move_inf",
+            "gcode_move",
+        ] {
+            if let direct = data[section] as? [String: Any] {
+                if !direct.isEmpty { flattened[section] = direct }
+                continue
+            }
             guard let arr = data[section] as? [[String: Any]] else { continue }
             var obj: [String: Any] = [:]
             for e in arr {
                 guard let key = ModelBrowserHTTP.stringValue(e["reportLinkKey"]) else { continue }
                 var val: Any = e["reportValue"] ?? NSNull()
-                if let str = val as? String, str.hasPrefix("{"),
+                if let str = val as? String, str.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{"),
                    let nested = try? JSONSerialization.jsonObject(with: Data(str.utf8)) as? [String: Any]
                 {
                     val = nested

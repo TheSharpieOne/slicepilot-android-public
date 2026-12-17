@@ -166,6 +166,8 @@ data class PrintStatus(
     val speedMode: Int = 1,
     /** Exact speed percentage reported by Moonraker (`speed_factor`) or CC1 (`PrintSpeedPct`); null on CC2. */
     val reportedSpeedPercent: Int? = null,
+    /** True once a status payload from the printer has explicitly reported print speed. */
+    val speedModeReported: Boolean = false,
     /** Enclosure (chamber) temperature from `ztemperature_sensor` (°C); 0 until seen. */
     val chamberTemp: Float = 0f,
     /** Fan PWM 0-255 from `fans.<name>.speed`; -1 = never reported. */
@@ -823,9 +825,16 @@ class LanPrintMonitor : PrintMonitor {
         publishMethod(1030, JSONObject().put(target, speed.coerceIn(0, 255)))
     }
 
+    private var speedRetryJob: Job? = null
+
     /**
      * Method 1031 SET_PRINT_SPEED: discrete CC2 speed mode (`0`=Silent 50%, `1`=Balanced 100%,
      * `2`=Sport 150%, `3`=Ludicrous 200%; verified against `CC2_PROTOCOL.md`).
+     *
+     * Updates the cached status optimistically (leaving [PrintStatus.speedModeReported] false
+     * until the printer confirms) so intervening 1 Hz deltas that omit `gcode_move_inf` never
+     * snap the UI back to Balanced, and requests a full status (`1002`) shortly afterward so
+     * firmware that does not emit `speed_mode` in `6000` deltas still confirms the new mode.
      */
     override fun setPrintSpeed(
         mode: Int,
@@ -842,7 +851,28 @@ class LanPrintMonitor : PrintMonitor {
             } else {
                 mode.coerceIn(0, 3)
             }
+        updateStatus { it.copy(speedMode = resolvedMode, reportedSpeedPercent = null, speedModeReported = false) }
         publishMethod(1031, JSONObject().put("mode", resolvedMode))
+        speedRetryJob?.cancel()
+        speedRetryJob =
+            scope.launch {
+                val confirmedQuickly =
+                    withTimeoutOrNull(1_000) {
+                        status.first { it?.speedModeReported == true && it.speedMode == resolvedMode }
+                        true
+                    } ?: false
+                if (confirmedQuickly) return@launch
+                requestStatus()
+                val confirmedAfterPoll =
+                    withTimeoutOrNull(2_500) {
+                        status.first { it?.speedModeReported == true && it.speedMode == resolvedMode }
+                        true
+                    } ?: false
+                if (confirmedAfterPoll) return@launch
+                Log.i(TAG, "speed_mode=$resolvedMode not confirmed yet, resending method 1031")
+                publishMethod(1031, JSONObject().put("mode", resolvedMode))
+                requestStatus()
+            }
     }
 
     private var lightRetryJob: Job? = null
@@ -960,10 +990,12 @@ class LanPrintMonitor : PrintMonitor {
         heartbeatJob?.cancel()
         pollJob?.cancel()
         lightRetryJob?.cancel()
+        speedRetryJob?.cancel()
         controlRetryJob?.cancel()
         heartbeatJob = null
         pollJob = null
         lightRetryJob = null
+        speedRetryJob = null
         controlRetryJob = null
         try {
             client?.disconnect()
@@ -1179,8 +1211,8 @@ class LanPrintMonitor : PrintMonitor {
                 if (bed.has("target")) s = s.copy(bedTarget = bed.optDouble("target", s.bedTarget.toDouble()).toFloat())
             }
             // "gcode_move_inf" on stock firmware, "gcode_move" on some variants.
-            (json.optJSONObject("gcode_move_inf") ?: json.optJSONObject("gcode_move"))?.let { gm ->
-                if (gm.has("speed_mode")) s = s.copy(speedMode = gm.optInt("speed_mode", s.speedMode).coerceIn(0, 3))
+            parseSpeedMode(json, ps)?.let { parsedMode ->
+                s = s.copy(speedMode = parsedMode, speedModeReported = true)
             }
             // Enclosure temperature; the field is `ztemperature_sensor` on stock firmware.
             (json.optJSONObject("ztemperature_sensor") ?: json.optJSONObject("chamber"))?.let { cz ->
@@ -1217,6 +1249,151 @@ class LanPrintMonitor : PrintMonitor {
             // observed progress, keeping the longer of the two: it self-corrects as the print
             // proceeds and only the printer knows the endgame (tower, purge, cooling moves).
             return blendRemainingEstimate(s.copy(live = true))
+        }
+
+        /**
+         * Result of applying a pending user speed hold / unreported-speed carry-forward.
+         * [clearPending] is true when the printer has confirmed the requested speed or the hold expired.
+         */
+        data class SpeedHoldResult(
+            val status: PrintStatus,
+            val clearPending: Boolean,
+        )
+
+        /**
+         * Keep a newly-selected print speed from snapping back when an in-flight MQTT delta
+         * or stale cloud poll arrives before the printer reports the new `speed_mode`, and
+         * carry forward the last known speed when an incoming frame omits speed completely.
+         */
+        fun applySpeedHold(
+            prev: PrintStatus?,
+            incoming: PrintStatus,
+            pendingMode: Int?,
+            pendingPercent: Int?,
+            pendingUntilMs: Long,
+            nowMs: Long,
+        ): SpeedHoldResult {
+            if (pendingMode != null) {
+                val confirmed =
+                    incoming.speedModeReported &&
+                        incoming.speedMode == pendingMode &&
+                        (pendingPercent == null || incoming.reportedSpeedPercent == pendingPercent)
+                if (confirmed) {
+                    return SpeedHoldResult(incoming, clearPending = true)
+                }
+                if (nowMs < pendingUntilMs) {
+                    return SpeedHoldResult(
+                        incoming.copy(
+                            speedMode = pendingMode,
+                            reportedSpeedPercent = pendingPercent,
+                            speedModeReported = false,
+                        ),
+                        clearPending = false,
+                    )
+                }
+                val resolved =
+                    if (!incoming.speedModeReported && prev != null) {
+                        incoming.copy(
+                            speedMode = prev.speedMode,
+                            reportedSpeedPercent = prev.reportedSpeedPercent,
+                            speedModeReported = prev.speedModeReported,
+                        )
+                    } else {
+                        incoming
+                    }
+                return SpeedHoldResult(resolved, clearPending = true)
+            }
+            val resolved =
+                if (!incoming.speedModeReported && prev != null) {
+                    incoming.copy(
+                        speedMode = prev.speedMode,
+                        reportedSpeedPercent = prev.reportedSpeedPercent,
+                        speedModeReported = prev.speedModeReported,
+                    )
+                } else {
+                    incoming
+                }
+            return SpeedHoldResult(resolved, clearPending = false)
+        }
+
+        private fun optJsonObjectOrString(
+            parent: JSONObject,
+            key: String,
+        ): JSONObject? {
+            if (!parent.has(key) || parent.isNull(key)) return null
+            return when (val v = parent.opt(key)) {
+                is JSONObject -> v
+                is String ->
+                    if (v.trimStart().startsWith("{")) {
+                        try {
+                            JSONObject(v)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                else -> null
+            }
+        }
+
+        private fun parseJsonInt(
+            obj: JSONObject,
+            key: String,
+        ): Int? {
+            if (!obj.has(key) || obj.isNull(key)) return null
+            return when (val v = obj.opt(key)) {
+                is Number -> v.toInt()
+                is String -> {
+                    val trimmed = v.trim()
+                    trimmed.toIntOrNull() ?: trimmed.toDoubleOrNull()?.toInt()
+                }
+                else -> null
+            }
+        }
+
+        private fun parseJsonDouble(
+            obj: JSONObject,
+            key: String,
+        ): Double? {
+            if (!obj.has(key) || obj.isNull(key)) return null
+            return when (val v = obj.opt(key)) {
+                is Number -> v.toDouble()
+                is String -> v.trim().toDoubleOrNull()
+                else -> null
+            }
+        }
+
+        /**
+         * Extract CC2 discrete speed mode (`0`=Silent, `1`=Balanced, `2`=Sport, `3`=Ludicrous)
+         * from `gcode_move_inf` / `gcode_move` (direct, JSON-string, or cloud-wrapped), falling
+         * back to `speed_factor`, `print_status.speed_mode`, or top-level `speed_mode`.
+         */
+        private fun parseSpeedMode(
+            json: JSONObject,
+            printStatus: JSONObject?,
+        ): Int? {
+            val gmRaw = optJsonObjectOrString(json, "gcode_move_inf") ?: optJsonObjectOrString(json, "gcode_move")
+            if (gmRaw != null) {
+                val gm =
+                    optJsonObjectOrString(gmRaw, "gcode_move_inf")
+                        ?: optJsonObjectOrString(gmRaw, "gcode_move")
+                        ?: gmRaw
+                parseJsonInt(gm, "speed_mode")?.let { return it.coerceIn(0, 3) }
+                parseJsonDouble(gm, "speed_factor")?.takeIf { it > 0.0 }?.let { sf ->
+                    return when {
+                        sf < 0.75 -> 0
+                        sf < 1.25 -> 1
+                        sf < 1.75 -> 2
+                        else -> 3
+                    }
+                }
+            }
+            printStatus?.let { ps ->
+                parseJsonInt(ps, "speed_mode")?.let { return it.coerceIn(0, 3) }
+            }
+            parseJsonInt(json, "speed_mode")?.let { return it.coerceIn(0, 3) }
+            return null
         }
 
         private fun blendRemainingEstimate(s: PrintStatus): PrintStatus {

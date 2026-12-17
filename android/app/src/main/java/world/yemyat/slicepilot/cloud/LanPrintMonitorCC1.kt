@@ -799,7 +799,7 @@ class LanPrintMonitorCC1 : PrintMonitor {
                         pct <= 145 -> 2
                         else -> 3
                     }
-                    s = s.copy(speedMode = mode, reportedSpeedPercent = pct.coerceAtLeast(1))
+                    s = s.copy(speedMode = mode, reportedSpeedPercent = pct.coerceAtLeast(1), speedModeReported = true)
                 }
                 if (info.has("Status")) {
                     val code = info.optInt("Status", -1)
