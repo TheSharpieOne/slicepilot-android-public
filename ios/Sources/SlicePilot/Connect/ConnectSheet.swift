@@ -14,6 +14,11 @@ import SwiftUI
 private let elegooTermsURL = URL(string: "https://www.elegoo.com/pages/terms-of-service")!
 private let elegooPrivacyURL = URL(string: "https://www.elegoo.com/pages/privacy-policy")!
 
+private enum CloudSignInProvider: Hashable {
+    case elegoo
+    case bambu
+}
+
 struct ConnectSheet: View {
     @ObservedObject var home: HomeViewModel
     @ObservedObject var printerVM: PrinterViewModel
@@ -22,7 +27,7 @@ struct ConnectSheet: View {
     @Environment(\.appColorScheme) private var colors
 
     @State private var selectedTab: Int = 0  // 0 = Cloud, 1 = Local Network
-    @State private var selectedCloudBrand: Int = 0  // 0 = Elegoo, 1 = Bambu Lab
+    @State private var activeSignInProvider: CloudSignInProvider? = nil
     @State private var loginMethod: Int = 0  // 0 = Password, 1 = Email code
     @State private var email: String = ""
     @State private var password: String = ""
@@ -70,39 +75,39 @@ struct ConnectSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.md) {
-                if let connected = printerVM.selectedPrinter {
-                    connectedHeader(connected)
-                    Divider().overlay(colors.outlineVariant.opacity(0.6))
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Connect your printer")
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(colors.onSurface)
-                        Text("Connect your printer over Cloud (Elegoo or Bambu Lab) or local Wi-Fi.")
-                            .font(.system(size: 14))
-                            .foregroundStyle(colors.onSurfaceVariant)
+                if let provider = activeSignInProvider {
+                    switch provider {
+                    case .elegoo:
+                        elegooSignInView
+                    case .bambu:
+                        bambuSignInView
                     }
-                }
-
-                SegmentedControl(
-                    options: ["Cloud", "Local Network"],
-                    selectedIndex: selectedTab,
-                    onSelect: { selectedTab = $0 }
-                )
-
-                if selectedTab == 0 {
-                    SegmentedControl(
-                        options: ["Elegoo", "Bambu Lab"],
-                        selectedIndex: selectedCloudBrand,
-                        onSelect: { selectedCloudBrand = $0 }
-                    )
-                    if selectedCloudBrand == 1 {
-                        bambuCloudSection
+                } else {
+                    if let connected = printerVM.selectedPrinter {
+                        connectedHeader(connected)
+                        Divider().overlay(colors.outlineVariant.opacity(0.6))
                     } else {
-                        cloudSection
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Connect your printer")
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(colors.onSurface)
+                            Text("Connect over a cloud account or directly on your local Wi-Fi.")
+                                .font(.system(size: 14))
+                                .foregroundStyle(colors.onSurfaceVariant)
+                        }
                     }
-                } else {
-                    localNetworkSection
+
+                    SegmentedControl(
+                        options: ["Cloud", "Local Network"],
+                        selectedIndex: selectedTab,
+                        onSelect: { selectedTab = $0 }
+                    )
+
+                    if selectedTab == 0 {
+                        cloudAccountsOverview
+                    } else {
+                        localNetworkSection
+                    }
                 }
 
                 Spacer().frame(height: Space.md)
@@ -113,7 +118,6 @@ struct ConnectSheet: View {
         .background(colors.surface)
         .onAppear {
             selectedTab = printerVM.selectedPrinter?.isLocal == true ? 1 : 0
-            selectedCloudBrand = printerVM.selectedPrinter?.isBambuCloud == true ? 1 : 0
             if email.isEmpty && !printerVM.cloudEmail.isEmpty {
                 email = printerVM.cloudEmail
             }
@@ -121,6 +125,16 @@ struct ConnectSheet: View {
                 bambuEmail = printerVM.bambuCloud.email
             }
             printerVM.syncBambuAuthFromDefaults()
+        }
+        .onChange(of: printerVM.cloudLoggedIn) { _, logged in
+            if logged && activeSignInProvider == .elegoo {
+                activeSignInProvider = nil
+            }
+        }
+        .onChange(of: printerVM.bambuCloudLoggedIn) { _, logged in
+            if logged && activeSignInProvider == .bambu {
+                activeSignInProvider = nil
+            }
         }
         .onChange(of: printerVM.bambuCloudNeedsWebChallenge) { _, needs in
             if needs {
@@ -254,49 +268,282 @@ struct ConnectSheet: View {
         }
     }
 
-    // MARK: - Cloud section (`ConnectSheet.kt:534`)
+    // MARK: - Cloud Accounts Overview (provider cards -> focused sign-in)
 
-    private var cloudSection: some View {
-        let canSignIn: Bool = {
-            let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedEmail.isEmpty else { return false }
-            if loginMethod == 0 { return !password.isEmpty }
-            return emailCode.count == 6
-        }()
+    private var cloudAccountsOverview: some View {
+        let elegooSignedIn = printerVM.demoMode || printerVM.cloudLoggedIn
+        let bambuSignedIn = printerVM.bambuCloudLoggedIn
 
-        return VStack(alignment: .leading, spacing: Space.sm) {
-            if printerVM.demoMode {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Demo account")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(colors.onSurface)
-                        Text("Demo mode — printing is simulated")
-                            .font(.system(size: 12))
-                            .foregroundStyle(colors.onSurfaceVariant)
+        return VStack(alignment: .leading, spacing: 12) {
+            // ---- Elegoo Cloud account card ----
+            cloudProviderCard(
+                monogram: "E",
+                title: "Elegoo Cloud",
+                subtitle: printerVM.demoMode
+                    ? "Demo mode — printing is simulated"
+                    : (printerVM.cloudLoggedIn
+                        ? (printerVM.cloudEmail.isEmpty ? "Signed in" : printerVM.cloudEmail)
+                        : "Centauri Carbon & Elegoo cloud printers"),
+                signedIn: elegooSignedIn,
+                onSignIn: { activeSignInProvider = .elegoo },
+                headerActions: {
+                    if printerVM.cloudLoggedIn && !printerVM.demoMode {
+                        Button {
+                            showAddPrinter = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(colors.primary)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add Elegoo printer")
+
+                        Button {
+                            Task { await printerVM.refreshCloudPrinters() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(colors.onSurfaceVariant)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Refresh Elegoo printers")
                     }
-                    Spacer()
                 }
+            ) {
+                if printerVM.demoMode {
+                    Button {
+                        printerVM.clearSelectedPrinter()
+                    } label: {
+                        Label("Exit demo", systemImage: "icloud.slash")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(colors.primary)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    if printerVM.cloudPrinters.isEmpty {
+                        Text("No printers bound to this account yet.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(colors.onSurfaceVariant)
+                        BrandButton(
+                            text: "Add printer (PIN / QR)",
+                            onClick: { showAddPrinter = true },
+                            role: .Secondary,
+                            icon: "qrcode.viewfinder",
+                            height: ButtonSize.Small,
+                            fullWidth: true
+                        )
+                    } else {
+                        VStack(spacing: 8) {
+                            ForEach(printerVM.cloudPrinters) { cp in
+                                let isSelected = printerVM.selectedPrinter.map { !$0.isLocal && !$0.isBambuCloud && $0.id == cp.id } ?? false
+                                Button {
+                                    printerVM.selectPrinter(cp.toConnectedPrinter())
+                                    onDismiss()
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "icloud.fill")
+                                            .foregroundStyle(cp.online ? colors.primary : colors.onSurfaceVariant)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(cp.name.isEmpty ? cp.model : cp.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(colors.onSurface)
+                                            Text("\(cp.model) · \(cp.online ? "Online" : "Offline")")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(colors.onSurfaceVariant)
+                                        }
+                                        Spacer()
+                                        if isSelected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(colors.primary)
+                                        }
+                                    }
+                                    .padding(12)
+                                    .background(
+                                        isSelected ? colors.primaryContainer : colors.surface,
+                                        in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                                            .strokeBorder(
+                                                isSelected ? colors.primary : colors.outlineVariant.opacity(0.5),
+                                                lineWidth: isSelected ? 1.5 : 1
+                                            )
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Button {
+                            printerVM.cloudLogout()
+                        } label: {
+                            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(colors.error)
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        if !printerVM.cloudPrinters.isEmpty {
+                            Button {
+                                showAddPrinter = true
+                            } label: {
+                                Label("Add printer", systemImage: "plus")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(colors.primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            }
+
+            // ---- Bambu Lab Cloud account card ----
+            let regionLabel = printerVM.bambuCloudRegion == BambuCloudClient.regionChina ? "China" : "Global"
+            let bambuSubtitle: String = {
+                if bambuSignedIn {
+                    let user = printerVM.bambuCloudUser.isEmpty ? "Bambu Lab account" : printerVM.bambuCloudUser
+                    return "\(user) · \(regionLabel)\(printerVM.bambuCloudMqttConnected ? " · Live" : "")"
+                }
+                return "X1, P1, A1, P2S & H2D cloud printers"
+            }()
+
+            cloudProviderCard(
+                monogram: "B",
+                title: "Bambu Lab Cloud",
+                subtitle: bambuSubtitle,
+                signedIn: bambuSignedIn,
+                onSignIn: { activeSignInProvider = .bambu },
+                headerActions: {
+                    if bambuSignedIn {
+                        Button {
+                            Task { await printerVM.refreshBambuPrinters() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(colors.onSurfaceVariant)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Refresh Bambu printers")
+                    }
+                }
+            ) {
+                if let err = printerVM.bambuCloudError, !err.isEmpty {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(colors.error)
+                }
+
+                if printerVM.bambuCloudPrinters.isEmpty {
+                    Text("No printers found in your Bambu Lab account yet. Bind your printer in Bambu Handy or Bambu Studio, then tap Refresh.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(printerVM.bambuCloudPrinters) { cp in
+                            let isSelected = printerVM.selectedPrinter?.isBambuCloud == true && printerVM.selectedPrinter?.id == cp.id
+                            let filament = printerVM.filaments[cp.id]
+                            Button {
+                                printerVM.selectPrinter(cp.toConnectedPrinter())
+                                onDismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "icloud.fill")
+                                            .foregroundStyle(cp.online ? colors.primary : colors.onSurfaceVariant)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(cp.name.isEmpty ? cp.model : cp.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(colors.onSurface)
+                                            Text("\(cp.model) · \(cp.online ? "Online" : "Offline")")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(colors.onSurfaceVariant)
+                                        }
+                                        Spacer()
+                                        if isSelected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(colors.primary)
+                                        }
+                                    }
+                                    if cp.online, let filament, filament.present, !filament.trays.isEmpty {
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 10) {
+                                                ForEach(Array(filament.trays.enumerated()), id: \.offset) { _, tray in
+                                                    HStack(spacing: 5) {
+                                                        Circle()
+                                                            .fill(Color(hex: tray.colorHex ?? "") ?? colors.outline)
+                                                            .frame(width: 12, height: 12)
+                                                            .overlay(Circle().strokeBorder(colors.outlineVariant, lineWidth: 0.75))
+                                                        Text(tray.type.isEmpty ? tray.name : tray.type)
+                                                            .font(.system(size: 11, weight: .medium))
+                                                            .foregroundStyle(colors.onSurface)
+                                                    }
+                                                }
+                                            }
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 5)
+                                            .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .circular))
+                                        }
+                                    }
+                                    if cp.online && printerVM.bambuAuthControl[cp.id] == true {
+                                        HStack(alignment: .top, spacing: 6) {
+                                            Image(systemName: "info.circle")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(colors.onSurfaceVariant)
+                                                .padding(.top, 1)
+                                            Text("Authorization Control active — live monitoring works over cloud; use LAN-Only Developer Mode for remote print & controls.")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(colors.onSurfaceVariant)
+                                                .multilineTextAlignment(.leading)
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 6)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .circular))
+                                    }
+                                }
+                                .padding(12)
+                                .background(
+                                    isSelected ? colors.primaryContainer : colors.surface,
+                                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                                        .strokeBorder(
+                                            isSelected ? colors.primary : colors.outlineVariant.opacity(0.5),
+                                            lineWidth: isSelected ? 1.5 : 1
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
                 Button {
-                    printerVM.clearSelectedPrinter()
+                    printerVM.bambuCloudLogout()
                 } label: {
-                    Label("Exit demo", systemImage: "icloud.slash")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(colors.primary)
+                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(colors.error)
                 }
                 .buttonStyle(.plain)
-            } else if printerVM.cloudLoggedIn {
-                signedInCloudSection
-            } else {
-                Text("Sign in with your Elegoo account to print over the cloud.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(colors.onSurfaceVariant)
+                .padding(.top, 2)
+            }
 
-                HStack(spacing: 10) {
+            if !elegooSignedIn && !bambuSignedIn {
+                HStack(spacing: 8) {
                     Image(systemName: "wifi")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(colors.primary)
-                    Text("On home Wi-Fi? Print over Local Network without signing in.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                    Text("On local Wi-Fi? Connect directly without signing in.")
                         .font(.system(size: 12))
                         .foregroundStyle(colors.onSurfaceVariant)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,224 +554,9 @@ struct ConnectSheet: View {
                     .foregroundStyle(colors.primary)
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(
-                    colors.surfaceVariant.opacity(0.55),
-                    in: RoundedRectangle(cornerRadius: Radius.md, style: .circular)
-                )
-
-                if printerVM.socialSignInAvailable {
-                    GoogleSignInButton(
-                        title: "Sign in with Google",
-                        loading: googleBusy,
-                        enabled: !cloudBusy && !googleBusy
-                    ) {
-                        if agreedToTerms {
-                            performGoogleCloudSignIn()
-                        } else {
-                            showTermsDialog = true
-                        }
-                    }
-                    GoogleOrDivider()
-                }
-
-                SegmentedControl(
-                    options: ["Password", "Email code"],
-                    selectedIndex: loginMethod,
-                    onSelect: {
-                        loginMethod = $0
-                        cloudError = nil
-                        cloudInfo = nil
-                    }
-                )
-
-                TextField("Email", text: $email)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.emailAddress)
-                    .padding(12)
-                    .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                            .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
-                    )
-
-                if loginMethod == 0 {
-                    HStack {
-                        Group {
-                            if showPassword {
-                                TextField("Password", text: $password)
-                            } else {
-                                SecureField("Password", text: $password)
-                            }
-                        }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                        Button { showPassword.toggle() } label: {
-                            Image(systemName: showPassword ? "eye.slash" : "eye")
-                                .foregroundStyle(colors.onSurfaceVariant)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(12)
-                    .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                            .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
-                    )
-
-                    Button { rememberPassword.toggle() } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: rememberPassword ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(rememberPassword ? colors.primary : colors.onSurfaceVariant)
-                            Text("Remember password")
-                                .font(.system(size: 14))
-                                .foregroundStyle(colors.onSurface)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    HStack {
-                        TextField("6-digit code", text: $emailCode)
-                            .keyboardType(.numberPad)
-                            .onChange(of: emailCode) { _, next in
-                                emailCode = String(next.filter(\.isNumber).prefix(6))
-                            }
-                        Button(codeCooldown > 0 ? "Resend (\(codeCooldown)s)" : (codeSending ? "Sending…" : "Send code")) {
-                            sendEmailCode()
-                        }
-                        .disabled(codeSending || codeCooldown > 0 || email.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(colors.primary)
-                        .buttonStyle(.plain)
-                    }
-                    .padding(12)
-                    .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                            .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
-                    )
-                }
-
-                HStack(alignment: .top, spacing: 8) {
-                    Button { agreedToTerms.toggle() } label: {
-                        Image(systemName: agreedToTerms ? "checkmark.square.fill" : "square")
-                            .font(.system(size: 18))
-                            .foregroundStyle(agreedToTerms ? colors.primary : colors.onSurfaceVariant)
-                    }
-                    .buttonStyle(.plain)
-
-                    Text("I agree to the [ELEGOO Terms of Service](\(elegooTermsURL.absoluteString)) and [Privacy Policy](\(elegooPrivacyURL.absoluteString)).")
-                        .font(.system(size: 13))
-                        .foregroundStyle(colors.onSurfaceVariant)
-                        .tint(colors.primary)
-                }
-
-                if let cloudError {
-                    Text(cloudError)
-                        .font(.system(size: 12))
-                        .foregroundStyle(colors.error)
-                }
-                if let cloudInfo {
-                    Text(cloudInfo)
-                        .font(.system(size: 12))
-                        .foregroundStyle(colors.secondary)
-                }
-
-                BrandButton(
-                    text: cloudBusy ? "Signing in…" : "Sign in",
-                    onClick: { performCloudSignIn() },
-                    role: .Primary,
-                    enabled: canSignIn && agreedToTerms && !cloudBusy && !googleBusy,
-                    loading: cloudBusy,
-                    height: ButtonSize.Large,
-                    fullWidth: true
-                )
+                .padding(.horizontal, 4)
+                .padding(.top, 2)
             }
-        }
-    }
-
-    private var signedInCloudSection: some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(printerVM.cloudEmail.isEmpty ? "Elegoo Cloud" : printerVM.cloudEmail)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(colors.onSurface)
-                    Text("\(printerVM.cloudPrinters.count) cloud printer\(printerVM.cloudPrinters.count == 1 ? "" : "s")\(printerVM.cloudMqttConnected ? " · MQTT live" : "")")
-                        .font(.system(size: 12))
-                        .foregroundStyle(colors.onSurfaceVariant)
-                }
-                Spacer()
-                Button("Refresh") {
-                    Task { await printerVM.refreshCloudPrinters() }
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(colors.primary)
-                .buttonStyle(.plain)
-            }
-
-            if printerVM.cloudPrinters.isEmpty {
-                Text("No printers bound to this account yet.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(colors.onSurfaceVariant)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(colors.surfaceVariant.opacity(0.55), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-            } else {
-                ForEach(printerVM.cloudPrinters) { cp in
-                    let isSelected = printerVM.selectedPrinter?.id == cp.id
-                    Button {
-                        printerVM.selectPrinter(cp.toConnectedPrinter())
-                        onDismiss()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "icloud.fill")
-                                .foregroundStyle(cp.online ? colors.primary : colors.onSurfaceVariant)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(cp.name.isEmpty ? cp.model : cp.name)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(colors.onSurface)
-                                Text("\(cp.model) · \(cp.online ? "Online" : "Offline")")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(colors.onSurfaceVariant)
-                            }
-                            Spacer()
-                            if isSelected {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(colors.primary)
-                            }
-                        }
-                        .padding(12)
-                        .background(
-                            isSelected ? colors.primaryContainer : colors.surfaceVariant.opacity(0.45),
-                            in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            BrandButton(
-                text: "Add printer (PIN / QR)",
-                onClick: { showAddPrinter = true },
-                role: .Secondary,
-                icon: "qrcode.viewfinder",
-                height: ButtonSize.Medium,
-                fullWidth: true
-            )
-
-            Button {
-                printerVM.cloudLogout()
-            } label: {
-                Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(colors.error)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 4)
         }
         .sheet(isPresented: $showAddPrinter) {
             AddPrinterSheet(
@@ -539,29 +571,372 @@ struct ConnectSheet: View {
         }
     }
 
-    // MARK: - Bambu Lab Cloud section
+    @ViewBuilder
+    private func cloudProviderCard<Actions: View, Content: View>(
+        monogram: String,
+        title: String,
+        subtitle: String,
+        signedIn: Bool,
+        onSignIn: @escaping () -> Void,
+        @ViewBuilder headerActions: () -> Actions,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(signedIn ? colors.primaryContainer : colors.surface)
+                        .frame(width: 40, height: 40)
+                        .overlay(
+                            Circle().strokeBorder(
+                                signedIn ? colors.primary.opacity(0.4) : colors.outlineVariant,
+                                lineWidth: 1
+                            )
+                        )
+                    Text(monogram)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(signedIn ? colors.primary : colors.onSurface)
+                }
 
-    private var bambuCloudSection: some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
-            if printerVM.bambuCloudLoggedIn {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(colors.onSurface)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if signedIn {
+                    HStack(spacing: 2) {
+                        headerActions()
+                    }
+                } else {
+                    Button(action: onSignIn) {
+                        Text("Sign in")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(colors.onPrimary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(colors.primary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if !signedIn { onSignIn() }
+            }
+
+            if signedIn {
+                content()
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            colors.surfaceVariant.opacity(0.42),
+            in: RoundedRectangle(cornerRadius: Radius.lg, style: .circular)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.lg, style: .circular)
+                .strokeBorder(colors.outlineVariant.opacity(0.65), lineWidth: 1)
+        )
+    }
+
+    // MARK: - Focused Elegoo Cloud Sign-in
+
+    private var elegooSignInView: some View {
+        let canSignIn: Bool = {
+            let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedEmail.isEmpty else { return false }
+            if loginMethod == 0 { return !password.isEmpty }
+            return emailCode.count == 6
+        }()
+
+        return VStack(alignment: .leading, spacing: Space.sm) {
+            HStack(spacing: 10) {
+                Button {
+                    activeSignInProvider = nil
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(colors.onSurface)
+                        .frame(width: 34, height: 34)
+                        .background(colors.surfaceVariant.opacity(0.6), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sign in to Elegoo")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(colors.onSurface)
+                    Text("View and print to your Elegoo Cloud printers")
+                        .font(.system(size: 12))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                }
+            }
+            .padding(.bottom, 4)
+
+            if printerVM.socialSignInAvailable {
+                GoogleSignInButton(
+                    title: "Sign in with Google",
+                    loading: googleBusy,
+                    enabled: !cloudBusy && !googleBusy
+                ) {
+                    if agreedToTerms {
+                        performGoogleCloudSignIn()
+                    } else {
+                        showTermsDialog = true
+                    }
+                }
+                GoogleOrDivider()
+            }
+
+            TextField("Email", text: $email)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.emailAddress)
+                .padding(12)
+                .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                        .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
+                )
+
+            if loginMethod == 0 {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(printerVM.bambuCloudUser.isEmpty ? "Bambu Lab account" : printerVM.bambuCloudUser)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(colors.onSurface)
-                        let regionLabel = printerVM.bambuCloudRegion == BambuCloudClient.regionChina ? "China" : "Global"
-                        Text("\(printerVM.bambuCloudPrinters.count) Bambu printer\(printerVM.bambuCloudPrinters.count == 1 ? "" : "s") · \(regionLabel)\(printerVM.bambuCloudMqttConnected ? " · MQTT live" : "")")
-                            .font(.system(size: 12))
+                    Group {
+                        if showPassword {
+                            TextField("Password", text: $password)
+                        } else {
+                            SecureField("Password", text: $password)
+                        }
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                    Button { showPassword.toggle() } label: {
+                        Image(systemName: showPassword ? "eye.slash" : "eye")
                             .foregroundStyle(colors.onSurfaceVariant)
                     }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                        .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
+                )
+
+                HStack {
+                    Button { rememberPassword.toggle() } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: rememberPassword ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(rememberPassword ? colors.primary : colors.onSurfaceVariant)
+                            Text("Remember")
+                                .font(.system(size: 13))
+                                .foregroundStyle(colors.onSurface)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
                     Spacer()
-                    Button("Refresh") {
-                        Task { await printerVM.refreshBambuPrinters() }
+
+                    Button("Use email code") {
+                        loginMethod = 1
+                        cloudError = nil
+                        cloudInfo = nil
                     }
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(colors.primary)
                     .buttonStyle(.plain)
                 }
+            } else {
+                HStack {
+                    TextField("6-digit code", text: $emailCode)
+                        .keyboardType(.numberPad)
+                        .onChange(of: emailCode) { _, next in
+                            emailCode = String(next.filter(\.isNumber).prefix(6))
+                        }
+                    Button(codeCooldown > 0 ? "Resend (\(codeCooldown)s)" : (codeSending ? "Sending…" : "Send code")) {
+                        sendEmailCode()
+                    }
+                    .disabled(codeSending || codeCooldown > 0 || email.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(colors.primary)
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                        .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
+                )
+
+                HStack {
+                    Spacer()
+                    Button("Use password instead") {
+                        loginMethod = 0
+                        cloudError = nil
+                        cloudInfo = nil
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(colors.primary)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            HStack(alignment: .top, spacing: 8) {
+                Button { agreedToTerms.toggle() } label: {
+                    Image(systemName: agreedToTerms ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 18))
+                        .foregroundStyle(agreedToTerms ? colors.primary : colors.onSurfaceVariant)
+                }
+                .buttonStyle(.plain)
+
+                Text("I agree to the [ELEGOO Terms of Service](\(elegooTermsURL.absoluteString)) and [Privacy Policy](\(elegooPrivacyURL.absoluteString)).")
+                    .font(.system(size: 13))
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .tint(colors.primary)
+            }
+
+            if let cloudError {
+                Text(cloudError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(colors.error)
+            }
+            if let cloudInfo {
+                Text(cloudInfo)
+                    .font(.system(size: 12))
+                    .foregroundStyle(colors.secondary)
+            }
+
+            BrandButton(
+                text: cloudBusy ? "Signing in…" : "Sign in",
+                onClick: { performCloudSignIn() },
+                role: .Primary,
+                enabled: canSignIn && agreedToTerms && !cloudBusy && !googleBusy,
+                loading: cloudBusy,
+                height: ButtonSize.Large,
+                fullWidth: true
+            )
+        }
+    }
+
+    // MARK: - Focused Bambu Lab Cloud Sign-in
+
+    private var bambuSignInView: some View {
+        let isChina = printerVM.bambuCloudRegion == BambuCloudClient.regionChina
+
+        return VStack(alignment: .leading, spacing: Space.sm) {
+            HStack(spacing: 10) {
+                Button {
+                    activeSignInProvider = nil
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(colors.onSurface)
+                        .frame(width: 34, height: 34)
+                        .background(colors.surfaceVariant.opacity(0.6), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sign in to Bambu Lab")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(colors.onSurface)
+                    Text("View bound printers, AMS spools & live status")
+                        .font(.system(size: 12))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Menu {
+                    Button {
+                        printerVM.setBambuCloudRegion(BambuCloudClient.regionGlobal)
+                    } label: {
+                        if !isChina {
+                            Label("Global", systemImage: "checkmark")
+                        } else {
+                            Text("Global")
+                        }
+                    }
+                    Button {
+                        printerVM.setBambuCloudRegion(BambuCloudClient.regionChina)
+                    } label: {
+                        if isChina {
+                            Label("China", systemImage: "checkmark")
+                        } else {
+                            Text("China")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(isChina ? "China" : "Global")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(colors.onSurface)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(colors.onSurfaceVariant)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(colors.surfaceVariant.opacity(0.7), in: Capsule())
+                }
+            }
+            .padding(.bottom, 4)
+
+            if !printerVM.bambuCloudNeedsCode {
+                if !isChina {
+                    GoogleSignInButton(
+                        title: "Sign in with Google",
+                        loading: bambuGoogleBusy,
+                        enabled: !printerVM.bambuCloudSigningIn && !bambuGoogleBusy
+                    ) {
+                        performBambuGoogleSignIn()
+                    }
+                    GoogleOrDivider()
+                }
+
+                TextField("Bambu Lab email", text: $bambuEmail)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.emailAddress)
+                    .padding(12)
+                    .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                            .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
+                    )
+
+                HStack {
+                    Group {
+                        if bambuShowPassword {
+                            TextField("Password", text: $bambuPassword)
+                        } else {
+                            SecureField("Password", text: $bambuPassword)
+                        }
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                    Button { bambuShowPassword.toggle() } label: {
+                        Image(systemName: bambuShowPassword ? "eye.slash" : "eye")
+                            .foregroundStyle(colors.onSurfaceVariant)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                        .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
+                )
 
                 if let err = printerVM.bambuCloudError, !err.isEmpty {
                     Text(err)
@@ -569,263 +944,85 @@ struct ConnectSheet: View {
                         .foregroundStyle(colors.error)
                 }
 
-                if printerVM.bambuCloudPrinters.isEmpty {
-                    Text("No printers found in your Bambu Lab account yet. Bind your printer in Bambu Handy or Bambu Studio, then tap Refresh.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(colors.onSurfaceVariant)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(colors.surfaceVariant.opacity(0.55), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                } else {
-                    ForEach(printerVM.bambuCloudPrinters) { cp in
-                        let isSelected = printerVM.selectedPrinter?.isBambuCloud == true && printerVM.selectedPrinter?.id == cp.id
-                        let filament = printerVM.filaments[cp.id]
-                        Button {
-                            printerVM.selectPrinter(cp.toConnectedPrinter())
-                            onDismiss()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "icloud.fill")
-                                        .foregroundStyle(cp.online ? colors.primary : colors.onSurfaceVariant)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(cp.name.isEmpty ? cp.model : cp.name)
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(colors.onSurface)
-                                        Text("\(cp.model) · \(cp.online ? "Online" : "Offline")")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(colors.onSurfaceVariant)
-                                    }
-                                    Spacer()
-                                    if isSelected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(colors.primary)
-                                    }
-                                }
-                                if cp.online, let filament, filament.present, !filament.trays.isEmpty {
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 10) {
-                                            ForEach(Array(filament.trays.enumerated()), id: \.offset) { _, tray in
-                                                HStack(spacing: 5) {
-                                                    Circle()
-                                                        .fill(Color(hex: tray.colorHex ?? "") ?? colors.outline)
-                                                        .frame(width: 12, height: 12)
-                                                        .overlay(Circle().strokeBorder(colors.outlineVariant, lineWidth: 0.75))
-                                                    Text(tray.type.isEmpty ? tray.name : tray.type)
-                                                        .font(.system(size: 11, weight: .medium))
-                                                        .foregroundStyle(colors.onSurface)
-                                                }
-                                            }
-                                        }
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 5)
-                                        .background(colors.surface, in: RoundedRectangle(cornerRadius: 8, style: .circular))
-                                    }
-                                }
-                                if cp.online && printerVM.bambuAuthControl[cp.id] == true {
-                                    HStack(alignment: .top, spacing: 6) {
-                                        Image(systemName: "info.circle")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(colors.onSurfaceVariant)
-                                            .padding(.top, 1)
-                                        Text("Authorization Control active — live monitoring works over cloud; use LAN-Only Developer Mode for remote print & controls.")
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(colors.onSurfaceVariant)
-                                            .multilineTextAlignment(.leading)
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 8, style: .circular))
-                                }
-                            }
-                            .padding(12)
-                            .background(
-                                isSelected ? colors.primaryContainer : colors.surfaceVariant.opacity(0.45),
-                                in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                BrandButton(
+                    text: printerVM.bambuCloudSigningIn ? "Signing in…" : "Sign in",
+                    onClick: {
+                        Task { await printerVM.bambuCloudLogin(email: bambuEmail, password: bambuPassword) }
+                    },
+                    role: .Primary,
+                    enabled: !printerVM.bambuCloudSigningIn && !bambuGoogleBusy && !bambuEmail.trimmingCharacters(in: .whitespaces).isEmpty && !bambuPassword.isEmpty,
+                    loading: printerVM.bambuCloudSigningIn,
+                    height: ButtonSize.Large,
+                    fullWidth: true
+                )
 
-                Button {
-                    printerVM.bambuCloudLogout()
-                } label: {
-                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(colors.error)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 4)
+                BrandButton(
+                    text: "Sign in via browser (Apple / Facebook / SSO)",
+                    onClick: {
+                        bambuWebSignInFromCaptcha = false
+                        showBambuWebSignIn = true
+                    },
+                    role: .Secondary,
+                    enabled: !printerVM.bambuCloudSigningIn && !bambuGoogleBusy,
+                    height: ButtonSize.Medium,
+                    fullWidth: true
+                )
             } else {
-                Text("Sign in with your Bambu Lab account to view your printers and print over Bambu Cloud.")
+                let isTfa = !printerVM.bambuCloudPendingTfaKey.isEmpty
+                Text(isTfa
+                    ? "Enter the 6-digit code from your authenticator app for \(printerVM.bambuCloudPendingEmail)."
+                    : "Enter the 6-digit verification code sent to \(printerVM.bambuCloudPendingEmail).")
                     .font(.system(size: 13))
                     .foregroundStyle(colors.onSurfaceVariant)
 
-                HStack(spacing: 10) {
-                    Image(systemName: "wifi")
-                        .font(.system(size: 15, weight: .semibold))
+                HStack {
+                    TextField(isTfa ? "Authenticator code" : "6-digit code", text: $bambuCode)
+                        .keyboardType(.numberPad)
+                        .onChange(of: bambuCode) { _, next in
+                            bambuCode = String(next.filter(\.isNumber).prefix(8))
+                        }
+                    if !isTfa {
+                        Button(bambuCodeCooldown > 0 ? "Resend (\(bambuCodeCooldown)s)" : (bambuCodeSending ? "Sending…" : "Resend")) {
+                            sendBambuEmailCode()
+                        }
+                        .disabled(bambuCodeSending || bambuCodeCooldown > 0)
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(colors.primary)
-                    Text("Using LAN-Only Developer Mode? Connect directly over Wi-Fi without signing in.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(colors.onSurfaceVariant)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Use Wi-Fi") {
-                        selectedTab = 1
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(colors.primary)
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(
-                    colors.surfaceVariant.opacity(0.55),
-                    in: RoundedRectangle(cornerRadius: Radius.md, style: .circular)
-                )
-
-                SegmentedControl(
-                    options: ["Global", "China"],
-                    selectedIndex: printerVM.bambuCloudRegion == BambuCloudClient.regionChina ? 1 : 0,
-                    onSelect: { idx in
-                        printerVM.setBambuCloudRegion(idx == 1 ? BambuCloudClient.regionChina : BambuCloudClient.regionGlobal)
-                    }
-                )
-
-                if !printerVM.bambuCloudNeedsCode {
-                    if printerVM.bambuCloudRegion != BambuCloudClient.regionChina {
-                        GoogleSignInButton(
-                            title: "Sign in with Google",
-                            loading: bambuGoogleBusy,
-                            enabled: !printerVM.bambuCloudSigningIn && !bambuGoogleBusy
-                        ) {
-                            performBambuGoogleSignIn()
-                        }
-                        GoogleOrDivider()
-                    }
-
-                    TextField("Bambu Lab email", text: $bambuEmail)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.emailAddress)
-                        .padding(12)
-                        .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                                .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
-                        )
-
-                    HStack {
-                        Group {
-                            if bambuShowPassword {
-                                TextField("Password", text: $bambuPassword)
-                            } else {
-                                SecureField("Password", text: $bambuPassword)
-                            }
-                        }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                        Button { bambuShowPassword.toggle() } label: {
-                            Image(systemName: bambuShowPassword ? "eye.slash" : "eye")
-                                .foregroundStyle(colors.onSurfaceVariant)
-                        }
                         .buttonStyle(.plain)
                     }
-                    .padding(12)
-                    .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                            .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
-                    )
-
-                    if let err = printerVM.bambuCloudError, !err.isEmpty {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundStyle(colors.error)
-                    }
-
-                    BrandButton(
-                        text: printerVM.bambuCloudSigningIn ? "Signing in…" : "Sign in",
-                        onClick: {
-                            Task { await printerVM.bambuCloudLogin(email: bambuEmail, password: bambuPassword) }
-                        },
-                        role: .Primary,
-                        enabled: !printerVM.bambuCloudSigningIn && !bambuGoogleBusy && !bambuEmail.trimmingCharacters(in: .whitespaces).isEmpty && !bambuPassword.isEmpty,
-                        loading: printerVM.bambuCloudSigningIn,
-                        height: ButtonSize.Large,
-                        fullWidth: true
-                    )
-
-                    BrandButton(
-                        text: "Sign in via browser (Apple / Facebook / SSO)",
-                        onClick: {
-                            bambuWebSignInFromCaptcha = false
-                            showBambuWebSignIn = true
-                        },
-                        role: .Secondary,
-                        enabled: !printerVM.bambuCloudSigningIn && !bambuGoogleBusy,
-                        height: ButtonSize.Medium,
-                        fullWidth: true
-                    )
-                } else {
-                    let isTfa = !printerVM.bambuCloudPendingTfaKey.isEmpty
-                    Text(isTfa
-                        ? "Enter the 6-digit code from your authenticator app for \(printerVM.bambuCloudPendingEmail)."
-                        : "Enter the 6-digit verification code sent to \(printerVM.bambuCloudPendingEmail).")
-                        .font(.system(size: 13))
-                        .foregroundStyle(colors.onSurfaceVariant)
-
-                    HStack {
-                        TextField(isTfa ? "Authenticator code" : "6-digit code", text: $bambuCode)
-                            .keyboardType(.numberPad)
-                            .onChange(of: bambuCode) { _, next in
-                                bambuCode = String(next.filter(\.isNumber).prefix(8))
-                            }
-                        if !isTfa {
-                            Button(bambuCodeCooldown > 0 ? "Resend (\(bambuCodeCooldown)s)" : (bambuCodeSending ? "Sending…" : "Resend")) {
-                                sendBambuEmailCode()
-                            }
-                            .disabled(bambuCodeSending || bambuCodeCooldown > 0)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(colors.primary)
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(12)
-                    .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                            .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
-                    )
-
-                    if let err = printerVM.bambuCloudError, !err.isEmpty {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundStyle(colors.error)
-                    }
-
-                    BrandButton(
-                        text: printerVM.bambuCloudSigningIn ? "Verifying…" : "Verify & Sign in",
-                        onClick: {
-                            Task { await printerVM.bambuCloudVerifyCode(bambuCode) }
-                        },
-                        role: .Primary,
-                        enabled: !printerVM.bambuCloudSigningIn && bambuCode.count >= 6,
-                        loading: printerVM.bambuCloudSigningIn,
-                        height: ButtonSize.Large,
-                        fullWidth: true
-                    )
-
-                    Button("Back to sign-in") {
-                        bambuCode = ""
-                        printerVM.bambuCloudCancelVerification()
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(colors.primary)
-                    .buttonStyle(.plain)
                 }
+                .padding(12)
+                .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                        .strokeBorder(colors.outline.opacity(0.6), lineWidth: 1)
+                )
+
+                if let err = printerVM.bambuCloudError, !err.isEmpty {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(colors.error)
+                }
+
+                BrandButton(
+                    text: printerVM.bambuCloudSigningIn ? "Verifying…" : "Verify & Sign in",
+                    onClick: {
+                        Task { await printerVM.bambuCloudVerifyCode(bambuCode) }
+                    },
+                    role: .Primary,
+                    enabled: !printerVM.bambuCloudSigningIn && bambuCode.count >= 6,
+                    loading: printerVM.bambuCloudSigningIn,
+                    height: ButtonSize.Large,
+                    fullWidth: true
+                )
+
+                Button("Back to sign-in") {
+                    bambuCode = ""
+                    printerVM.bambuCloudCancelVerification()
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(colors.primary)
+                .buttonStyle(.plain)
             }
         }
     }

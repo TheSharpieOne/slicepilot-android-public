@@ -17,7 +17,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -65,17 +67,6 @@ import world.yemyat.slicepilot.ui.theme.SwatchDot
 import world.yemyat.slicepilot.ui.theme.filamentColor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private data class PrinterBrand(
-    val id: String,
-    val label: String,
-)
-
-private val supportedPrinterBrands =
-    listOf(
-        PrinterBrand("elegoo", "Elegoo"),
-        PrinterBrand("bambu", "Bambu Lab"),
-    )
-
 private const val ELEGOO_TERMS_URL = "https://www.elegoo.com/pages/terms-of-service"
 private const val ELEGOO_PRIVACY_URL = "https://www.elegoo.com/pages/privacy-policy"
 
@@ -92,27 +83,27 @@ fun ConnectSheet(
     val bambuPrinters by vm.bambuPrinters.collectAsStateWithLifecycle()
     val filaments by vm.filaments.collectAsStateWithLifecycle()
     val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
+    val cloudMessage by vm.cloudMessage.collectAsStateWithLifecycle()
+    val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
+    val bambuLoggedIn by vm.bambuCloudLoggedIn.collectAsStateWithLifecycle()
+    val elegooLoggedIn = remember(printers, cloudMessage, demoMode, vm.cloudLoggedIn) { vm.cloudLoggedIn }
 
-    var selectedBrand by rememberSaveable {
-        mutableStateOf(
-            if (vm.selectedPrinter?.isBambuCloud == true) "bambu" else supportedPrinterBrands.first().id,
-        )
-    }
     var selectedTab by rememberSaveable {
         mutableIntStateOf(
             if (vm.selectedPrinter?.isLocal == true) 1 else 0,
         )
     }
+    // Non-null ("elegoo" | "bambu") switches the sheet body into a focused single-provider sign-in
+    // screen so the user never sees nested tab bars stacked on top of each other.
+    var activeSignInProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         vm.syncBambuAuthFromPrefs()
     }
 
-    LaunchedEffect(selectedPrinter) {
-        val sp = selectedPrinter
-        if (sp != null && !sp.isLocal) {
-            selectedBrand = if (sp.isBambuCloud) "bambu" else "elegoo"
-        }
+    LaunchedEffect(elegooLoggedIn, bambuLoggedIn) {
+        if (activeSignInProvider == "elegoo" && elegooLoggedIn) activeSignInProvider = null
+        if (activeSignInProvider == "bambu" && bambuLoggedIn) activeSignInProvider = null
     }
 
     ModalBottomSheet(
@@ -130,137 +121,136 @@ fun ConnectSheet(
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            val connectedPrinter = selectedPrinter
-            if (connectedPrinter != null) {
-                Text("Manage printer", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Connected over ${if (connectedPrinter.isLocal) "local Wi-Fi" else "cloud"} — switch printers or disconnect below.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                )
+            when (activeSignInProvider) {
+                "elegoo" -> {
+                    ElegooSignInView(
+                        vm = vm,
+                        onBack = { activeSignInProvider = null },
+                        onSignedIn = { activeSignInProvider = null },
+                    )
+                }
 
-                Surface(
-                    shape = RoundedCornerShape(Radius.md),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            if (connectedPrinter.isLocal) Icons.Filled.Wifi else Icons.Filled.CloudDone,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                "bambu" -> {
+                    BambuSignInView(
+                        vm = vm,
+                        onBack = { activeSignInProvider = null },
+                        onOpenWebSignIn = onOpenBambuWebSignIn,
+                    )
+                }
+
+                else -> {
+                    val connectedPrinter = selectedPrinter
+                    if (connectedPrinter != null) {
+                        Text("Manage printer", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Connected over ${if (connectedPrinter.isLocal) "local Wi-Fi" else "cloud"} — switch printers or disconnect below.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
                         )
-                        Column(Modifier.weight(1f)) {
-                            Text(connectedPrinter.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text(
-                                buildString {
-                                    append(connectedPrinter.model)
-                                    if (connectedPrinter.isLocal && !connectedPrinter.ip.isNullOrBlank()) {
-                                        append(" · ")
-                                        append(connectedPrinter.ip)
-                                    }
-                                },
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shape = RoundedCornerShape(Radius.md),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Filled.Check, null, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Connected", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Icon(
+                                    if (connectedPrinter.isLocal) Icons.Filled.Wifi else Icons.Filled.CloudDone,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(connectedPrinter.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                    Text(
+                                        buildString {
+                                            append(connectedPrinter.model)
+                                            if (connectedPrinter.isLocal && !connectedPrinter.ip.isNullOrBlank()) {
+                                                append(" · ")
+                                                append(connectedPrinter.ip)
+                                            }
+                                        },
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Filled.Check, null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Connected", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BrandButton(
+                                text = "Done",
+                                onClick = onDismiss,
+                                role = ButtonRole.Primary,
+                                height = ButtonSize.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            BrandButton(
+                                text = "Disconnect",
+                                onClick = { vm.clearSelectedPrinter() },
+                                role = ButtonRole.Secondary,
+                                height = ButtonSize.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    } else {
+                        Text("Connect your printer", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Connect over a cloud account or directly on your local Wi-Fi.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
+                        )
                     }
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BrandButton(
-                        text = "Done",
-                        onClick = onDismiss,
-                        role = ButtonRole.Primary,
-                        height = ButtonSize.Medium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BrandButton(
-                        text = "Disconnect",
-                        onClick = { vm.clearSelectedPrinter() },
-                        role = ButtonRole.Secondary,
-                        height = ButtonSize.Medium,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            } else {
-                Text("Connect your printer", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Connect your printer over Cloud (Elegoo or Bambu Lab) or local Wi-Fi.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                )
-            }
-
-            SegmentedControl(
-                options = listOf("Cloud", "Local Network"),
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it },
-            )
-
-            if (selectedTab == 0) {
-                if (supportedPrinterBrands.size > 1) {
-                    val brandIdx =
-                        supportedPrinterBrands.indexOfFirst { it.id == selectedBrand }.coerceAtLeast(0)
                     SegmentedControl(
-                        options = supportedPrinterBrands.map { it.label },
-                        selectedIndex = brandIdx,
-                        onSelect = { idx ->
-                            selectedBrand = supportedPrinterBrands[idx].id
-                        },
+                        options = listOf("Cloud", "Local Network"),
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it },
                     )
-                }
 
-                when (selectedBrand) {
-                    "bambu" -> {
-                        BambuCloudSection(
+                    if (selectedTab == 0) {
+                        CloudAccountsOverview(
                             vm = vm,
-                            printers = bambuPrinters,
+                            elegooLoggedIn = elegooLoggedIn,
+                            demoMode = demoMode,
+                            elegooPrinters = printers,
+                            bambuLoggedIn = bambuLoggedIn,
+                            bambuPrinters = bambuPrinters,
                             filaments = filaments,
                             selectedPrinter = selectedPrinter,
-                            onOpenWebSignIn = onOpenBambuWebSignIn,
+                            onAddElegooPrinter = onAddPrinter,
+                            onStartElegooSignIn = { activeSignInProvider = "elegoo" },
+                            onStartBambuSignIn = { activeSignInProvider = "bambu" },
                             onSwitchToLocalNetwork = { selectedTab = 1 },
                         )
-                    }
-
-                    else -> {
-                        CloudSection(
+                    } else {
+                        LocalNetworkSection(
                             vm = vm,
-                            printers = printers,
-                            filaments = filaments,
                             selectedPrinter = selectedPrinter,
-                            onAddPrinter = onAddPrinter,
-                            onSwitchToLocalNetwork = { selectedTab = 1 },
+                            filaments = filaments,
                         )
                     }
                 }
-            } else {
-                LocalNetworkSection(
-                    vm = vm,
-                    selectedPrinter = selectedPrinter,
-                    filaments = filaments,
-                )
             }
 
             Spacer(Modifier.height(16.dp))
@@ -661,151 +651,727 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
 }
 
 @Composable
-private fun CloudSection(
+private fun CloudAccountsOverview(
     vm: AppViewModel,
-    printers: List<CloudPrinter>,
+    elegooLoggedIn: Boolean,
+    demoMode: Boolean,
+    elegooPrinters: List<CloudPrinter>,
+    bambuLoggedIn: Boolean,
+    bambuPrinters: List<CloudPrinter>,
     filaments: Map<String, world.yemyat.slicepilot.cloud.FilamentInfo>,
     selectedPrinter: ConnectedPrinter?,
-    onAddPrinter: () -> Unit = {},
-    onSwitchToLocalNetwork: () -> Unit = {},
+    onAddElegooPrinter: () -> Unit,
+    onStartElegooSignIn: () -> Unit,
+    onStartBambuSignIn: () -> Unit,
+    onSwitchToLocalNetwork: () -> Unit,
 ) {
-    val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
-    if (!vm.cloudLoggedIn) {
-        var loginMethod by rememberSaveable { mutableIntStateOf(0) }
-        var email by rememberSaveable { mutableStateOf(vm.savedCloudEmail) }
-        var password by rememberSaveable { mutableStateOf(vm.savedCloudPassword) }
-        var emailCode by rememberSaveable { mutableStateOf("") }
-        var rememberPassword by rememberSaveable { mutableStateOf(vm.rememberCloudPassword) }
-        var agreedToElegooTerms by rememberSaveable { mutableStateOf(false) }
-        var busy by remember { mutableStateOf(false) }
-        var sendingCode by remember { mutableStateOf(false) }
-        var codeCooldown by rememberSaveable { mutableIntStateOf(0) }
-        var codeSentTo by rememberSaveable { mutableStateOf<String?>(null) }
-        var codeError by remember { mutableStateOf<String?>(null) }
-        val uriHandler = LocalUriHandler.current
-        val context = LocalContext.current
-        var showTermsDialog by rememberSaveable { mutableStateOf(false) }
+    val bambuError by vm.bambuCloudError.collectAsStateWithLifecycle()
+    val bambuRegion by vm.bambuCloudRegion.collectAsStateWithLifecycle()
+    val bambuUser by vm.bambuCloudUser.collectAsStateWithLifecycle()
+    val bambuAuthControl by vm.bambuAuthControl.collectAsStateWithLifecycle()
 
-        LaunchedEffect(codeCooldown) {
-            if (codeCooldown > 0) {
-                delay(1000L)
-                codeCooldown -= 1
-            }
-        }
-
-        val linkStyle =
-            SpanStyle(
-                color = MaterialTheme.colorScheme.primary,
-                textDecoration = TextDecoration.Underline,
-            )
-        // Written once, shown twice: beside the checkbox and inside the consent dialog.
-        val termsText =
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                    append("I agree to the ")
-                }
-                pushStringAnnotation(tag = "URL", annotation = ELEGOO_TERMS_URL)
-                withStyle(linkStyle) { append("ELEGOO Terms of Service") }
-                pop()
-                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                    append(" and ")
-                }
-                pushStringAnnotation(tag = "URL", annotation = ELEGOO_PRIVACY_URL)
-                withStyle(linkStyle) { append("Privacy Policy") }
-                pop()
-                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                    append(".")
-                }
-            }
-
-        fun signInWithGoogle() {
-            vm.startSocialSignIn(context)
-        }
-
-        fun sendCode() {
-            if (sendingCode || codeCooldown > 0 || !CloudEmailCodeLogin.isValidEmail(email)) return
-            sendingCode = true
-            codeError = null
-            val targetEmail = email.trim()
-            vm.sendEmailLoginCode(targetEmail) { cooldown, err ->
-                sendingCode = false
-                if (cooldown != null) {
-                    codeCooldown = cooldown
-                    codeSentTo = targetEmail
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // ---- Elegoo Cloud account card ----
+        CloudProviderCard(
+            monogram = "E",
+            title = "Elegoo Cloud",
+            subtitle =
+                when {
+                    demoMode -> "Demo mode — printing is simulated"
+                    elegooLoggedIn -> vm.cloudUser.ifEmpty { "Signed in" }
+                    else -> "Centauri Carbon & Elegoo cloud printers"
+                },
+            signedIn = elegooLoggedIn,
+            onSignInClick = onStartElegooSignIn,
+            headerActions =
+                if (elegooLoggedIn) {
+                    {
+                        if (!demoMode) {
+                            IconButton(onClick = onAddElegooPrinter, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Filled.Add, "Add Elegoo printer", modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        IconButton(onClick = { vm.refreshPrinters() }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.Refresh, "Refresh Elegoo printers", modifier = Modifier.size(20.dp))
+                        }
+                    }
                 } else {
-                    codeError = err ?: "Failed to send verification code"
-                }
-            }
-        }
-
-        val canSignIn =
-            if (loginMethod == 0) {
-                email.isNotBlank() && password.isNotBlank()
-            } else {
-                CloudEmailCodeLogin.isValidEmail(email) && CloudEmailCodeLogin.isCompleteCode(emailCode)
-            }
-
-        fun doSignIn() {
-            if (busy || !canSignIn || !agreedToElegooTerms) return
-            busy = true
-            codeError = null
-            if (loginMethod == 0) {
-                vm.nativeLogin(email, password) { ok ->
-                    busy = false
-                    if (ok) vm.saveCloudCredentials(email, password, rememberPassword)
-                }
-            } else {
-                vm.loginWithEmailCode(email, emailCode) { ok ->
-                    busy = false
-                    if (!ok) codeError = vm.cloudMessage.value
-                }
-            }
-        }
-
-        Text(
-            "Sign in with your Elegoo account to print over the cloud.",
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Surface(
-            shape = RoundedCornerShape(Radius.md),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            modifier = Modifier.fillMaxWidth(),
+                    null
+                },
         ) {
+            if (elegooPrinters.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    elegooPrinters.forEach { p ->
+                        val isSelected = selectedPrinter?.let { !it.isLocal && !it.isBambuCloud && it.id == p.id } == true
+                        PrinterRow(
+                            p = p,
+                            filament = filaments[p.id],
+                            isSelected = isSelected,
+                            onClick = { vm.selectCloudPrinter(p) },
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "No printers found yet in your Elegoo account.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                BrandButton(
+                    text = "Add printer",
+                    onClick = onAddElegooPrinter,
+                    role = ButtonRole.Secondary,
+                    icon = { Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp)) },
+                    height = ButtonSize.Small,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    onClick = { vm.signOut() },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                ) {
+                    Icon(Icons.Filled.CloudOff, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (demoMode) "Exit demo" else "Sign out", fontSize = 13.sp)
+                }
+                if (!demoMode && elegooPrinters.isNotEmpty()) {
+                    TextButton(
+                        onClick = onAddElegooPrinter,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add printer", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        // ---- Bambu Lab Cloud account card ----
+        val bambuRegionLabel =
+            if (bambuRegion == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) "China" else "Global"
+        CloudProviderCard(
+            monogram = "B",
+            title = "Bambu Lab Cloud",
+            subtitle =
+                if (bambuLoggedIn) {
+                    "${bambuUser.ifBlank { "Bambu Lab account" }} · $bambuRegionLabel"
+                } else {
+                    "X1, P1, A1, P2S & H2D cloud printers"
+                },
+            signedIn = bambuLoggedIn,
+            onSignInClick = onStartBambuSignIn,
+            headerActions =
+                if (bambuLoggedIn) {
+                    {
+                        IconButton(onClick = { vm.refreshBambuPrinters() }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.Refresh, "Refresh Bambu printers", modifier = Modifier.size(20.dp))
+                        }
+                    }
+                } else {
+                    null
+                },
+        ) {
+            if (!bambuError.isNullOrBlank()) {
+                Text(
+                    bambuError.orEmpty(),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (bambuPrinters.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bambuPrinters.forEach { p ->
+                        val isSelected = selectedPrinter?.let { it.isBambuCloud && it.id == p.id } == true
+                        PrinterRow(
+                            p = p,
+                            filament = filaments[p.id],
+                            isSelected = isSelected,
+                            authControlActive = bambuAuthControl[p.id] == true,
+                            onClick = { vm.selectCloudPrinter(p) },
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "No printers found in your Bambu Lab account yet. Bind your printer in Bambu Handy or Bambu Studio, then tap Refresh.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { vm.bambuCloudSignOut() },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                ) {
+                    Icon(Icons.Filled.CloudOff, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sign out", fontSize = 13.sp)
+                }
+            }
+        }
+
+        if (!elegooLoggedIn && !bambuLoggedIn) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     Icons.Filled.Wifi,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    "On home Wi-Fi? Print over Local Network without signing in.",
+                    "On local Wi-Fi? Connect directly without signing in.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
                     onClick = onSwitchToLocalNetwork,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
                     Text("Use Wi-Fi", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        if (vm.socialSignInAvailable) {
-            // Elegoo's own Google flow, opened in a browser tab: the token comes back on the
-            // world.yemyat.slicepilot://social/google link (MainActivity → vm.completeSocialSignIn).
-            OutlinedButton(
-                // The box below no longer gates the provider flow: an untapped agreement asks in a
-                // dialog instead, and agreeing there ticks the box for the email form too.
+    }
+}
+
+@Composable
+private fun CloudProviderCard(
+    monogram: String,
+    title: String,
+    subtitle: String,
+    signedIn: Boolean,
+    onSignInClick: () -> Unit,
+    headerActions: (@Composable RowScope.() -> Unit)? = null,
+    signedInContent: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(Radius.lg),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(if (!signedIn) Modifier.clickable(onClick = onSignInClick) else Modifier),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (signedIn) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                            )
+                            .border(
+                                1.dp,
+                                if (signedIn) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                CircleShape,
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        monogram,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        subtitle,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (signedIn) {
+                    if (headerActions != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, content = headerActions)
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onSignInClick),
+                    ) {
+                        Text(
+                            "Sign in",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+            if (signedIn) {
+                signedInContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElegooSignInView(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    onSignedIn: () -> Unit,
+) {
+    var loginMethod by rememberSaveable { mutableIntStateOf(0) } // 0 = Password, 1 = Email code
+    var email by rememberSaveable { mutableStateOf(vm.savedCloudEmail) }
+    var password by rememberSaveable { mutableStateOf(vm.savedCloudPassword) }
+    var emailCode by rememberSaveable { mutableStateOf("") }
+    var rememberPassword by rememberSaveable { mutableStateOf(vm.rememberCloudPassword) }
+    var agreedToElegooTerms by rememberSaveable { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var sendingCode by remember { mutableStateOf(false) }
+    var codeCooldown by rememberSaveable { mutableIntStateOf(0) }
+    var codeSentTo by rememberSaveable { mutableStateOf<String?>(null) }
+    var codeError by remember { mutableStateOf<String?>(null) }
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    var showTermsDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(codeCooldown) {
+        if (codeCooldown > 0) {
+            delay(1000L)
+            codeCooldown -= 1
+        }
+    }
+
+    val linkStyle =
+        SpanStyle(
+            color = MaterialTheme.colorScheme.primary,
+            textDecoration = TextDecoration.Underline,
+        )
+    // Written once, shown twice: beside the checkbox and inside the consent dialog.
+    val termsText =
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                append("I agree to the ")
+            }
+            pushStringAnnotation(tag = "URL", annotation = ELEGOO_TERMS_URL)
+            withStyle(linkStyle) { append("ELEGOO Terms of Service") }
+            pop()
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                append(" and ")
+            }
+            pushStringAnnotation(tag = "URL", annotation = ELEGOO_PRIVACY_URL)
+            withStyle(linkStyle) { append("Privacy Policy") }
+            pop()
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                append(".")
+            }
+        }
+
+    fun signInWithGoogle() {
+        vm.startSocialSignIn(context)
+    }
+
+    fun sendCode() {
+        if (sendingCode || codeCooldown > 0 || !CloudEmailCodeLogin.isValidEmail(email)) return
+        sendingCode = true
+        codeError = null
+        val targetEmail = email.trim()
+        vm.sendEmailLoginCode(targetEmail) { cooldown, err ->
+            sendingCode = false
+            if (cooldown != null) {
+                codeCooldown = cooldown
+                codeSentTo = targetEmail
+            } else {
+                codeError = err ?: "Failed to send verification code"
+            }
+        }
+    }
+
+    val canSignIn =
+        if (loginMethod == 0) {
+            email.isNotBlank() && password.isNotBlank()
+        } else {
+            CloudEmailCodeLogin.isValidEmail(email) && CloudEmailCodeLogin.isCompleteCode(emailCode)
+        }
+
+    fun doSignIn() {
+        if (busy || !canSignIn || !agreedToElegooTerms) return
+        busy = true
+        codeError = null
+        if (loginMethod == 0) {
+            vm.nativeLogin(email, password) { ok ->
+                busy = false
+                if (ok) {
+                    vm.saveCloudCredentials(email, password, rememberPassword)
+                    onSignedIn()
+                }
+            }
+        } else {
+            vm.loginWithEmailCode(email, emailCode) { ok ->
+                busy = false
+                if (ok) {
+                    onSignedIn()
+                } else {
+                    codeError = vm.cloudMessage.value
+                }
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Sign in to Elegoo", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "View and print to your Elegoo Cloud printers",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    if (vm.socialSignInAvailable) {
+        OutlinedButton(
+            onClick = {
+                if (agreedToElegooTerms) signInWithGoogle() else showTermsDialog = true
+            },
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_google),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text("Sign in with Google", fontSize = 16.sp)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Text(" or ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+        }
+    }
+
+    OutlinedTextField(
+        value = email,
+        onValueChange = {
+            email = it
+            codeError = null
+        },
+        label = { Text("Email") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    if (loginMethod == 0) {
+        var showPassword by rememberSaveable { mutableStateOf(false) }
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("Password") },
+            singleLine = true,
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { doSignIn() }),
+            trailingIcon = {
+                IconButton(onClick = { showPassword = !showPassword }) {
+                    Icon(
+                        imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { rememberPassword = !rememberPassword },
+            ) {
+                Checkbox(
+                    checked = rememberPassword,
+                    onCheckedChange = { rememberPassword = it },
+                )
+                Text("Remember", fontSize = 13.sp)
+            }
+            TextButton(
                 onClick = {
-                    if (agreedToElegooTerms) signInWithGoogle() else showTermsDialog = true
+                    loginMethod = 1
+                    codeError = null
                 },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("Use email code", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    } else {
+        OutlinedTextField(
+            value = emailCode,
+            onValueChange = {
+                emailCode = CloudEmailCodeLogin.sanitizeCode(it)
+                codeError = null
+            },
+            label = { Text("Verification code") },
+            placeholder = { Text("6-digit code") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { doSignIn() }),
+            trailingIcon = {
+                TextButton(
+                    onClick = { sendCode() },
+                    enabled = !sendingCode && codeCooldown == 0 && CloudEmailCodeLogin.isValidEmail(email),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text(
+                        text =
+                            when {
+                                sendingCode -> "Sending…"
+                                codeCooldown > 0 -> "${codeCooldown}s"
+                                codeSentTo != null -> "Resend"
+                                else -> "Send code"
+                            },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (codeError != null) {
+            Text(
+                codeError.orEmpty(),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else if (codeSentTo != null) {
+            Text(
+                "Verification code sent to $codeSentTo. Check your inbox.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(
+                onClick = {
+                    loginMethod = 0
+                    codeError = null
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("Use password instead", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable { agreedToElegooTerms = !agreedToElegooTerms },
+    ) {
+        Checkbox(
+            checked = agreedToElegooTerms,
+            onCheckedChange = { agreedToElegooTerms = it },
+        )
+        Spacer(Modifier.width(4.dp))
+        ClickableText(
+            text = termsText,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+            onClick = { offset ->
+                termsText
+                    .getStringAnnotations(tag = "URL", start = offset, end = offset)
+                    .firstOrNull()
+                    ?.let { uriHandler.openUri(it.item) }
+            },
+        )
+    }
+
+    BrandButton(
+        text = "Sign in",
+        onClick = { doSignIn() },
+        enabled = !busy && canSignIn && agreedToElegooTerms,
+        loading = busy,
+        height = ButtonSize.Large,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    if (showTermsDialog) {
+        ElegooTermsDialog(
+            termsText = termsText,
+            onAgree = {
+                agreedToElegooTerms = true
+                showTermsDialog = false
+                signInWithGoogle()
+            },
+            onDismiss = { showTermsDialog = false },
+            onOpenLink = uriHandler::openUri,
+        )
+    }
+}
+
+@Composable
+private fun BambuSignInView(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    onOpenWebSignIn: () -> Unit,
+) {
+    val signingIn by vm.bambuCloudSigningIn.collectAsStateWithLifecycle()
+    val needsCode by vm.bambuCloudNeedsCode.collectAsStateWithLifecycle()
+    val pendingEmail by vm.bambuCloudPendingEmail.collectAsStateWithLifecycle()
+    val pendingTfaKey by vm.bambuCloudPendingTfaKey.collectAsStateWithLifecycle()
+    val needsWebChallenge by vm.bambuCloudNeedsWebChallenge.collectAsStateWithLifecycle()
+    val error by vm.bambuCloudError.collectAsStateWithLifecycle()
+    val region by vm.bambuCloudRegion.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    var email by rememberSaveable { mutableStateOf(vm.bambuCloud.email) }
+    var password by rememberSaveable { mutableStateOf("") }
+    var showPassword by rememberSaveable { mutableStateOf(false) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var sendingCode by remember { mutableStateOf(false) }
+    var codeCooldown by rememberSaveable { mutableIntStateOf(0) }
+    var regionMenuOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(needsWebChallenge) {
+        if (needsWebChallenge) {
+            vm.bambuCloudConsumeWebChallenge()
+            onOpenWebSignIn()
+        }
+    }
+
+    LaunchedEffect(codeCooldown) {
+        if (codeCooldown > 0) {
+            delay(1000L)
+            codeCooldown -= 1
+        }
+    }
+
+    val isChina = region == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Sign in to Bambu Lab", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "View bound printers, AMS spools & live status",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Box {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { regionMenuOpen = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (isChina) "China" else "Global",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Icon(
+                        Icons.Filled.ArrowDropDown,
+                        contentDescription = "Select region",
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            DropdownMenu(
+                expanded = regionMenuOpen,
+                onDismissRequest = { regionMenuOpen = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Global") },
+                    trailingIcon = if (!isChina) { { Icon(Icons.Filled.Check, null, modifier = Modifier.size(16.dp)) } } else null,
+                    onClick = {
+                        regionMenuOpen = false
+                        vm.setBambuCloudRegion(world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_GLOBAL)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("China") },
+                    trailingIcon = if (isChina) { { Icon(Icons.Filled.Check, null, modifier = Modifier.size(16.dp)) } } else null,
+                    onClick = {
+                        regionMenuOpen = false
+                        vm.setBambuCloudRegion(world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA)
+                    },
+                )
+            }
+        }
+    }
+
+    if (!needsCode) {
+        if (!isChina) {
+            OutlinedButton(
+                onClick = { vm.bambuCloudStartGoogleSignIn(context) },
+                enabled = !signingIn,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
@@ -832,493 +1398,42 @@ private fun CloudSection(
                 )
             }
         }
-        SegmentedControl(
-            options = listOf("Password", "Email code"),
-            selectedIndex = loginMethod,
-            onSelect = {
-                loginMethod = it
-                codeError = null
-            },
-        )
+
         OutlinedTextField(
             value = email,
-            onValueChange = {
-                email = it
-                codeError = null
-            },
-            label = { Text("Email") },
+            onValueChange = { email = it },
+            label = { Text("Bambu Lab email") },
             singleLine = true,
+            enabled = !signingIn,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (loginMethod == 0) {
-            var showPassword by rememberSaveable { mutableStateOf(false) }
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                singleLine = true,
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { doSignIn() }),
-                trailingIcon = {
-                    IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(
-                            imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (showPassword) "Hide password" else "Show password",
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { rememberPassword = !rememberPassword },
-            ) {
-                Checkbox(
-                    checked = rememberPassword,
-                    onCheckedChange = { rememberPassword = it },
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Remember password", fontSize = 14.sp)
-            }
-        } else {
-            OutlinedTextField(
-                value = emailCode,
-                onValueChange = {
-                    emailCode = CloudEmailCodeLogin.sanitizeCode(it)
-                    codeError = null
-                },
-                label = { Text("Verification code") },
-                placeholder = { Text("6-digit code") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { doSignIn() }),
-                trailingIcon = {
-                    TextButton(
-                        onClick = { sendCode() },
-                        enabled = !sendingCode && codeCooldown == 0 && CloudEmailCodeLogin.isValidEmail(email),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) {
-                        Text(
-                            text =
-                                when {
-                                    sendingCode -> "Sending…"
-                                    codeCooldown > 0 -> "${codeCooldown}s"
-                                    codeSentTo != null -> "Resend"
-                                    else -> "Send code"
-                                },
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (codeError != null) {
-                Text(
-                    codeError.orEmpty(),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            } else if (codeSentTo != null) {
-                Text(
-                    "Verification code sent to $codeSentTo. Check your inbox.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { agreedToElegooTerms = !agreedToElegooTerms },
-        ) {
-            Checkbox(
-                checked = agreedToElegooTerms,
-                onCheckedChange = { agreedToElegooTerms = it },
-            )
-            Spacer(Modifier.width(8.dp))
-            ClickableText(
-                text = termsText,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                onClick = { offset ->
-                    termsText
-                        .getStringAnnotations(tag = "URL", start = offset, end = offset)
-                        .firstOrNull()
-                        ?.let { uriHandler.openUri(it.item) }
-                },
-            )
-        }
-        BrandButton(
-            text = "Sign in",
-            onClick = { doSignIn() },
-            enabled = !busy && canSignIn && agreedToElegooTerms,
-            loading = busy,
-            height = ButtonSize.Large,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (showTermsDialog) {
-            ElegooTermsDialog(
-                termsText = termsText,
-                onAgree = {
-                    agreedToElegooTerms = true
-                    showTermsDialog = false
-                    signInWithGoogle()
-                },
-                onDismiss = { showTermsDialog = false },
-                onOpenLink = uriHandler::openUri,
-            )
-        }
-    } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(vm.cloudUser.ifEmpty { "Signed in" }, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(
-                    if (demoMode) "Demo mode — printing is simulated" else vm.loginPageUrl,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            // A printer already in the account used to be the only one this app could ever
-            // offer; this is the door to the ones that have not been claimed yet. Demo mode has
-            // no account to bind to, so pairing there is simulated the way demo printing is.
-            TextButton(onClick = onAddPrinter) {
-                Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Add", fontSize = 14.sp)
-            }
-            IconButton(onClick = { vm.refreshPrinters() }) {
-                Icon(Icons.Filled.Refresh, "Refresh")
-            }
-        }
-        if (printers.isNotEmpty()) {
-            BrandSectionLabel("Cloud printers")
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                printers.forEach { p ->
-                    val isSelected = selectedPrinter?.let { !it.isLocal && !it.isBambuCloud && it.id == p.id } == true
-                    PrinterRow(
-                        p = p,
-                        filament = filaments[p.id],
-                        isSelected = isSelected,
-                        onClick = { vm.selectCloudPrinter(p) },
-                    )
-                }
-            }
-        } else {
-            Text("No printers found yet in your Elegoo account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            BrandButton(
-                text = "Add printer",
-                onClick = onAddPrinter,
-                icon = { Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp)) },
-                height = ButtonSize.Medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = { vm.signOut() }) {
-                Icon(Icons.Filled.CloudOff, null)
-                Spacer(Modifier.width(6.dp))
-                Text(if (demoMode) "Exit demo" else "Sign out")
-            }
-        }
-    }
-}
-
-@Composable
-private fun BambuCloudSection(
-    vm: AppViewModel,
-    printers: List<CloudPrinter>,
-    filaments: Map<String, world.yemyat.slicepilot.cloud.FilamentInfo>,
-    selectedPrinter: ConnectedPrinter?,
-    onOpenWebSignIn: () -> Unit,
-    onSwitchToLocalNetwork: () -> Unit,
-) {
-    val loggedIn by vm.bambuCloudLoggedIn.collectAsStateWithLifecycle()
-    val signingIn by vm.bambuCloudSigningIn.collectAsStateWithLifecycle()
-    val needsCode by vm.bambuCloudNeedsCode.collectAsStateWithLifecycle()
-    val pendingEmail by vm.bambuCloudPendingEmail.collectAsStateWithLifecycle()
-    val pendingTfaKey by vm.bambuCloudPendingTfaKey.collectAsStateWithLifecycle()
-    val needsWebChallenge by vm.bambuCloudNeedsWebChallenge.collectAsStateWithLifecycle()
-    val error by vm.bambuCloudError.collectAsStateWithLifecycle()
-    val region by vm.bambuCloudRegion.collectAsStateWithLifecycle()
-    val userLabel by vm.bambuCloudUser.collectAsStateWithLifecycle()
-    val bambuAuthControl by vm.bambuAuthControl.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-
-    LaunchedEffect(needsWebChallenge) {
-        if (needsWebChallenge) {
-            vm.bambuCloudConsumeWebChallenge()
-            onOpenWebSignIn()
-        }
-    }
-
-    if (!loggedIn) {
-        var email by rememberSaveable { mutableStateOf(vm.bambuCloud.email) }
-        var password by rememberSaveable { mutableStateOf("") }
-        var showPassword by rememberSaveable { mutableStateOf(false) }
-        var code by rememberSaveable { mutableStateOf("") }
-        var sendingCode by remember { mutableStateOf(false) }
-        var codeCooldown by rememberSaveable { mutableIntStateOf(0) }
-
-        LaunchedEffect(codeCooldown) {
-            if (codeCooldown > 0) {
-                delay(1000L)
-                codeCooldown -= 1
-            }
-        }
-
-        Text(
-            "Sign in with your Bambu Lab account to view your printers and print over Bambu Cloud.",
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Surface(
-            shape = RoundedCornerShape(Radius.md),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Wifi,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    "Using LAN-Only Developer Mode? Connect directly over Wi-Fi without signing in.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = onSwitchToLocalNetwork,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text("Use Wi-Fi", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
-        SegmentedControl(
-            options = listOf("Global", "China"),
-            selectedIndex = if (region == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) 1 else 0,
-            onSelect = { idx ->
-                vm.setBambuCloudRegion(
-                    if (idx == 1) {
-                        world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA
-                    } else {
-                        world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_GLOBAL
-                    },
-                )
-            },
-        )
-
-        if (!needsCode) {
-            if (region != world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) {
-                OutlinedButton(
-                    onClick = { vm.bambuCloudStartGoogleSignIn(context) },
-                    enabled = !signingIn,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_google),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text("Sign in with Google", fontSize = 16.sp)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    HorizontalDivider(
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                    Text(" or ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    HorizontalDivider(
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Bambu Lab email") },
-                singleLine = true,
-                enabled = !signingIn,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                singleLine = true,
-                enabled = !signingIn,
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions =
-                    KeyboardActions(
-                        onDone = {
-                            if (email.isNotBlank() && password.isNotBlank() && !signingIn) {
-                                vm.bambuCloudLogin(email, password)
-                            }
-                        },
-                    ),
-                trailingIcon = {
-                    IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(
-                            imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (showPassword) "Hide password" else "Show password",
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (!error.isNullOrBlank()) {
-                Text(
-                    error.orEmpty(),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            BrandButton(
-                text = if (signingIn) "Signing in…" else "Sign in",
-                onClick = { vm.bambuCloudLogin(email, password) },
-                enabled = !signingIn && email.isNotBlank() && password.isNotBlank(),
-                loading = signingIn,
-                height = ButtonSize.Large,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            BrandButton(
-                text = "Sign in via browser (Apple / Facebook / SSO)",
-                onClick = onOpenWebSignIn,
-                enabled = !signingIn,
-                role = ButtonRole.Secondary,
-                height = ButtonSize.Medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            val isTfa = pendingTfaKey.isNotBlank()
-            Text(
-                if (isTfa) {
-                    "Enter the 6-digit code from your authenticator app for $pendingEmail."
-                } else {
-                    "Enter the 6-digit verification code sent to $pendingEmail."
-                },
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it.filter(Char::isDigit).take(8) },
-                label = { Text(if (isTfa) "Authenticator code" else "Verification code") },
-                placeholder = { Text("6-digit code") },
-                singleLine = true,
-                enabled = !signingIn,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions =
-                    KeyboardActions(
-                        onDone = {
-                            if (code.length >= 6 && !signingIn) {
-                                vm.bambuCloudVerifyCode(code)
-                            }
-                        },
-                    ),
-                trailingIcon =
-                    if (!isTfa) {
-                        {
-                            TextButton(
-                                onClick = {
-                                    if (!sendingCode && codeCooldown == 0 && pendingEmail.isNotBlank()) {
-                                        sendingCode = true
-                                        vm.bambuCloudSendEmailCode(pendingEmail) { ok, _ ->
-                                            sendingCode = false
-                                            if (ok) codeCooldown = 60
-                                        }
-                                    }
-                                },
-                                enabled = !sendingCode && codeCooldown == 0,
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                            ) {
-                                Text(
-                                    when {
-                                        sendingCode -> "Sending…"
-                                        codeCooldown > 0 -> "${codeCooldown}s"
-                                        else -> "Resend"
-                                    },
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("Password") },
+            singleLine = true,
+            enabled = !signingIn,
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions =
+                KeyboardActions(
+                    onDone = {
+                        if (email.isNotBlank() && password.isNotBlank() && !signingIn) {
+                            vm.bambuCloudLogin(email, password)
                         }
-                    } else {
-                        null
                     },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (!error.isNullOrBlank()) {
-                Text(
-                    error.orEmpty(),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            BrandButton(
-                text = if (signingIn) "Verifying…" else "Verify & Sign in",
-                onClick = { vm.bambuCloudVerifyCode(code) },
-                enabled = !signingIn && code.length >= 6,
-                loading = signingIn,
-                height = ButtonSize.Large,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TextButton(
-                onClick = {
-                    code = ""
-                    vm.bambuCloudCancelVerification()
-                },
-                enabled = !signingIn,
-            ) {
-                Text("Back to sign-in")
-            }
-        }
-    } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    userLabel.ifBlank { "Bambu Lab account" },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                )
-                Text(
-                    "Bambu Cloud (${if (region == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) "China" else "Global"})",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = { vm.refreshBambuPrinters() }) {
-                Icon(Icons.Filled.Refresh, "Refresh Bambu printers")
-            }
-        }
+                ),
+            trailingIcon = {
+                IconButton(onClick = { showPassword = !showPassword }) {
+                    Icon(
+                        imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
         if (!error.isNullOrBlank()) {
             Text(
                 error.orEmpty(),
@@ -1326,50 +1441,104 @@ private fun BambuCloudSection(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        if (printers.isNotEmpty()) {
-            BrandSectionLabel("Bambu Cloud printers")
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                printers.forEach { p ->
-                    val isSelected = selectedPrinter?.let { it.isBambuCloud && it.id == p.id } == true
-                    PrinterRow(
-                        p = p,
-                        filament = filaments[p.id],
-                        isSelected = isSelected,
-                        authControlActive = bambuAuthControl[p.id] == true,
-                        onClick = { vm.selectCloudPrinter(p) },
-                    )
-                }
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        "No printers found in your Bambu Lab account yet. Bind your printer in Bambu Handy or Bambu Studio, then tap Refresh.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        Row(
+        BrandButton(
+            text = if (signingIn) "Signing in…" else "Sign in",
+            onClick = { vm.bambuCloudLogin(email, password) },
+            enabled = !signingIn && email.isNotBlank() && password.isNotBlank(),
+            loading = signingIn,
+            height = ButtonSize.Large,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically,
+        )
+        BrandButton(
+            text = "Sign in via browser (Apple / Facebook / SSO)",
+            onClick = onOpenWebSignIn,
+            enabled = !signingIn,
+            role = ButtonRole.Secondary,
+            height = ButtonSize.Medium,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        val isTfa = pendingTfaKey.isNotBlank()
+        Text(
+            if (isTfa) {
+                "Enter the 6-digit code from your authenticator app for $pendingEmail."
+            } else {
+                "Enter the 6-digit verification code sent to $pendingEmail."
+            },
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = it.filter(Char::isDigit).take(8) },
+            label = { Text(if (isTfa) "Authenticator code" else "Verification code") },
+            placeholder = { Text("6-digit code") },
+            singleLine = true,
+            enabled = !signingIn,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions =
+                KeyboardActions(
+                    onDone = {
+                        if (code.length >= 6 && !signingIn) {
+                            vm.bambuCloudVerifyCode(code)
+                        }
+                    },
+                ),
+            trailingIcon =
+                if (!isTfa) {
+                    {
+                        TextButton(
+                            onClick = {
+                                if (!sendingCode && codeCooldown == 0 && pendingEmail.isNotBlank()) {
+                                    sendingCode = true
+                                    vm.bambuCloudSendEmailCode(pendingEmail) { ok, _ ->
+                                        sendingCode = false
+                                        if (ok) codeCooldown = 60
+                                    }
+                                }
+                            },
+                            enabled = !sendingCode && codeCooldown == 0,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Text(
+                                when {
+                                    sendingCode -> "Sending…"
+                                    codeCooldown > 0 -> "${codeCooldown}s"
+                                    else -> "Resend"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!error.isNullOrBlank()) {
+            Text(
+                error.orEmpty(),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        BrandButton(
+            text = if (signingIn) "Verifying…" else "Verify & Sign in",
+            onClick = { vm.bambuCloudVerifyCode(code) },
+            enabled = !signingIn && code.length >= 6,
+            loading = signingIn,
+            height = ButtonSize.Large,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextButton(
+            onClick = {
+                code = ""
+                vm.bambuCloudCancelVerification()
+            },
+            enabled = !signingIn,
         ) {
-            TextButton(onClick = { vm.bambuCloudSignOut() }) {
-                Icon(Icons.Filled.CloudOff, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Sign out")
-            }
+            Text("Back to sign-in")
         }
     }
 }
@@ -1423,9 +1592,14 @@ private fun PrinterRow(
     onClick: () -> Unit = {},
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border =
+            if (isSelected) {
+                BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            } else {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
     ) {
         Column(Modifier.padding(14.dp)) {
