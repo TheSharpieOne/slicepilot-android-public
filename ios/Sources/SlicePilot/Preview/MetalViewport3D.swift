@@ -165,6 +165,23 @@ private struct MeshUniforms {
     var _pad2: Float = 0
 }
 
+/// Mirrors MSL `SegmentInstance` (32 bytes): segment end points, half line width and wall
+/// height in micrometres, and the RGBA colour.
+private struct SegmentInstance {
+    var x0: Float
+    var y0: Float
+    var z0: Float
+    var x1: Float
+    var y1: Float
+    var z1: Float
+    var halfWidthUm: UInt16
+    var wallHeightUm: UInt16
+    var r: UInt8
+    var g: UInt8
+    var b: UInt8
+    var a: UInt8
+}
+
 private struct RibbonUniforms {
     var viewProj: simd_float4x4
     var cameraPos: SIMD4<Float>
@@ -289,6 +306,7 @@ private final class MetalPipelineCache {
         shared.device != nil
             && shared.meshPipeline != nil
             && shared.ribbonPipeline != nil
+            && shared.segmentPipeline != nil
             && shared.linePipeline != nil
     }
 
@@ -296,6 +314,8 @@ private final class MetalPipelineCache {
     let commandQueue: MTLCommandQueue?
     let meshPipeline: MTLRenderPipelineState?
     let ribbonPipeline: MTLRenderPipelineState?
+    /// Instanced G-code extrusions: one `SegmentInstance` per segment, see `gcode_segment_vertex`.
+    let segmentPipeline: MTLRenderPipelineState?
     let linePipeline: MTLRenderPipelineState?
     let depthState: MTLDepthStencilState?
     /// Depth as [depthState], plus stencil = reference wherever the drawn piece is visible.
@@ -436,6 +456,42 @@ private final class MetalPipelineCache {
         return out;
     }
 
+    // One 32-byte instance per extrusion segment; the vertex shader expands it into the same
+    // prism (top face + two side walls) the CPU used to emit as 18 vertices. Corner index
+    // (the vertex_id fed by the shared 18-entry index buffer): bit 1 = end point,
+    // bit 0 = minus side, bit 2 = bottom edge.
+    struct SegmentInstance {
+        packed_float3 p0;
+        packed_float3 p1;
+        ushort halfWidthUm;
+        ushort wallHeightUm;
+        uchar4 color;
+    };
+
+    vertex RibbonVertexOut gcode_segment_vertex(
+        const device SegmentInstance* segs [[buffer(0)]],
+        constant RibbonUniforms& u         [[buffer(1)]],
+        uint vid                           [[vertex_id]],
+        uint iid                           [[instance_id]]
+    ) {
+        SegmentInstance s = segs[iid];
+        float3 p0 = float3(s.p0);
+        float3 p1 = float3(s.p1);
+        float2 d = p1.xy - p0.xy;
+        float len = length(d);
+        float2 dir = len > 1e-6 ? d / len : float2(1.0, 0.0);
+        float2 perp = float2(-dir.y, dir.x) * (float(s.halfWidthUm) * 0.001);
+        float3 base = (vid & 2u) != 0u ? p1 : p0;
+        float2 xy = base.xy + ((vid & 1u) != 0u ? -perp : perp);
+        float z = (vid & 4u) != 0u ? max(0.0, base.z - float(s.wallHeightUm) * 0.001) : base.z;
+        float3 wp = float3(xy, z);
+        RibbonVertexOut out;
+        out.clipPos = u.viewProj * float4(wp, 1.0);
+        out.worldPos = wp;
+        out.color = float4(s.color) / 255.0;
+        return out;
+    }
+
     fragment float4 gcode_fragment(
         RibbonVertexOut in [[stage_in]],
         constant RibbonUniforms& u [[buffer(0)]]
@@ -499,6 +555,7 @@ private final class MetalPipelineCache {
               let mv = lib.makeFunction(name: "mesh_vertex"),
               let mf = lib.makeFunction(name: "mesh_fragment"),
               let gv = lib.makeFunction(name: "gcode_vertex"),
+              let gsv = lib.makeFunction(name: "gcode_segment_vertex"),
               let gf = lib.makeFunction(name: "gcode_fragment"),
               let lv = lib.makeFunction(name: "line_vertex"),
               let lf = lib.makeFunction(name: "line_fragment")
@@ -507,6 +564,7 @@ private final class MetalPipelineCache {
             self.commandQueue = nil
             self.meshPipeline = nil
             self.ribbonPipeline = nil
+            self.segmentPipeline = nil
             self.linePipeline = nil
             self.depthState = nil
             self.stencilMarkState = nil
@@ -541,6 +599,15 @@ private final class MetalPipelineCache {
         ribbonDesc.depthAttachmentPixelFormat = .depth32Float_stencil8
         ribbonDesc.stencilAttachmentPixelFormat = .depth32Float_stencil8
 
+        let segmentDesc = MTLRenderPipelineDescriptor()
+        segmentDesc.vertexFunction = gsv
+        segmentDesc.fragmentFunction = gf
+        segmentDesc.rasterSampleCount = msaa
+        segmentDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        segmentDesc.colorAttachments[0].isBlendingEnabled = false
+        segmentDesc.depthAttachmentPixelFormat = .depth32Float_stencil8
+        segmentDesc.stencilAttachmentPixelFormat = .depth32Float_stencil8
+
         let lineDesc = MTLRenderPipelineDescriptor()
         lineDesc.vertexFunction = lv
         lineDesc.fragmentFunction = lf
@@ -561,6 +628,7 @@ private final class MetalPipelineCache {
         self.sampleCount = msaa
         self.meshPipeline = try? dev.makeRenderPipelineState(descriptor: meshDesc)
         self.ribbonPipeline = try? dev.makeRenderPipelineState(descriptor: ribbonDesc)
+        self.segmentPipeline = try? dev.makeRenderPipelineState(descriptor: segmentDesc)
         self.linePipeline = try? dev.makeRenderPipelineState(descriptor: lineDesc)
         self.depthState = dev.makeDepthStencilState(descriptor: dsDesc)
 
@@ -1345,7 +1413,9 @@ private struct MetalGcodeRepresentable: UIViewRepresentable {
 
 @MainActor
 private final class MetalGcodeCoordinator: NSObject, MTKViewDelegate {
-    private static let vertsPerRibbonSegment = 18 // 6 triangles: top + left wall + right wall
+    /// Prism corners per segment, as indices into the 8 corners `gcode_segment_vertex` derives
+    /// (6 triangles: top face, +side wall, -side wall).
+    private static let segmentIndices: [UInt16] = [0, 1, 2, 1, 3, 2, 0, 2, 6, 0, 6, 4, 1, 7, 3, 1, 5, 7]
 
     private var camera = OrbitCamera3D()
     private var volume: PrintVolume
@@ -1363,8 +1433,10 @@ private final class MetalGcodeCoordinator: NSObject, MTKViewDelegate {
     private var plateNormBuffer: MTLBuffer?
     private var gridBuffer: MTLBuffer?
     private var gridVertCount: Int = 0
-    private var pathBuffer: MTLBuffer?
-    private var layerVertexRanges: [(start: Int, count: Int)] = []
+    private var segmentBuffer: MTLBuffer?
+    private var segmentIndexBuffer: MTLBuffer?
+    /// Instance range (into `segmentBuffer`) of each layer.
+    private var layerSegmentRanges: [(start: Int, count: Int)] = []
     private var travelBuffer: MTLBuffer?
     private var travelVertexCount: Int = 0
     private var cachedTravelLayer: Int = -1
@@ -1519,96 +1591,88 @@ private final class MetalGcodeCoordinator: NSObject, MTKViewDelegate {
         UInt8(min(255, max(0, Int((v * 255.0).rounded()))))
     }
 
-    /// Builds solid 3D extruded filament ribbons (6 triangles / 18 vertices per segment:
-    /// top face + left/right side walls with true line width & layer height), matching
-    /// Android's `GcodePreviewParser.emitSegment` for rich 3D-shaded layer fidelity.
+    /// Builds one `SegmentInstance` per visible extrusion; `gcode_segment_vertex` expands each into
+    /// the solid ribbon (top face + side walls with true line width & layer height) that Android's
+    /// `GcodePreviewParser.emitSegment` emits. 32 bytes per segment instead of 18 x 16-byte
+    /// vertices, which is what lets the parser keep big files at full detail.
     private func rebuildToolpathBuffer(
         _ tp: GcodeToolpath,
         colorMode: GcodeColorMode,
         hiddenParts: Set<GcodePart>
     ) {
         guard let dev = MetalPipelineCache.shared.device else { return }
+        if segmentIndexBuffer == nil {
+            segmentIndexBuffer = dev.makeBuffer(
+                bytes: Self.segmentIndices,
+                length: Self.segmentIndices.count * MemoryLayout<UInt16>.size
+            )
+        }
+        // A bitmask instead of `Set.contains` keeps the two passes over ~1M segments cheap on the main actor.
+        let hiddenMask = hiddenParts.reduce(UInt32(0)) { $0 | (1 << UInt32($1.rawValue)) }
+        @inline(__always)
+        func isHidden(_ part: GcodePart) -> Bool { hiddenMask & (1 << UInt32(part.rawValue)) != 0 }
         var totalVisibleSegs = 0
         for layer in tp.layers {
-            for seg in layer.segments where !hiddenParts.contains(seg.part) {
+            for seg in layer.segments where !isHidden(seg.part) {
                 totalVisibleSegs += 1
             }
         }
-        var verts: [RibbonVertex] = []
-        verts.reserveCapacity(totalVisibleSegs * Self.vertsPerRibbonSegment)
         var ranges: [(start: Int, count: Int)] = []
         ranges.reserveCapacity(tp.layers.count)
-
-        @inline(__always)
-        func push(_ x: Float, _ y: Float, _ z: Float, _ r: UInt8, _ g: UInt8, _ b: UInt8, _ a: UInt8) {
-            verts.append(RibbonVertex(x: x, y: y, z: z, r: r, g: g, b: b, a: a))
+        guard totalVisibleSegs > 0,
+              let buffer = dev.makeBuffer(
+                  length: totalVisibleSegs * MemoryLayout<SegmentInstance>.stride,
+                  options: .storageModeShared
+              )
+        else {
+            layerSegmentRanges = tp.layers.map { _ in (start: 0, count: 0) }
+            segmentBuffer = nil
+            return
         }
+        let out = buffer.contents().bindMemory(to: SegmentInstance.self, capacity: totalVisibleSegs)
 
+        // Filament / line-type colours depend only on (part, tool): resolve each pair once
+        // instead of re-parsing the filament hex string for every segment. 0 = not resolved yet.
+        var colorCache = [UInt32](repeating: 0, count: GcodePart.allCases.count << 8)
+        @inline(__always)
+        func um(_ mm: Float) -> UInt16 { UInt16(min(65_535, max(0, Int((mm * 1000).rounded())))) }
+
+        var n = 0
         for layer in tp.layers {
-            let start = verts.count
+            let start = n
             for seg in layer.segments {
-                if hiddenParts.contains(seg.part) { continue }
+                if isHidden(seg.part) { continue }
                 let dx = seg.x1 - seg.x0
                 let dy = seg.y1 - seg.y0
-                let len = (dx * dx + dy * dy).squareRoot()
-                if len <= 1e-4 { continue }
+                if dx * dx + dy * dy <= 1e-8 { continue }
 
-                let invLen = 1.0 / len
-                let halfW = max(0.08, seg.width) * 0.5
-                let px = -dy * invLen * halfW
-                let py = dx * invLen * halfW
-                let wallH = max(0.06, seg.height)
-                let z0 = seg.z0
-                let z1 = seg.z1
-                let zb0 = max(0.0, z0 - wallH)
-                let zb1 = max(0.0, z1 - wallH)
-
-                let c = ViewportColors.toolpathColor(
-                    segment: seg,
-                    mode: colorMode,
-                    toolpath: tp,
-                    defaultFilamentRGB: defaultFilamentRGB
+                let rgb: (UInt8, UInt8, UInt8)
+                if colorMode == .speed {
+                    let c = ViewportColors.toolpathColor(segment: seg, mode: colorMode, toolpath: tp, defaultFilamentRGB: defaultFilamentRGB)
+                    rgb = (Self.quantizeByte(c.x), Self.quantizeByte(c.y), Self.quantizeByte(c.z))
+                } else {
+                    let key = Int(seg.part.rawValue) << 8 | Int(seg.tool)
+                    var packed = colorCache[key]
+                    if packed == 0 {
+                        let c = ViewportColors.toolpathColor(segment: seg, mode: colorMode, toolpath: tp, defaultFilamentRGB: defaultFilamentRGB)
+                        packed = 1 << 24 | UInt32(Self.quantizeByte(c.x)) << 16 | UInt32(Self.quantizeByte(c.y)) << 8 | UInt32(Self.quantizeByte(c.z))
+                        colorCache[key] = packed
+                    }
+                    rgb = (UInt8(truncatingIfNeeded: packed >> 16), UInt8(truncatingIfNeeded: packed >> 8), UInt8(truncatingIfNeeded: packed))
+                }
+                out[n] = SegmentInstance(
+                    x0: seg.x0, y0: seg.y0, z0: seg.z0,
+                    x1: seg.x1, y1: seg.y1, z1: seg.z1,
+                    halfWidthUm: um(max(0.08, seg.width) * 0.5),
+                    wallHeightUm: um(max(0.06, seg.height)),
+                    r: rgb.0, g: rgb.1, b: rgb.2, a: 255
                 )
-                let cr = Self.quantizeByte(c.x)
-                let cg = Self.quantizeByte(c.y)
-                let cb = Self.quantizeByte(c.z)
-                let ca: UInt8 = 255
-
-                let x0p = seg.x0 + px; let y0p = seg.y0 + py
-                let x0m = seg.x0 - px; let y0m = seg.y0 - py
-                let x1p = seg.x1 + px; let y1p = seg.y1 + py
-                let x1m = seg.x1 - px; let y1m = seg.y1 - py
-
-                // Top face (+Z)
-                push(x0p, y0p, z0, cr, cg, cb, ca)
-                push(x0m, y0m, z0, cr, cg, cb, ca)
-                push(x1p, y1p, z1, cr, cg, cb, ca)
-                push(x0m, y0m, z0, cr, cg, cb, ca)
-                push(x1m, y1m, z1, cr, cg, cb, ca)
-                push(x1p, y1p, z1, cr, cg, cb, ca)
-
-                // +p side wall
-                push(x0p, y0p, z0, cr, cg, cb, ca)
-                push(x1p, y1p, z1, cr, cg, cb, ca)
-                push(x1p, y1p, zb1, cr, cg, cb, ca)
-                push(x0p, y0p, z0, cr, cg, cb, ca)
-                push(x1p, y1p, zb1, cr, cg, cb, ca)
-                push(x0p, y0p, zb0, cr, cg, cb, ca)
-
-                // -p side wall
-                push(x0m, y0m, z0, cr, cg, cb, ca)
-                push(x1m, y1m, zb1, cr, cg, cb, ca)
-                push(x1m, y1m, z1, cr, cg, cb, ca)
-                push(x0m, y0m, z0, cr, cg, cb, ca)
-                push(x0m, y0m, zb0, cr, cg, cb, ca)
-                push(x1m, y1m, zb1, cr, cg, cb, ca)
+                n += 1
             }
-            ranges.append((start: start, count: verts.count - start))
+            ranges.append((start: start, count: n - start))
         }
-        layerVertexRanges = ranges
-        pathBuffer = verts.isEmpty
-            ? nil
-            : dev.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<RibbonVertex>.stride)
+        layerSegmentRanges = ranges
+        segmentBuffer = n > 0 ? buffer : nil
     }
 
     private func rebuildTravelBuffer(toolpath tp: GcodeToolpath, layerIndex: Int) {
@@ -1693,6 +1757,7 @@ private final class MetalGcodeCoordinator: NSObject, MTKViewDelegate {
         guard let queue = cache.commandQueue,
               let meshPipe = cache.meshPipeline,
               let ribbonPipe = cache.ribbonPipeline,
+              let segmentPipe = cache.segmentPipeline,
               let linePipe = cache.linePipeline,
               let depthState = cache.depthState
         else {
@@ -1748,45 +1813,44 @@ private final class MetalGcodeCoordinator: NSObject, MTKViewDelegate {
         }
 
         // 3. Solid 3D-shaded extrusion ribbons up to `maxLayer` (supporting 1-layer isolation and nozzle scrub)
-        if let pBuf = pathBuffer, !layerVertexRanges.isEmpty {
-            let clamped = min(max(maxLayer, 1), layerVertexRanges.count)
-            let activeRange = layerVertexRanges[clamped - 1]
-            let activeSegCount = activeRange.count / Self.vertsPerRibbonSegment
+        if let sBuf = segmentBuffer, let iBuf = segmentIndexBuffer, !layerSegmentRanges.isEmpty {
+            let clamped = min(max(maxLayer, 1), layerSegmentRanges.count)
+            let activeRange = layerSegmentRanges[clamped - 1]
             let scrubbing = pathProgress < 0.999
             let visibleActiveSegs = scrubbing
-                ? max(0, Int((Float(activeSegCount) * pathProgress).rounded(.down)))
-                : activeSegCount
-            let activeVertCount = visibleActiveSegs * Self.vertsPerRibbonSegment
+                ? max(0, Int((Float(activeRange.count) * pathProgress).rounded(.down)))
+                : activeRange.count
 
-            enc.setRenderPipelineState(ribbonPipe)
-            enc.setVertexBuffer(pBuf, offset: 0, index: 0)
+            enc.setRenderPipelineState(segmentPipe)
+            enc.setVertexBuffer(sBuf, offset: 0, index: 0)
+
+            func drawSegments(start: Int, count: Int, dim: Float) {
+                guard count > 0 else { return }
+                var ru = RibbonUniforms(viewProj: vp, cameraPos: camPos4, dimFactor: dim)
+                enc.setVertexBufferOffset(start * MemoryLayout<SegmentInstance>.stride, index: 0)
+                enc.setVertexBytes(&ru, length: MemoryLayout<RibbonUniforms>.size, index: 1)
+                enc.setFragmentBytes(&ru, length: MemoryLayout<RibbonUniforms>.size, index: 0)
+                enc.drawIndexedPrimitives(
+                    type: .triangle,
+                    indexCount: Self.segmentIndices.count,
+                    indexType: .uint16,
+                    indexBuffer: iBuf,
+                    indexBufferOffset: 0,
+                    instanceCount: count
+                )
+            }
 
             if isolateLayer {
-                if activeVertCount > 0 {
-                    var ru = RibbonUniforms(viewProj: vp, cameraPos: camPos4, dimFactor: 0.0)
-                    enc.setVertexBytes(&ru, length: MemoryLayout<RibbonUniforms>.size, index: 1)
-                    enc.setFragmentBytes(&ru, length: MemoryLayout<RibbonUniforms>.size, index: 0)
-                    enc.drawPrimitives(type: .triangle, vertexStart: activeRange.start, vertexCount: activeVertCount)
-                }
+                drawSegments(start: activeRange.start, count: visibleActiveSegs, dim: 0.0)
             } else {
-                let priorVerts = activeRange.start
-                if priorVerts > 0 {
-                    // Dim layers below the active layer while scrubbing nozzle moves so the active path pops.
-                    var ruPrior = RibbonUniforms(viewProj: vp, cameraPos: camPos4, dimFactor: scrubbing ? 1.0 : 0.0)
-                    enc.setVertexBytes(&ruPrior, length: MemoryLayout<RibbonUniforms>.size, index: 1)
-                    enc.setFragmentBytes(&ruPrior, length: MemoryLayout<RibbonUniforms>.size, index: 0)
-                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: priorVerts)
-                }
-                if activeVertCount > 0 {
-                    var ruActive = RibbonUniforms(viewProj: vp, cameraPos: camPos4, dimFactor: 0.0)
-                    enc.setVertexBytes(&ruActive, length: MemoryLayout<RibbonUniforms>.size, index: 1)
-                    enc.setFragmentBytes(&ruActive, length: MemoryLayout<RibbonUniforms>.size, index: 0)
-                    enc.drawPrimitives(type: .triangle, vertexStart: activeRange.start, vertexCount: activeVertCount)
-                }
+                // Dim layers below the active layer while scrubbing nozzle moves so the active path pops.
+                drawSegments(start: 0, count: activeRange.start, dim: scrubbing ? 1.0 : 0.0)
+                drawSegments(start: activeRange.start, count: visibleActiveSegs, dim: 0.0)
             }
 
             // 4. Solid 3D gold nozzle cone at the active extrusion tip when scrubbing
             if let mBuf = nozzleMarkerBuffer, nozzleMarkerVertCount > 0 {
+                enc.setRenderPipelineState(ribbonPipe)
                 var ruNozzle = RibbonUniforms(viewProj: vp, cameraPos: camPos4, dimFactor: 0.0)
                 enc.setVertexBuffer(mBuf, offset: 0, index: 0)
                 enc.setVertexBytes(&ruNozzle, length: MemoryLayout<RibbonUniforms>.size, index: 1)

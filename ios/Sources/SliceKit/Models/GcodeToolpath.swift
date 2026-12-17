@@ -162,7 +162,12 @@ public struct GcodeToolpath: Hashable, Sendable {
 }
 
 public enum GcodeToolpathParser {
-    private static let maxTotalSegments = 200_000
+    /// Extrusion segments kept for the 3D preview. The Metal viewport spends 32 bytes per
+    /// segment (an instanced prism), so this is ~48 MB of GPU memory at the cap.
+    private static let maxTotalSegments = 1_500_000
+    /// Sliced G-code averages 25-35 bytes per extrusion move (24.7 measured on a 7.5 MB Benchy);
+    /// the low end keeps the up-front estimate on the safe side.
+    private static let bytesPerSegmentEstimate = 24
     private static let maxTravelPerLayer = 800
 
     /// Parses a sliced `.gcode` file into per-layer 3D extruded segments (carrying real line
@@ -173,11 +178,16 @@ public enum GcodeToolpathParser {
             return GcodeToolpath(layers: [], minX: 0, minY: 0, maxX: 0, maxY: 0, maxZ: 0)
         }
 
-        let byteCount = text.utf8.count
-        var minSegLenSq: Float = byteCount > 20_000_000 ? 1.69 : (byteCount > 10_000_000 ? 0.72 : (byteCount > 4_000_000 ? 0.20 : 0.0625))
-        var dropInfill = byteCount > 4_000_000
-        var dropInnerWall = byteCount > 10_000_000
-        var layerStride = byteCount > 20_000_000 ? 2 : 1
+        // Level of detail is chosen from the segment budget, not the file size: anything that
+        // fits keeps every layer, every feature and 0.25 mm detail. Only files whose estimated
+        // segment count overflows the budget shed detail, least visible first (infill hides
+        // inside the walls, then chord length, then inner walls).
+        let estimatedSegments = text.utf8.count / bytesPerSegmentEstimate
+        let budget = maxTotalSegments
+        var minSegLenSq: Float = estimatedSegments > budget * 2 ? 0.25 : 0.0625
+        var dropInfill = estimatedSegments > budget
+        var dropInnerWall = estimatedSegments > budget * 4
+        var layerStride = 1
 
         var x: Float = 0
         var y: Float = 0
@@ -271,21 +281,20 @@ public enum GcodeToolpathParser {
             }
             if hadExtrusion {
                 rawLayerIndex += 1
-                // Dynamically adapt LOD if a dense file nears the ribbon vertex budget so
-                // 100% of upper layers still render solidly without blowing GPU memory.
-                if totalSegments > 155_000 {
+                // Safety net when the up-front estimate was low: coarsen the remaining layers as
+                // the budget fills so the top of the print still renders instead of being cut off.
+                if totalSegments > budget * 92 / 100 {
                     dropInfill = true
                     dropInnerWall = true
-                    minSegLenSq = max(minSegLenSq, 1.96)
-                    layerStride = max(layerStride, 3)
-                } else if totalSegments > 115_000 {
-                    dropInfill = true
-                    dropInnerWall = true
-                    minSegLenSq = max(minSegLenSq, 1.21)
+                    minSegLenSq = max(minSegLenSq, 1.44)
                     layerStride = max(layerStride, 2)
-                } else if totalSegments > 75_000 {
+                } else if totalSegments > budget * 80 / 100 {
                     dropInfill = true
-                    minSegLenSq = max(minSegLenSq, 0.49)
+                    dropInnerWall = true
+                    minSegLenSq = max(minSegLenSq, 0.64)
+                } else if totalSegments > budget * 60 / 100 {
+                    dropInfill = true
+                    minSegLenSq = max(minSegLenSq, 0.25)
                 }
             }
         }
