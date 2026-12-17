@@ -283,7 +283,7 @@ struct ConnectSheet: View {
                     ? "Demo mode — printing is simulated"
                     : (printerVM.cloudLoggedIn
                         ? (printerVM.cloudEmail.isEmpty ? "Signed in" : printerVM.cloudEmail)
-                        : "Centauri Carbon & Elegoo cloud printers"),
+                        : "Centauri Carbon & Elegoo"),
                 signedIn: elegooSignedIn,
                 onSignIn: { activeSignInProvider = .elegoo },
                 headerActions: {
@@ -850,7 +850,7 @@ struct ConnectSheet: View {
                     Text("Sign in to Bambu Lab")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(colors.onSurface)
-                    Text("View bound printers, AMS spools & live status")
+                    Text("Printers, AMS spools & live status")
                         .font(.system(size: 12))
                         .foregroundStyle(colors.onSurfaceVariant)
                 }

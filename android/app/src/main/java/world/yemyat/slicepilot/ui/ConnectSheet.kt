@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -679,7 +680,7 @@ private fun CloudAccountsOverview(
                 when {
                     demoMode -> "Demo mode — printing is simulated"
                     elegooLoggedIn -> vm.cloudUser.ifEmpty { "Signed in" }
-                    else -> "Centauri Carbon & Elegoo cloud printers"
+                    else -> "Centauri Carbon & Elegoo"
                 },
             signedIn = elegooLoggedIn,
             onSignInClick = onStartElegooSignIn,
@@ -916,6 +917,7 @@ private fun CloudProviderCard(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (signedIn) {
@@ -1314,7 +1316,7 @@ private fun BambuSignInView(
         Column(Modifier.weight(1f)) {
             Text("Sign in to Bambu Lab", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(
-                "View bound printers, AMS spools & live status",
+                "Printers, AMS spools & live status",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
