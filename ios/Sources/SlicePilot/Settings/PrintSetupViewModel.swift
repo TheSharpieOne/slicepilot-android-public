@@ -399,7 +399,7 @@ final class PrintSetupViewModel: ObservableObject {
             name: printer.name,
             currentProfile: config.printer,
             dualizedCurrent: config.printer.flatMap { Self.dualizeProfile($0, model: printer.model) },
-            isKlipperProtocol: printer.lanProtocol == .moonraker
+            isKlipperProtocol: printer.localProtocol == .moonraker
         )
     }
 
@@ -414,7 +414,7 @@ final class PrintSetupViewModel: ObservableObject {
             catalog: printerProfiles,
             name: printer.name,
             currentProfile: config.printer,
-            isKlipperProtocol: printer.lanProtocol == .moonraker
+            isKlipperProtocol: printer.localProtocol == .moonraker
         )
     }
 
@@ -437,7 +437,7 @@ final class PrintSetupViewModel: ObservableObject {
                 catalog: printerProfiles,
                 name: printer.name,
                 currentProfile: saved ?? config.printer,
-                isKlipperProtocol: printer.lanProtocol == .moonraker,
+                isKlipperProtocol: printer.localProtocol == .moonraker,
                 isOctoPrintProtocol: printer.lanProtocol == .octoprint
             )
         }
@@ -577,7 +577,7 @@ final class PrintSetupViewModel: ObservableObject {
         let isCarbon1 =
             (model.range(of: "Centauri Carbon", options: .caseInsensitive) != nil && !model.contains("2"))
                 || (printer.range(of: "Centauri Carbon", options: .caseInsensitive) != nil && !printer.contains("2"))
-        let isMoonraker = printerVM.selectedPrinter?.lanProtocol == .moonraker
+        let isMoonraker = printerVM.selectedPrinter?.localProtocol == .moonraker
         return (isCarbon1 || isMoonraker) && printSetupMaterials.contains { $0.trayId != nil }
     }
 
@@ -1438,7 +1438,7 @@ final class PrintSetupViewModel: ObservableObject {
 
         lines.append("curr_bed_type=\(bedType(for: setupPlate))")
 
-        if let sel = printerVM.selectedPrinter, sel.lanProtocol == .moonraker {
+        if let sel = printerVM.selectedPrinter, sel.localProtocol == .moonraker {
             let isCosmos = CosmosGcodeOverrides.isCosmosTarget(
                 lanProtocol: sel.lanProtocol,
                 printerModel: sel.model,

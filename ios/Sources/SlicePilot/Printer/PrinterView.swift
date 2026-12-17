@@ -549,7 +549,7 @@ private struct SetupCard: View {
                     model: printer.model,
                     name: printer.name,
                     currentProfile: selectedProfile,
-                    isKlipperProtocol: printer.lanProtocol == .moonraker
+                    isKlipperProtocol: printer.localProtocol == .moonraker
                 )
                 let labels = sizes.map { "\($0) mm" }
                 let idx = max(0, sizes.firstIndex(of: selectedNozzle) ?? sizes.firstIndex(of: "0.4") ?? 0)

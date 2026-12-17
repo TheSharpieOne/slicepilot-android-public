@@ -79,6 +79,13 @@ public struct ConnectedPrinter: Hashable, Identifiable, Sendable {
         !isLocal && cloudProvider == .bambu
     }
 
+    /// The LAN protocol, or nil for a cloud printer (Kotlin `lanPrinter?.protocol`).
+    /// `lanProtocol` defaults to `.moonraker`, so a cloud printer carries it too: reading it
+    /// unguarded made a stock cloud CC2 slice with COSMOS Klipper start G-code.
+    public var localProtocol: PrinterProtocol? {
+        isLocal ? lanProtocol : nil
+    }
+
     public init(
         id: String,
         name: String,
