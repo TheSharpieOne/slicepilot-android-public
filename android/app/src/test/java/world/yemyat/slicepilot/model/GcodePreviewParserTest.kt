@@ -177,6 +177,35 @@ class GcodePreviewParserTest {
     }
 
     @Test
+    fun `thins layers instead of cutting off the top when supports alone exceed the hard cap`() {
+        val tmp = File.createTempFile("huge_tall_supports_test", ".gcode")
+        try {
+            // 1500 layers (300mm) of nothing but long support moves, which every LOD level
+            // keeps: 1.8M segments, where the hard cap holds ~233k. A stride capped at 4
+            // spent the budget less than half way up, so the slider stopped far short of
+            // the real layer count and the top of the print was missing from the preview.
+            tmp.bufferedWriter().use { w ->
+                w.write("M83\nG90\n")
+                for (layer in 1..1500) {
+                    w.write("; CHANGE_LAYER\n; LAYER_HEIGHT: 0.2\nG1 Z%.2f\n".format(layer * 0.2f))
+                    w.write("; FEATURE: Support\nG1 X100.00 Y100.00\n")
+                    for (s in 1..1200) w.write("G1 X%.2f Y%.2f E0.2\n".format(100f + (s % 2) * 5f, 100f + s * 0.01f))
+                }
+            }
+            val preview = GcodePreviewParser.parse(tmp)
+            assertTrue("Expected full height near 300mm, got ${preview.maxZ}", preview.maxZ >= 285f)
+            assertEquals(1500, preview.sourceLayerCount)
+            assertTrue("Expected layers to be thinned, got ${preview.layers.size}", preview.layers.size < 1500)
+            assertTrue("Expected the last drawn layer near the top, got ${preview.layers.last().sourceLayer}", preview.layers.last().sourceLayer >= 1425)
+            assertTrue("Source layers must increase", preview.layers.zipWithNext().all { (a, b) -> a.sourceLayer < b.sourceLayer })
+            val totalFloats = preview.layers.sumOf { l -> l.parts.sumOf { it.vertices.size.toLong() } }
+            assertTrue("Must stay within 48 MB hard cap, got $totalFloats floats", totalFloats <= 12L * 1024 * 1024)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
     fun `preserves supports, support interfaces, and brim even at high LOD on huge files`() {
         val tmp = File.createTempFile("huge_supports_test", ".gcode")
         try {

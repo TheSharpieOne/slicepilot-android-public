@@ -70,6 +70,11 @@ class GcodeLayer(
     val travelVertices: FloatArray = FloatArray(0),
     /** Chronological draw spans across [parts] for within-layer nozzle-path scrubbing. */
     val runs: List<LayerRun> = emptyList(),
+    /**
+     * 1-based number of this layer in the G-code itself. Differs from [index] + 1 when the
+     * preview of a very large file keeps only every Nth layer.
+     */
+    val sourceLayer: Int = index + 1,
 )
 
 class GcodePreview(
@@ -89,6 +94,11 @@ class GcodePreview(
     val speedBucketMeans: FloatArray = FloatArray(0),
     /** Static safety metrics collected during parsing. */
     val safetyMetrics: GcodeSafetyMetrics = GcodeSafetyMetrics(),
+    /**
+     * Number of printed layers in the G-code itself. Larger than `layers.size` when the
+     * preview of a very large file keeps only every Nth layer.
+     */
+    val sourceLayerCount: Int = layers.size,
 ) {
     val centerX get() = (minX + maxX) / 2f
     val centerY get() = (minY + maxY) / 2f
@@ -141,6 +151,10 @@ object GcodePreviewParser {
     // without OOMing or cutting off the upper half.
     private const val TARGET_FLOATS = 8L * 1024 * 1024
     private const val MAX_HARD_FLOATS = 12L * 1024 * 1024
+
+    // From LOD 4 up every level doubles the layer stride (2, 4, 8, ...), so a file of any
+    // size can be thinned enough to fit the hard cap instead of being cut off at the top.
+    private const val MAX_LOD_LEVEL = 12
 
     private data class BucketKey(
         val part: GcodePart,
@@ -295,6 +309,13 @@ object GcodePreviewParser {
         val warmupBytes = max(512L * 1024L, total / 12L)
         val lodCheckStep = max(256L * 1024L, total / 16L)
         var nextLodCheckByte = warmupBytes
+        // Geometry and bytes consumed when the current LOD level started: the rate since
+        // then projects whether the rest of the file fits what is left of the hard cap.
+        val lodRateWindow = max(128L * 1024L, total / 128L)
+        var lodMarkRead = 0L
+        var lodMarkFloats = 0L
+        var lodMarkRawLayer = 0
+        var lodMarkLevel = lodLevel
 
         // Polyline coalescing state for LOD >= 1 (merges tiny sculpted segments along a wall).
         var hasAnchor = false
@@ -318,11 +339,7 @@ object GcodePreviewParser {
         }
 
         fun currentLayerStride(): Int =
-            when {
-                lodLevel <= 3 -> 1
-                lodLevel == 4 -> 2
-                else -> 4
-            }
+            if (lodLevel <= 3) 1 else 1 shl (lodLevel - 3)
 
         fun keepCurrentFeature(): Boolean {
             if (inCustomFeature && lodLevel >= 1) return false
@@ -476,7 +493,7 @@ object GcodePreviewParser {
                 layerRuns.clear()
                 bufferedFloats = 0L
                 if (parts.isNotEmpty()) {
-                    layers.add(GcodeLayer(layerIndex, layerZ, parts, travelArr, runsSnapshot))
+                    layers.add(GcodeLayer(layerIndex, layerZ, parts, travelArr, runsSnapshot, rawLayerIndex + 1))
                     layerIndex++
                 }
             } else {
@@ -484,7 +501,27 @@ object GcodePreviewParser {
             }
             if (hadExtrusion) {
                 rawLayerIndex++
-                if (totalFloats >= MAX_HARD_FLOATS * 92L / 100L && lodLevel < 5) {
+                val sinceBytes = read - lodMarkRead
+                val sinceFloats = totalFloats - lodMarkFloats
+                val budgetLeft = MAX_HARD_FLOATS * 0.95 - totalFloats
+                var projectedNeed =
+                    if (sinceBytes > 0L) sinceFloats.toDouble() / sinceBytes * (total - read) else 0.0
+                // Measured over whole stride cycles only: a span of k * stride layers holds
+                // exactly k drawn ones, anything else over- or under-states the rate.
+                val sinceLayers = rawLayerIndex - lodMarkRawLayer
+                val stride = currentLayerStride()
+                if (lodLevel in 4 until MAX_LOD_LEVEL && sinceBytes >= lodRateWindow &&
+                    sinceLayers >= 2 * stride && sinceLayers % stride == 0 &&
+                    totalFloats >= MAX_HARD_FLOATS / 4L && projectedNeed > budgetLeft
+                ) {
+                    // Even this level's stride would run out of budget before the top of
+                    // the print: thin as far as the rest of the file needs, in one step,
+                    // rather than drop the remaining layers.
+                    while (projectedNeed > budgetLeft && lodLevel < MAX_LOD_LEVEL) {
+                        lodLevel++
+                        projectedNeed /= 2.0
+                    }
+                } else if (totalFloats >= MAX_HARD_FLOATS * 92L / 100L && lodLevel < 5) {
                     lodLevel = 5
                 } else if (totalFloats >= MAX_HARD_FLOATS * 80L / 100L && lodLevel < 4) {
                     lodLevel = 4
@@ -501,6 +538,12 @@ object GcodePreviewParser {
                         lodLevel++
                     }
                     nextLodCheckByte = read + lodCheckStep
+                }
+                if (lodLevel != lodMarkLevel) {
+                    lodMarkLevel = lodLevel
+                    lodMarkRead = read
+                    lodMarkFloats = totalFloats
+                    lodMarkRawLayer = rawLayerIndex
                 }
             }
         }
@@ -830,6 +873,7 @@ object GcodePreviewParser {
                     hasStartMacro = hasStartMacro,
                     malformedCoordCount = malformedCoordCount,
                 ),
+            sourceLayerCount = max(rawLayerIndex, layers.size),
         )
     }
 
