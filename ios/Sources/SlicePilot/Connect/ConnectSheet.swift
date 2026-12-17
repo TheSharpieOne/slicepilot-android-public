@@ -622,6 +622,22 @@ struct ConnectSheet: View {
                                         .background(colors.surface, in: RoundedRectangle(cornerRadius: 8, style: .circular))
                                     }
                                 }
+                                if cp.online && printerVM.bambuAuthControl[cp.id] == true {
+                                    HStack(alignment: .top, spacing: 6) {
+                                        Image(systemName: "info.circle")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(colors.onSurfaceVariant)
+                                            .padding(.top, 1)
+                                        Text("Authorization Control active — live monitoring works over cloud; use LAN-Only Developer Mode for remote print & controls.")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(colors.onSurfaceVariant)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(colors.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 8, style: .circular))
+                                }
                             }
                             .padding(12)
                             .background(

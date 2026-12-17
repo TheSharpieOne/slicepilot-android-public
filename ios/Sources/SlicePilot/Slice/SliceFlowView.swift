@@ -657,6 +657,8 @@ struct SliceFlowView: View {
                 }
                 .buttonStyle(.plain)
 
+                BambuAuthControlPrePrintBanner(printerVM: setup.printerVM)
+
                 HStack(spacing: 12) {
                     if vm.savedToHistory && FileManager.default.fileExists(atPath: gcodePath) {
                         ShareLink(item: URL(fileURLWithPath: gcodePath)) {
@@ -931,6 +933,37 @@ private struct StatCell: View {
             Text(label)
                 .font(.system(size: 11))
                 .foregroundStyle(colors.onSurfaceVariant)
+        }
+    }
+}
+
+private struct BambuAuthControlPrePrintBanner: View {
+    @ObservedObject var printerVM: PrinterViewModel
+    @Environment(\.appColorScheme) private var colors
+
+    var body: some View {
+        if let printer = printerVM.selectedPrinter,
+           printer.isBambuCloud,
+           printerVM.printStatus?.authorizationControl == true || printerVM.bambuAuthControl[printer.id] == true {
+            let label = printer.name.isEmpty ? "this printer" : printer.name
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .padding(.top, 1)
+                Text("Bambu Authorization Control is active on \(label) — cloud printing may be rejected unless LAN-Only Developer Mode is enabled.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(colors.surfaceVariant.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .circular))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .circular)
+                    .strokeBorder(Color.LanternGold.opacity(0.25), lineWidth: 1)
+            )
         }
     }
 }

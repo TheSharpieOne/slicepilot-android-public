@@ -1504,6 +1504,27 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
         return FilamentInfo(present: true, name: first.name, colorHex: first.colorHex, trays: trays)
     }
 
+    /// Decode Bambu Lab firmware Authorization Control from MQTT `print.fun` (bit 29 = `0x20000000`).
+    ///
+    /// - bit 29 == `1` -> Authorization Control active (Developer Mode OFF; cloud commands require Bambu signing).
+    /// - bit 29 == `0` -> Developer Mode ON (unsigned commands accepted).
+    /// Returns `nil` when absent or malformed so partial delta pushes preserve the last known state.
+    public static func parseAuthorizationControl(_ rawFun: Any?) -> Bool? {
+        if let n = rawFun as? NSNumber {
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
+            return (n.uint64Value & 0x2000_0000) != 0
+        }
+        guard let raw = rawFun as? String else { return nil }
+        var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("0x") || clean.hasPrefix("0X") {
+            clean.removeFirst(2)
+        }
+        guard !clean.isEmpty, clean.allSatisfy(\.isHexDigit) else { return nil }
+        let lowHex = clean.count > 8 ? String(clean.suffix(8)) : clean
+        guard let low = UInt64(lowHex, radix: 16) else { return nil }
+        return (low & 0x2000_0000) != 0
+    }
+
     public static func mergeStatus(base: PrintStatus, pr: [String: Any]) -> PrintStatus {
         var s = base
         switch (pr["gcode_state"] as? String)?.uppercased() ?? "" {
@@ -1540,6 +1561,9 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
             let clamped = min(4, max(1, lvl))
             s.speedMode = clamped - 1
             s.reportedSpeedPercent = [50, 100, 124, 166][clamped - 1]
+        }
+        if let ac = Self.parseAuthorizationControl(pr["fun"]) {
+            s.authorizationControl = ac
         }
         if s.state == .idle { s.progress = 0; s.elapsedSec = 0; s.remainingSec = nil }
         s.live = true

@@ -366,6 +366,46 @@ class BambuCloudTest {
         assertTrue(mgr.commandError.value.orEmpty().contains("Authorization Control"))
     }
 
+    @Test
+    fun parseAuthorizationControlDecodesFunBit29AndHandlesEdgeCases() {
+        // Real P2S / H2C firmware bitmasks: XOR is 0x0000000020000000 (bit 29).
+        assertEquals(false, LanPrintMonitorBambu.parseAuthorizationControl("14027FF18FFF9CB7"))
+        assertEquals(true, LanPrintMonitorBambu.parseAuthorizationControl("14027FF1AFFF9CB7"))
+
+        // 0x-prefixed, lowercase, short 32-bit, and >64-bit masks.
+        assertEquals(true, LanPrintMonitorBambu.parseAuthorizationControl("0x20000000"))
+        assertEquals(false, LanPrintMonitorBambu.parseAuthorizationControl("0x00000000"))
+        assertEquals(true, LanPrintMonitorBambu.parseAuthorizationControl("  0Xffff20000000  "))
+        assertEquals(true, LanPrintMonitorBambu.parseAuthorizationControl("deadbeefcafebabe14027ff1afff9cb7"))
+        assertEquals(false, LanPrintMonitorBambu.parseAuthorizationControl("deadbeefcafebabe14027ff18fff9cb7"))
+
+        // Numeric JSON values.
+        assertEquals(true, LanPrintMonitorBambu.parseAuthorizationControl(0x2000_0000L))
+        assertEquals(false, LanPrintMonitorBambu.parseAuthorizationControl(0x1FFF_FFFFL))
+
+        // Absent / blank / malformed returns null so partial MQTT deltas preserve last known state.
+        assertNull(LanPrintMonitorBambu.parseAuthorizationControl(null))
+        assertNull(LanPrintMonitorBambu.parseAuthorizationControl(""))
+        assertNull(LanPrintMonitorBambu.parseAuthorizationControl("   "))
+        assertNull(LanPrintMonitorBambu.parseAuthorizationControl("not-hex"))
+        assertNull(LanPrintMonitorBambu.parseAuthorizationControl(true))
+    }
+
+    @Test
+    fun cloudMqttManagerTracksAuthorizationControlAndPreservesAcrossDeltas() {
+        val mgr = BambuCloudMqttManager()
+        mgr.handleReport("01P00A002", """{"print":{"gcode_state":"IDLE","fun":"14027FF1AFFF9CB7"}}""")
+        assertEquals(true, mgr.printStatuses.value["01P00A002"]?.authorizationControl)
+
+        // Partial delta push without `fun` must keep the latched Authorization Control flag.
+        mgr.handleReport("01P00A002", """{"print":{"nozzle_temper":215.0}}""")
+        assertEquals(true, mgr.printStatuses.value["01P00A002"]?.authorizationControl)
+
+        // Switching printer into LAN Developer Mode clears bit 29.
+        mgr.handleReport("01P00A002", """{"print":{"fun":"14027FF18FFF9CB7"}}""")
+        assertEquals(false, mgr.printStatuses.value["01P00A002"]?.authorizationControl)
+    }
+
     private class InMemoryPrefs : SharedPreferences {
         private val map = LinkedHashMap<String, Any?>()
 

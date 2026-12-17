@@ -50,6 +50,9 @@ struct PrinterView: View {
                     headerRow
 
                     if let printer = vm.selectedPrinter {
+                        let showBambuAuthControlHint =
+                            printer.isBambuCloud &&
+                            (vm.printStatus?.authorizationControl == true || vm.bambuAuthControl[printer.id] == true)
                         if isTwoPane {
                             HStack(alignment: .top, spacing: Space.lg) {
                                 VStack(alignment: .leading, spacing: 18) {
@@ -59,6 +62,9 @@ struct PrinterView: View {
                                         status: vm.printStatus,
                                         filament: vm.filament(for: printer)
                                     )
+                                    if showBambuAuthControlHint {
+                                        BambuAuthControlNotice(onManage: onOpenConnect)
+                                    }
                                     LiveCameraCard(vm: vm)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -86,6 +92,9 @@ struct PrinterView: View {
                                 status: vm.printStatus,
                                 filament: vm.filament(for: printer)
                             )
+                            if showBambuAuthControlHint {
+                                BambuAuthControlNotice(onManage: onOpenConnect)
+                            }
                             LiveCameraCard(vm: vm)
                             SetupCard(
                                 vm: vm,
@@ -171,6 +180,37 @@ struct PrinterView: View {
                     .foregroundStyle(colors.primary)
             }
         }
+    }
+}
+
+// MARK: - Bambu Authorization Control notice
+
+private struct BambuAuthControlNotice: View {
+    let onManage: () -> Void
+    @Environment(\.appColorScheme) private var colors
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 16))
+                .foregroundStyle(colors.onSurfaceVariant)
+            Text("Authorization Control is enabled on this printer. Live monitoring works over Bambu Cloud; switch to LAN-Only Developer Mode for direct printing and controls.")
+                .font(.system(size: 12))
+                .foregroundStyle(colors.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("LAN setup") { onManage() }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(colors.primary)
+                .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colors.surfaceVariant.opacity(0.65), in: RoundedRectangle(cornerRadius: Radius.md, style: .circular))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radius.md, style: .circular)
+                .strokeBorder(Color.LanternGold.opacity(0.25), lineWidth: 1)
+        )
     }
 }
 

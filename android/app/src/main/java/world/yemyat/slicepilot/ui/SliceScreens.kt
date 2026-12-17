@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -277,6 +278,12 @@ fun SlicePreviewScreen(
     val stats by vm.gcodeStats.collectAsStateWithLifecycle()
     val bedLeveling by vm.bedLeveling.collectAsStateWithLifecycle()
     val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
+    val printStatus by vm.printStatus.collectAsStateWithLifecycle()
+    val bambuAuthControl by vm.bambuAuthControl.collectAsStateWithLifecycle()
+    val showBambuAuthHint =
+        selectedPrinter?.let { p ->
+            p.isBambuCloud && (printStatus?.authorizationControl == true || bambuAuthControl[p.id] == true)
+        } == true
     val isMoonrakerPrinter =
         selectedPrinter?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER
     val total = preview.layers.size
@@ -784,6 +791,33 @@ fun SlicePreviewScreen(
                                     checked = bedLeveling,
                                     onCheckedChange = { vm.setBedLeveling(it) },
                                 )
+                            }
+                        }
+                        if (showBambuAuthHint) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, LanternGold.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        "Bambu Authorization Control is active on ${selectedPrinter?.name.orEmpty().ifBlank { "this printer" }} — cloud printing may be rejected unless LAN-Only Developer Mode is enabled.",
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                         Row(

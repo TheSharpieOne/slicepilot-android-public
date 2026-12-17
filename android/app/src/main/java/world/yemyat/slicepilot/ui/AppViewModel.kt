@@ -787,6 +787,8 @@ class AppViewModel(
 
     private val _bambuPrinters = MutableStateFlow<List<CloudPrinter>>(emptyList())
     val bambuPrinters: StateFlow<List<CloudPrinter>> = _bambuPrinters.asStateFlow()
+    private val _bambuAuthControl = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val bambuAuthControl: StateFlow<Map<String, Boolean>> = _bambuAuthControl.asStateFlow()
     private val _bambuCloudLoggedIn = MutableStateFlow(bambuCloud.isLoggedIn)
     val bambuCloudLoggedIn: StateFlow<Boolean> = _bambuCloudLoggedIn.asStateFlow()
     private val _bambuCloudSigningIn = MutableStateFlow(false)
@@ -3795,6 +3797,19 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
+            bambuCloudMqtt.printStatuses.collect { statuses ->
+                val next =
+                    buildMap {
+                        for ((serial, st) in statuses) {
+                            st.authorizationControl?.let { put(serial, it) }
+                        }
+                    }
+                if (next != _bambuAuthControl.value) {
+                    _bambuAuthControl.value = next
+                }
+            }
+        }
+        viewModelScope.launch {
             bambuCloudMqtt.commandError.collect { err ->
                 if (!err.isNullOrBlank()) {
                     _cloudMessage.value = err
@@ -6546,6 +6561,7 @@ class AppViewModel(
         _bambuCloudError.value = null
         _bambuCloudUser.value = ""
         _bambuPrinters.value = emptyList()
+        _bambuAuthControl.value = emptyMap()
         if (wasBambuSelected) {
             stopPrintMonitoring()
             _selectedPrinter.value = null

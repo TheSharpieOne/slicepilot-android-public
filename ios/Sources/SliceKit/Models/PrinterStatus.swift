@@ -357,6 +357,10 @@ public struct PrintStatus: Hashable, Sendable {
     /// Whether the printer reports a connected camera (nil = unknown).
     public var cameraConnected: Bool? = nil
 
+    /// Bambu Lab firmware Authorization Control state parsed from MQTT `print.fun` bit 29.
+    /// `true` = Authorization Control active (Developer Mode OFF); `false` = Developer Mode ON; `nil` = unreported.
+    public var authorizationControl: Bool? = nil
+
     /// Klipper `[exclude_object]` active/excluded objects during a multi-part print.
     public var objects: [PrintObject] = []
     public var excludedObjects: Set<String> = []
@@ -395,6 +399,7 @@ public struct PrintStatus: Hashable, Sendable {
         live: Bool = false,
         isLeveling: Bool = false,
         cameraConnected: Bool? = nil,
+        authorizationControl: Bool? = nil,
         objects: [PrintObject] = [],
         excludedObjects: Set<String> = [],
         currentObject: String? = nil
@@ -420,6 +425,7 @@ public struct PrintStatus: Hashable, Sendable {
         self.live = live
         self.isLeveling = isLeveling
         self.cameraConnected = cameraConnected
+        self.authorizationControl = authorizationControl
         self.objects = objects
         self.excludedObjects = excludedObjects
         self.currentObject = currentObject

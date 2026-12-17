@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +95,7 @@ fun PrinterScreen(
     val selectedPrinter by vm.selectedPrinterState.collectAsStateWithLifecycle()
     val availablePrinters by vm.availablePrinters.collectAsStateWithLifecycle()
     val status by vm.printStatus.collectAsStateWithLifecycle()
+    val bambuAuthControl by vm.bambuAuthControl.collectAsStateWithLifecycle()
     val demoMode by vm.demoModeState.collectAsStateWithLifecycle()
     val selectedNozzle by vm.selectedNozzle.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
@@ -101,6 +103,10 @@ fun PrinterScreen(
     var profilePickerOpen by remember { mutableStateOf(false) }
 
     val printer = selectedPrinter
+    val showBambuAuthControlHint =
+        printer != null &&
+            printer.isBambuCloud &&
+            (status?.authorizationControl == true || bambuAuthControl[printer.id] == true)
 
     // The tab owns the printer's live data while it is showing: the status monitor (or
     // the simulated job in a demo) and the one camera stream the card below renders.
@@ -226,6 +232,9 @@ fun PrinterScreen(
                                 status = status,
                                 filament = filament,
                             )
+                            if (showBambuAuthControlHint) {
+                                BambuAuthControlNotice(onManage = onOpenConnect)
+                            }
                             SetupCard(
                                 selectedProfile = config.printer,
                                 nozzleSizes = nozzleSizes,
@@ -246,6 +255,10 @@ fun PrinterScreen(
                         status = status,
                         filament = filament,
                     )
+
+                    if (showBambuAuthControlHint) {
+                        BambuAuthControlNotice(onManage = onOpenConnect)
+                    }
 
                     LiveCameraCard(vm = vm, demoMode = demoMode)
 
@@ -287,6 +300,39 @@ fun PrinterScreen(
             },
             onDismiss = { profilePickerOpen = false },
         )
+    }
+}
+
+@Composable
+private fun BambuAuthControlNotice(onManage: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(Radius.md),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, LanternGold.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                Icons.Filled.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                "Authorization Control is enabled on this printer. Live monitoring works over Bambu Cloud; switch to LAN-Only Developer Mode for direct printing and controls.",
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onManage) {
+                Text("LAN setup", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

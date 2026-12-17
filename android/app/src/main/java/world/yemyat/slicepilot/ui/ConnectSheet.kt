@@ -1052,6 +1052,7 @@ private fun BambuCloudSection(
     val error by vm.bambuCloudError.collectAsStateWithLifecycle()
     val region by vm.bambuCloudRegion.collectAsStateWithLifecycle()
     val userLabel by vm.bambuCloudUser.collectAsStateWithLifecycle()
+    val bambuAuthControl by vm.bambuAuthControl.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     LaunchedEffect(needsWebChallenge) {
@@ -1334,6 +1335,7 @@ private fun BambuCloudSection(
                         p = p,
                         filament = filaments[p.id],
                         isSelected = isSelected,
+                        authControlActive = bambuAuthControl[p.id] == true,
                         onClick = { vm.selectCloudPrinter(p) },
                     )
                 }
@@ -1417,6 +1419,7 @@ private fun PrinterRow(
     p: CloudPrinter,
     filament: world.yemyat.slicepilot.cloud.FilamentInfo?,
     isSelected: Boolean = false,
+    authControlActive: Boolean = false,
     onClick: () -> Unit = {},
 ) {
     Surface(
@@ -1509,6 +1512,32 @@ private fun PrinterRow(
                             )
                         }
                     }
+                }
+            }
+            if (p.online && authControlActive) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "Authorization Control active — live monitoring works over cloud; use LAN-Only Developer Mode for remote print & controls.",
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

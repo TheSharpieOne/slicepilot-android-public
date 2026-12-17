@@ -184,6 +184,12 @@ data class PrintStatus(
     val currentObject: String? = null,
     /** True while the printer is running automatic bed leveling (pre-print or standalone). */
     val isLeveling: Boolean = false,
+    /**
+     * Bambu Lab firmware Authorization Control state parsed from MQTT `print.fun` bit 29.
+     * `true` = Authorization Control active (Developer Mode OFF; cloud commands require Bambu signing);
+     * `false` = Developer Mode ON (cleartext commands accepted); `null` = not reported / non-Bambu.
+     */
+    val authorizationControl: Boolean? = null,
     /** True once the printer has sent at least one real status message. */
     val live: Boolean = false,
 ) {

@@ -364,6 +364,32 @@ class LanPrintMonitorBambu : PrintMonitor {
             return (v.coerceIn(0, 15) * 255 / 15)
         }
 
+        /**
+         * Decode Bambu Lab firmware Authorization Control from MQTT `print.fun` (bit 29 = `0x20000000`).
+         *
+         * - bit 29 == `1` -> Authorization Control active (Developer Mode OFF; cloud commands require Bambu signing).
+         * - bit 29 == `0` -> Developer Mode ON (unsigned commands accepted).
+         *
+         * `fun` is emitted as an arbitrary-width hex bitmask string (typically 64-bit, e.g.
+         * `"14027FF1AFFF9CB7"` vs `"14027FF18FFF9CB7"`). Only the lowest 32 bits are parsed so masks
+         * wider than 64 bits never overflow. Returns `null` when absent or malformed so callers preserve
+         * the previous state across partial delta pushes.
+         */
+        fun parseAuthorizationControl(rawFun: Any?): Boolean? =
+            when (rawFun) {
+                is Number -> (rawFun.toLong() and (1L shl 29)) != 0L
+                is String -> {
+                    val clean = rawFun.trim().removePrefix("0x").removePrefix("0X")
+                    if (clean.isEmpty() || !clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                        null
+                    } else {
+                        val lowHex = if (clean.length > 8) clean.takeLast(8) else clean
+                        lowHex.toULongOrNull(16)?.let { (it and 0x2000_0000UL) != 0UL }
+                    }
+                }
+                else -> null
+            }
+
         fun parseBambuAmsFilament(printObj: JSONObject): FilamentInfo? {
             val trays = mutableListOf<LoadedTray>()
             val amsUnits = printObj.optJSONObject("ams")?.optJSONArray("ams")
@@ -467,6 +493,13 @@ class LanPrintMonitorBambu : PrintMonitor {
                 }
             }
 
+            val authorizationControl =
+                if (pr.has("fun")) {
+                    parseAuthorizationControl(pr.opt("fun")) ?: base.authorizationControl
+                } else {
+                    base.authorizationControl
+                }
+
             return base.copy(
                 state = state,
                 filename = filename,
@@ -485,6 +518,7 @@ class LanPrintMonitorBambu : PrintMonitor {
                 lightOn = lightOn,
                 speedMode = speedMode,
                 reportedSpeedPercent = reportedSpeed,
+                authorizationControl = authorizationControl,
                 live = true,
             )
         }

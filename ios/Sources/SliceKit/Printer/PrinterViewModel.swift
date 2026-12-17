@@ -83,6 +83,7 @@ public final class PrinterViewModel: ObservableObject {
     @Published public var bambuCloudUser: String = ""
     @Published public var bambuCloudMqttConnected: Bool = false
     @Published public var bambuCloudPrinters: [CloudPrinter] = []
+    @Published public var bambuAuthControl: [String: Bool] = [:]
 
     @Published public var lanPrinters: [DiscoveredPrinter] = []
     @Published public var scanningLan: Bool = false
@@ -374,7 +375,11 @@ public final class PrinterViewModel: ObservableObject {
         }
         bambuCloudMqtt.onStatusUpdate = { [weak self] serial, status in
             Task { @MainActor [weak self] in
-                guard let self, let active = self.selectedPrinter, active.isBambuCloud, !self.demoMode else { return }
+                guard let self else { return }
+                if let ac = status.authorizationControl, self.bambuAuthControl[serial] != ac {
+                    self.bambuAuthControl[serial] = ac
+                }
+                guard let active = self.selectedPrinter, active.isBambuCloud, !self.demoMode else { return }
                 if active.id == serial || active.serial == serial {
                     self.printStatus = self.applyIncomingStatus(status)
                 }
@@ -595,6 +600,7 @@ public final class PrinterViewModel: ObservableObject {
         bambuCloudMqttConnected = false
         let removedIds = Set(bambuCloudPrinters.map(\.id))
         bambuCloudPrinters = []
+        bambuAuthControl = [:]
         availablePrinters.removeAll { !$0.isLocal && removedIds.contains($0.id) }
         if let sel = selectedPrinter, sel.isBambuCloud, !demoMode {
             clearSelectedPrinter()
