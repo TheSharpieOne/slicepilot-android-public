@@ -1278,6 +1278,10 @@ void run_slice_worker(std::string model_path, DynamicPrintConfig config, std::st
         }
 
         {
+            {
+                std::lock_guard<std::mutex> preset_lock(g_preset_mutex);
+                g_state.print_raw->is_BBL_printer() = slicepilot_is_bbl_printer(g_preset_bundle.get(), config);
+            }
             ScopedApplyCancelCallback apply_cancel_guard(g_state.print_raw);
             g_state.print_raw->apply(model, config);
         }
