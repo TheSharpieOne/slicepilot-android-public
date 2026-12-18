@@ -2,9 +2,11 @@
 
 [<img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" width="240">](https://play.google.com/store/apps/details?id=world.yemyat.slicepilot)
 [<img src="store_listing/app-store-badge.svg" alt="Download on the App Store" height="62">](https://apps.apple.com/app/slicepilot/id6844750901)
+[![Join the SlicePilot Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/CszyhdSh3a)
 
 - **Google Play (Free):** <https://play.google.com/store/apps/details?id=world.yemyat.slicepilot>
 - **App Store (iPhone & iPad, Free):** <https://apps.apple.com/app/slicepilot/id6844750901>
+- **Discord (feedback, feature ideas, help):** <https://discord.gg/CszyhdSh3a>
 - **Website & Guides:** <https://slicepilot.eu> ([OpenCentauri COSMOS & Klipper](https://slicepilot.eu/opencentauri-cosmos/) · [Centauri Carbon 2 & AMS](https://slicepilot.eu/elegoo-centauri-carbon-2/) · [Android 3D Slicer](https://slicepilot.eu/android-3d-slicer/) · [MakerWorld Customizer](https://slicepilot.eu/makerworld-customizer-android/) · [Comparison](https://slicepilot.eu/compare/))
 
 **SlicePilot** puts a full desktop-class 3D slicer (native C++ `libslic3r`), an in-app **MakerWorld parametric customizer**, **multi-colour AMS / Canvas** cloud & local LAN printing for the **Elegoo Centauri Carbon 1 & 2**, and direct **OpenCentauri COSMOS / Klipper (Moonraker)** support with **mid-print Skip Part (`exclude_object`)** straight on your Android phone — no PC required.
