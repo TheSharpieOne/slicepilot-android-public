@@ -86,6 +86,12 @@ public struct ConnectedPrinter: Hashable, Identifiable, Sendable {
         isLocal ? lanProtocol : nil
     }
 
+    /// Telemetry label for how a print reaches this printer, e.g. `lan:CC2_MQTT` or `cloud:ELEGOO`.
+    public var transportLabel: String {
+        if let proto = localProtocol { return "lan:\(proto.rawValue)" }
+        return "cloud:\(cloudProvider.rawValue)"
+    }
+
     public init(
         id: String,
         name: String,

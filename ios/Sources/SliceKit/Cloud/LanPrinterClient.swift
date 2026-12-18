@@ -1934,7 +1934,7 @@ private final class LockedStringQueue: @unchecked Sendable {
 
 /// Reports bytes written for one upload task, at most once per whole percent plus once when the
 /// whole body is sent (Android `ProgressFileRequestBody`).
-private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var lastPercent = -1
     private var finished = false

@@ -953,12 +953,13 @@ public final class PrinterViewModel: ObservableObject {
             guard let serial = printer.serial, !serial.isEmpty else {
                 throw LanPrinterError.message("Printer serial number missing.")
             }
-            onStatus?("Uploading to Elegoo Cloud…")
+            onStatus?("Requesting Elegoo Cloud credentials…")
             let cred = try await cloudClient.getAgoraCredential()
             let oss = try await cloudClient.uploadGcodeToOss(
                 deviceCode: serial,
                 gcodeURL: gcodeURL,
-                userId: cred.userId
+                userId: cred.userId,
+                onStatus: onStatus
             )
             try await cloudRtm.sendPrintJob(
                 serial: serial,

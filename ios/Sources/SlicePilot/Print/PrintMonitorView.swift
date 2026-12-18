@@ -522,6 +522,19 @@ struct PrintMonitorView: View {
             sendComplete = true
             return
         }
+        let sendStartedAt = Date()
+        let transport = printerVM.selectedPrinter?.transportLabel ?? "none"
+        // Where the send was when it ended: the last status line the transport reported.
+        func outcome(_ extra: [String: String] = [:]) -> [String: String] {
+            var props = [
+                "stage": statusText ?? "",
+                "transport": transport,
+                "duration_ms": String(Int(Date().timeIntervalSince(sendStartedAt) * 1000)),
+                "platform": "ios",
+            ]
+            props.merge(extra) { _, new in new }
+            return props
+        }
         do {
             let url = URL(fileURLWithPath: gcodePath)
             stepIndex = 1
@@ -542,17 +555,22 @@ struct PrintMonitorView: View {
                     }
                 }
             )
+            FirebaseTelemetry.logEvent("print_sent", parameters: outcome())
             stepIndex = 3
             progress = 1.0
             statusText = "Print started"
             try? await Task.sleep(for: .milliseconds(250))
             sendComplete = true
         } catch is CancellationError {
+            FirebaseTelemetry.logEvent("print_send_cancelled", parameters: outcome())
             return
         } catch let urlErr as URLError where urlErr.code == .cancelled {
+            FirebaseTelemetry.logEvent("print_send_cancelled", parameters: outcome())
             return
         } catch {
-            sendError = error.localizedDescription
+            let message = error.localizedDescription
+            FirebaseTelemetry.recordError("print_failed", message: message, properties: outcome(["message": message]))
+            sendError = message
         }
     }
 

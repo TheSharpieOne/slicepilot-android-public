@@ -840,7 +840,8 @@ public final class ElegooCloudClient: @unchecked Sendable {
     public func uploadGcodeToOss(
         deviceCode: String,
         gcodeURL: URL,
-        userId: String
+        userId: String,
+        onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws -> CloudOssUpload {
         guard isLoggedIn else { throw CloudClientError.message("Sign in to Elegoo Cloud first.") }
         if !tokenUsable() { _ = await refreshTokens() }
@@ -857,6 +858,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
             : "\(uidTail)_\(snTail)_\(md5Hex).\(ext)"
 
         let entryPath = "\(deviceApi)/oss/biz-entrypoint?filename=\(ModelBrowserHTTP.urlEncode(remoteName))&bucketAlias=iot-private&module=gcode&fileMd5=\(ModelBrowserHTTP.urlEncode(md5Base64))"
+        onStatus?("Requesting Elegoo Cloud upload slot…")
         let entryJson = try await getJSON(path: entryPath, authed: true)
         guard Self.isSuccess(entryJson),
               let dataObj = entryJson["data"] as? [String: Any],
@@ -871,11 +873,19 @@ public final class ElegooCloudClient: @unchecked Sendable {
         putReq.httpMethod = "PUT"
         putReq.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         putReq.setValue(md5Base64, forHTTPHeaderField: "Content-MD5")
-        putReq.httpBody = fileData
-        let (_, putResp) = try await URLSession.shared.data(for: putReq)
+        onStatus?("Uploading to Elegoo Cloud… 0%")
+        let progress = UploadProgressDelegate { sent, total in
+            if sent >= total {
+                onStatus?("Upload complete — waiting for Elegoo Cloud…")
+            } else {
+                onStatus?("Uploading to Elegoo Cloud… \(Int(sent * 100 / max(total, 1)))%")
+            }
+        }
+        let (putBody, putResp) = try await URLSession.shared.upload(for: putReq, from: fileData, delegate: progress)
         let putCode = (putResp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(putCode) else {
-            throw CloudClientError.message("Cloud OSS upload failed (HTTP \(putCode)).")
+            let preview = String(data: putBody, encoding: .utf8)?.prefix(160) ?? ""
+            throw CloudClientError.message("Cloud OSS upload failed (HTTP \(putCode)): \(preview)")
         }
 
         return CloudOssUpload(remoteFileName: remoteName, accessUrl: accessUrl, md5Hex: md5Hex)
