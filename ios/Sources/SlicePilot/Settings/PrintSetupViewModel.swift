@@ -92,6 +92,11 @@ final class PrintSetupViewModel: ObservableObject {
     @Published private(set) var multiColourEnabled: Bool = true
     /// `amsSlotOverrides` - the user's spool choices; empty means "auto-match them".
     @Published private(set) var amsSlotOverrides: [Int: FilamentSlot] = [:]
+    /// `spoolProfileOverrides` - Filament profiles picked for printer-reported spools, keyed by
+    /// `spoolProfileKey`. Kept across launches: someone printing Rapid PETG from slot 2 should not
+    /// re-pick it on every print.
+    @Published private(set) var spoolProfileOverrides: [String: String] =
+        UserDefaults.standard.dictionary(forKey: Prefs.spoolProfiles) as? [String: String] ?? [:]
 
     // MARK: - The config the rows produce (AppViewModel.kt:2841, :1181-1441)
 
@@ -171,6 +176,7 @@ final class PrintSetupViewModel: ObservableObject {
         static let bedTemp = "slicepilot.bed_temp"
         static let flushMultiplier = "slicepilot.flush_multiplier"
         static let flushPairs = "slicepilot.flush_pairs"
+        static let spoolProfiles = "slicepilot.spool_profile_overrides"
     }
 
     // MARK: - Initial state
@@ -332,14 +338,16 @@ final class PrintSetupViewModel: ObservableObject {
             let opts = realTrays
                 .sorted { ($0.canvasId, $0.trayId) < ($1.canvasId, $1.trayId) }
                 .compactMap { tray -> MaterialOption? in
-                    guard let profile = Self.matchProfile(compatible, forType: tray.type) ?? compatible.first else { return nil }
-                    let label = !tray.type.isEmpty ? tray.type : (!tray.name.isEmpty ? tray.name : Self.friendly(profile))
+                    let type = tray.type.isEmpty ? tray.name : tray.type
+                    guard let profile = spoolProfile(compatible, trayId: tray.trayId, canvasId: tray.canvasId, name: tray.name, type: type)
+                    else { return nil }
                     return MaterialOption(
-                        label: label,
+                        label: type.isEmpty ? Self.friendly(profile) : type,
                         profile: profile,
                         colorHex: tray.colorHex,
                         trayId: tray.trayId,
-                        canvasId: tray.canvasId
+                        canvasId: tray.canvasId,
+                        spoolType: type
                     )
                 }
                 .reduce(into: [MaterialOption]()) { acc, option in
@@ -349,11 +357,46 @@ final class PrintSetupViewModel: ObservableObject {
         }
         if filament.present, !filament.name.isEmpty || filament.colorHex != nil {
             let name = filament.name.isEmpty ? "Filament" : filament.name
-            if let profile = Self.matchProfile(compatible, forType: name) ?? compatible.first {
-                return [MaterialOption(label: name, profile: profile, colorHex: filament.colorHex)]
+            if let profile = spoolProfile(compatible, trayId: nil, canvasId: nil, name: name, type: name) {
+                return [MaterialOption(label: name, profile: profile, colorHex: filament.colorHex, spoolType: name)]
             }
         }
         return compatible.map { MaterialOption(label: Self.friendly($0), profile: $0, colorHex: nil) }
+    }
+
+    /// `spoolProfileKey` (AppViewModel.kt) - printer profile, canvas, tray and the spool's type.
+    private func spoolProfileKey(trayId: Int?, canvasId: Int?, type: String) -> String {
+        Self.spoolProfileKey(printer: config.printer ?? "", trayId: trayId, canvasId: canvasId, type: type)
+    }
+
+    private nonisolated static func spoolProfileKey(printer: String, trayId: Int?, canvasId: Int?, type: String) -> String {
+        [printer, String(canvasId ?? -1), String(trayId ?? -1),
+         type.trimmingCharacters(in: .whitespaces).uppercased()].joined(separator: "|")
+    }
+
+    /// The user's pick for this spool when it still applies, else the best match for what it reports.
+    private func spoolProfile(_ compatible: [String], trayId: Int?, canvasId: Int?, name: String, type: String) -> String? {
+        if let picked = spoolProfileOverrides[spoolProfileKey(trayId: trayId, canvasId: canvasId, type: type)],
+           compatible.contains(picked) {
+            return picked
+        }
+        return MultiColourMapping.matchTrayPreset(compatible, name: name, type: type)
+    }
+
+    /// `setupFilamentProfileOptions(spoolType)` - what a Filament profile row offers: the family first.
+    func setupFilamentProfileOptions(spoolType: String) -> [String] {
+        MultiColourMapping.presetsForType(filamentProfiles, type: spoolType)
+    }
+
+    /// `setSpoolProfile(...)` - remember `profile` for the spool in (canvas, tray) holding `spoolType`;
+    /// nil ids are the single reported spool. The Material row keeps its selection (the key names the
+    /// spool), but the stored option carries the old preset, so it is swapped for the fresh one.
+    func setSpoolProfile(trayId: Int?, canvasId: Int?, spoolType: String, profile: String) {
+        spoolProfileOverrides[spoolProfileKey(trayId: trayId, canvasId: canvasId, type: spoolType)] = profile
+        UserDefaults.standard.set(spoolProfileOverrides, forKey: Prefs.spoolProfiles)
+        if let current = setupMaterial, let fresh = printSetupMaterials.first(where: { $0.key == current.key }) {
+            setSetupMaterial(fresh)
+        }
     }
 
     /// `setupProcessOptions()` - every preset the selected printer offers; the Process row's list.
@@ -603,7 +646,11 @@ final class PrintSetupViewModel: ObservableObject {
             reportedTrays: reportedPrinterTrays(),
             compatiblePresets: compatible,
             overrides: amsSlotOverrides,
-            fallbackPreset: fallback
+            fallbackPreset: fallback,
+            trayProfileOverride: { [printer = config.printer ?? "", picks = spoolProfileOverrides] tray in
+                picks[Self.spoolProfileKey(printer: printer, trayId: tray.trayId, canvasId: tray.canvasId,
+                                           type: tray.type.isEmpty ? tray.name : tray.type)]
+            }
         )
     }
 
@@ -1592,10 +1639,6 @@ final class PrintSetupViewModel: ObservableObject {
 
     static func friendly(_ profile: String) -> String {
         MaterialOption.friendlyMaterial(profile)
-    }
-
-    static func matchProfile(_ compatible: [String], forType type: String) -> String? {
-        MultiColourMapping.matchPreset(compatible, "", type)
     }
 
     static func nozzleDiameter(in profile: String) -> String? {

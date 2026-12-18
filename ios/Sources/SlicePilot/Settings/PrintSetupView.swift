@@ -668,6 +668,15 @@ struct PrintSetupView: View {
                         hasCustomMapping: !vm.amsSlotOverrides.isEmpty,
                         isLocalWithoutTrays: vm.selectedPrinter?.isLocal == true && reportedTrays.isEmpty,
                         onSelectSlot: { idx, slot in vm.setAmsSlotForModelFilament(idx, slot: slot) },
+                        profileOptionsFor: { vm.setupFilamentProfileOptions(spoolType: $0) },
+                        onSelectProfile: { tray, profile in
+                            vm.setSpoolProfile(
+                                trayId: tray.trayId,
+                                canvasId: tray.canvasId,
+                                spoolType: tray.type.isEmpty ? tray.name : tray.type,
+                                profile: profile
+                            )
+                        },
                         onAutoMatch: { vm.autoMatchAmsSlots() },
                         onEnterAccessCode: { vm.requestAccessCodeEntry() }
                     )
@@ -678,6 +687,21 @@ struct PrintSetupView: View {
                         selected: materials.first { $0.key == vm.setupMaterial?.key },
                         onSelect: { vm.setSetupMaterial($0) }
                     )
+
+                    // A reported spool only says its type ("PETG"), so the preset sliced with is a
+                    // guess; let the user name the real one (Rapid PETG, PETG HF, ...).
+                    if let spool = materials.first(where: { $0.key == vm.setupMaterial?.key }),
+                       let spoolType = spool.spoolType {
+                        let profiles = vm.setupFilamentProfileOptions(spoolType: spoolType)
+                        if profiles.count > 1 {
+                            DropdownRow(
+                                label: "Filament profile",
+                                options: profiles.map { MenuOption(label: MaterialOption.friendlyMaterial($0), value: $0) },
+                                selected: spool.profile,
+                                onSelect: { vm.setSpoolProfile(trayId: spool.trayId, canvasId: spool.canvasId, spoolType: spoolType, profile: $0) }
+                            )
+                        }
+                    }
 
                     if vm.selectedPrinter?.isLocal == true && vm.lanSpools().isEmpty {
                         VStack(alignment: .leading, spacing: Space.xs) {
@@ -1247,10 +1271,25 @@ private struct AmsFilamentMapSection: View {
     let hasCustomMapping: Bool
     let isLocalWithoutTrays: Bool
     let onSelectSlot: (Int, FilamentSlot) -> Void
+    /// The Filament profile choices for a spool of the given type, its material family first.
+    let profileOptionsFor: (String) -> [String]
+    let onSelectProfile: (LoadedTray, String) -> Void
     let onAutoMatch: () -> Void
     let onEnterAccessCode: () -> Void
 
     @Environment(\.appColorScheme) private var colors
+
+    /// The reported spools the visible rows print from, once each, with the preset they resolved to.
+    private func usedSpools(
+        _ rows: [ResolvedFilamentAssignment],
+        _ trayBySlot: [FilamentSlot: LoadedTray]
+    ) -> [(tray: LoadedTray, preset: String)] {
+        var seen = Set<FilamentSlot>()
+        return rows.compactMap { a in
+            guard let tray = trayBySlot[a.slot], seen.insert(a.slot).inserted else { return nil }
+            return (tray, a.preset)
+        }
+    }
 
     private func isOnCurrentPlate(_ a: ResolvedFilamentAssignment) -> Bool {
         guard let currentPlate else { return true }
@@ -1386,6 +1425,21 @@ private struct AmsFilamentMapSection: View {
                 )
                 // A colour the plate being sliced does not use is still mappable, just faded.
                 .opacity(isOnCurrentPlate(assignment) ? 1 : 0.5)
+            }
+
+            // One Filament profile row per spool the map uses: a tray only reports its type, so "PETG"
+            // could be Rapid PETG, PETG HF, ... and the preset it slices with is a guess.
+            ForEach(usedSpools(visibleRows, trayBySlot), id: \.tray) { spool in
+                let type = spool.tray.type.isEmpty ? spool.tray.name : spool.tray.type
+                let options = profileOptionsFor(type)
+                if options.count > 1 {
+                    DropdownRow(
+                        label: "\(MultiColourMapping.formatSlotTag(FilamentSlot(canvasId: spool.tray.canvasId, trayId: spool.tray.trayId), multiCanvas: multiCanvas)) filament profile",
+                        options: options.map { MenuOption(label: MaterialOption.friendlyMaterial($0), value: $0) },
+                        selected: spool.preset,
+                        onSelect: { onSelectProfile(spool.tray, $0) }
+                    )
+                }
             }
 
             if isLocalWithoutTrays {

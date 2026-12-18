@@ -151,26 +151,36 @@ public struct MaterialOption: Hashable, Sendable {
     public let colorHex: String?
     public let trayId: Int?
     public let canvasId: Int?
+    /// The material type of a spool the printer reported (nil for a plain preset from the list).
+    /// Such a spool's `profile` is only a guess from that type, so Print setup offers a Filament
+    /// profile row to swap it - "PETG" covers Rapid PETG, PETG HF, PETG PRO, ... `AppModels.kt:248`.
+    public let spoolType: String?
 
     public init(
         label: String,
         profile: String,
         colorHex: String?,
         trayId: Int? = nil,
-        canvasId: Int? = nil
+        canvasId: Int? = nil,
+        spoolType: String? = nil
     ) {
         self.label = label
         self.profile = profile
         self.colorHex = colorHex
         self.trayId = trayId
         self.canvasId = canvasId
+        self.spoolType = spoolType
     }
 
     /// Identity, and why two options with the same preset are still different rows: the same "PLA
-    /// Basic" on two trays is two spools. `AppViewModel.kt:127`.
+    /// Basic" on two trays is two spools. A reported spool is keyed by the spool, not its preset, so
+    /// picking another Filament profile keeps the selection. `AppModels.kt:255`.
     public var key: String {
         if let trayId {
-            return "\(profile)|tray:\(trayId)|canvas:\(canvasId ?? 0)"
+            return "tray:\(trayId)|canvas:\(canvasId ?? 0)"
+        }
+        if spoolType != nil {
+            return "spool|" + (colorHex ?? "")
         }
         return "\(profile)|" + (colorHex ?? "")
     }

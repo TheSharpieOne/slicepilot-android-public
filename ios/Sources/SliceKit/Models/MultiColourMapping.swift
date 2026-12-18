@@ -247,7 +247,9 @@ public enum MultiColourMapping {
         reportedTrays: [LoadedTray],
         compatiblePresets: [String],
         overrides: [Int: FilamentSlot] = [:],
-        fallbackPreset: String = ""
+        fallbackPreset: String = "",
+        /// The profile the user picked for a reported spool, if any; it beats every guess.
+        trayProfileOverride: (LoadedTray) -> String? = { _ in nil }
     ) -> [ResolvedFilamentAssignment] {
         if modelFilaments.isEmpty { return [] }
         let sortedTrays = reportedTrays.sorted { ($0.canvasId, $0.trayId) < ($1.canvasId, $1.trayId) }
@@ -288,8 +290,16 @@ public enum MultiColourMapping {
             let slot = chosenSlots[mf.index] ?? pool[mf.index % pool.count]
             let tray = trayBySlot[slot]
             let trayType = (tray?.type.isEmpty == false) ? tray!.type : mf.type
+            // The user's pick for the spool, then the 3MF's own preset when this printer has it,
+            // then the spool's reported name/type ("Rapid PETG" before "PETG"). `MultiColourMapping.kt:206`.
+            let picked = tray.flatMap(trayProfileOverride).flatMap { compatiblePresets.contains($0) ? $0 : nil }
+            let filePreset = mf.preset.isEmpty
+                ? nil
+                : compatiblePresets.first { $0.caseInsensitiveCompare(mf.preset) == .orderedSame }
+            let guessed = tray.map { matchTrayPreset(compatiblePresets, name: $0.name, type: trayType) }
+                ?? matchPreset(compatiblePresets, mf.preset, trayType)
             let preset =
-                matchPreset(compatiblePresets, mf.preset, trayType)
+                picked ?? filePreset ?? guessed
                 ?? (fallbackPreset.isEmpty ? nil : fallbackPreset)
                 ?? compatiblePresets.first ?? ""
             let spoolColor = normalizeHex(tray?.colorHex) ?? mf.colorHex
@@ -348,6 +358,37 @@ public enum MultiColourMapping {
     /// The local filament preset to slice with for a given type. `MultiColourMapping.kt:239`:
     /// prefer the file's own preset, then a friendly-name match ("Elegoo PLA Basic @0.4" → "PLA Basic"),
     /// then a substring match, then the type's base name, then anything.
+    /// The preset for a spool the printer reported, trying its `filament_name` before its type: a spool
+    /// can report `type = "PETG"` for Rapid PETG too, and matching on the type alone always landed on
+    /// plain "Elegoo PETG". The name only counts when it names a preset outright (a bare brand like
+    /// "ELEGOO" or "Generic" must not win); otherwise this is `matchPreset` on the type.
+    /// `MultiColourMapping.kt:278`.
+    public static func matchTrayPreset(_ compatible: [String], name: String, type: String) -> String? {
+        var cleanName = name.trimmingCharacters(in: .whitespaces)
+        if let r = cleanName.range(of: "^elegoo\\s+", options: [.regularExpression, .caseInsensitive]) {
+            cleanName.removeSubrange(r)
+        }
+        let cleanType = type.trimmingCharacters(in: .whitespaces)
+        if !cleanName.isEmpty, cleanName.caseInsensitiveCompare(cleanType) != .orderedSame,
+           let named = compatible.first(where: { MaterialOption.friendlyMaterial($0).caseInsensitiveCompare(cleanName) == .orderedSame }) {
+            return named
+        }
+        return matchPreset(compatible, "", cleanType.isEmpty ? name : type)
+    }
+
+    /// Every compatible preset, the spool's own material family first ("PETG" -> PETG, PETG HF,
+    /// Rapid PETG, PETG-CF, ...), so the Filament profile menu opens on the useful part of a list that
+    /// runs to dozens of presets per printer. `MultiColourMapping.kt:299`.
+    public static func presetsForType(_ compatible: [String], type: String) -> [String] {
+        let base = baseType(type.trimmingCharacters(in: .whitespaces))
+        if base.isEmpty { return compatible }
+        func inFamily(_ p: String) -> Bool {
+            let name = p.range(of: " @").map { String(p[..<$0.lowerBound]) } ?? p
+            return name.range(of: base, options: .caseInsensitive) != nil
+        }
+        return compatible.filter(inFamily) + compatible.filter { !inFamily($0) }
+    }
+
     public static func matchPreset(_ compatible: [String], _ preferredPreset: String, _ type: String) -> String? {
         if compatible.isEmpty { return nil }
         if !preferredPreset.isEmpty {
