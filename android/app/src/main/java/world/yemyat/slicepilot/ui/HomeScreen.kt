@@ -216,8 +216,9 @@ fun HomeScreen(
                 // Home used to stop at a name and a "Replace" button: the model was on screen
                 // but useless, because nothing there led back to the page that prints it (the
                 // 3D render and every setting live in the Print setup / Slice flow). The row now
-                // opens that flow, replaces the file, or ends it — which is also what backing out
-                // of print setup does, asked first (AppViewModel.leavePrintSetup).
+                // opens that flow or ends it — which is also what backing out of print setup
+                // does, asked first (AppViewModel.leavePrintSetup). Another file comes in through
+                // Local model, so the row no longer offers its own Replace.
                 item {
                     Box(contentWidth) {
                         LoadedModelRow(
@@ -225,7 +226,6 @@ fun HomeScreen(
                             onOpen = {
                                 if (printLive) vm.openPrintMonitor() else vm.openPrintSetup()
                             },
-                            onReplace = onPickLocalFile,
                             // The app's own demo cube is not the user's file to throw away, and a
                             // running print needs it.
                             onDiscard =
@@ -379,14 +379,12 @@ private fun PrinterStatusPill(
 
 /**
  * The loaded model as one compact row, shaped like a Files entry: name and size, tap to open
- * whatever the model is in (print setup, or the live print), plus the two answers a loaded
- * model can still take — pick another file, or discard this one.
+ * whatever the model is in (print setup, or the live print), or discard it.
  */
 @Composable
 private fun LoadedModelRow(
     modelPath: String,
     onOpen: () -> Unit,
-    onReplace: () -> Unit,
     onDiscard: (() -> Unit)?,
 ) {
     val file = java.io.File(modelPath)
@@ -423,7 +421,6 @@ private fun LoadedModelRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TextButton(onClick = onReplace) { Text("Replace") }
         onDiscard?.let {
             TextButton(onClick = it) {
                 Text("Discard", color = MaterialTheme.colorScheme.error)
