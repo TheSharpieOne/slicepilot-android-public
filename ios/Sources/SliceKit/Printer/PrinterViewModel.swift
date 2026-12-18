@@ -931,6 +931,7 @@ public final class PrinterViewModel: ObservableObject {
                 slots: slots,
                 bedLeveling: bedLeveling,
                 estimatedSeconds: estimatedSeconds ?? 0,
+                filamentInfo: filaments[printer.id],
                 onStatus: onStatus
             )
             justStartedPrintUntil = Date().addingTimeInterval(30)

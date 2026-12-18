@@ -811,12 +811,28 @@ fun SlicePreviewScreen(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp),
                                     )
-                                    Text(
-                                        "Bambu Authorization Control is active on ${selectedPrinter?.name.orEmpty().ifBlank { "this printer" }} — cloud printing may be rejected unless LAN-Only Developer Mode is enabled.",
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            "Bambu Authorization Control is active on ${selectedPrinter?.name.orEmpty().ifBlank { "this printer" }} — cloud printing may be rejected unless LAN-Only Developer Mode is enabled.",
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        androidx.compose.material3.TextButton(
+                                            onClick = { vm.exportCurrentBambu3mf(source = "pre_print_banner") },
+                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                                            modifier = Modifier.heightIn(min = 28.dp),
+                                        ) {
+                                            Text(
+                                                "Export .gcode.3mf for Bambu Connect / Studio",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

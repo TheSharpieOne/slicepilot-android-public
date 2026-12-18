@@ -2061,6 +2061,77 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Packages the active sliced G-code into a Bambu `.gcode.3mf` (including `slice_info.config`
+     * filament metadata and MD5) and opens the Android share sheet so users can send it through
+     * Bambu Connect or Bambu Studio when Authorization Control blocks direct cloud starts.
+     */
+    fun exportCurrentBambu3mf(source: String = "bambu_auth") {
+        viewModelScope.launch {
+            awaitSliceFinalized()
+            val path = gcodePath
+            if (path.isNullOrBlank()) {
+                _cloudMessage.value = "No sliced file to export"
+                return@launch
+            }
+            val srcFile = File(path)
+            if (!srcFile.isFile || srcFile.length() <= 0L) {
+                _cloudMessage.value = "Sliced file is no longer available"
+                return@launch
+            }
+            val sp = selectedPrinter
+            val modelCode = sp?.cloudPrinter?.modelCode.orEmpty().ifBlank { "BL-P001" }
+            val nozzle = sp?.cloudPrinter?.nozzleDiameter ?: 0.4f
+            val slots = currentPrintSlots()
+            val filamentInfo = sp?.id?.let { bambuCloudMqtt.filaments.value[it] }
+            val exportFile =
+                try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        world.yemyat.slicepilot.cloud.BambuCloudPrintManager.exportGcode3mf(
+                            outDir = File(cacheDir, "exports"),
+                            gcode = srcFile,
+                            baseName = suggestedGcodeName,
+                            modelCode = modelCode,
+                            nozzleDiameter = nozzle,
+                            estimatedSeconds = _gcodeStats.value?.estimatedSeconds?.toInt() ?: 0,
+                            estimatedGrams = _gcodeStats.value?.filamentGrams ?: 0f,
+                            slots = slots,
+                            filamentInfo = filamentInfo,
+                        )
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("AppViewModel", "Failed to export .gcode.3mf", e)
+                    _cloudMessage.value = "Couldn't export .gcode.3mf"
+                    return@launch
+                }
+            val uri =
+                try {
+                    androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        exportFile,
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.w("AppViewModel", "Could not build FileProvider URI for ${exportFile.name}", e)
+                    _cloudMessage.value = "Couldn't share .gcode.3mf"
+                    return@launch
+                }
+            try {
+                val chooser =
+                    world.yemyat.slicepilot.repo.GcodeShareHelper
+                        .buildShareChooserIntent(uri, exportFile.name)
+                context.startActivity(chooser)
+                EventNotifier.trackEvent(
+                    "bambu_3mf_exported",
+                    mapOf("source" to source, "size_kb" to (exportFile.length() / 1024L).toString()),
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("AppViewModel", "Could not open .gcode.3mf share sheet", e)
+                _cloudMessage.value = "No app available to share .gcode.3mf"
+            }
+        }
+    }
+
     /** Shares a previously sliced G-code directly from the Files → G-code shelf. */
     fun shareGcodeFromHistory(entry: GcodeHistoryEntry): Boolean =
         shareGcodeFile(File(entry.gcodePath), entry.modelName, source = "history")
@@ -3209,6 +3280,7 @@ class AppViewModel(
                                         bedLeveling = _bedLeveling.value,
                                         estimatedSeconds = _gcodeStats.value?.estimatedSeconds?.toInt() ?: 0,
                                         estimatedGrams = _gcodeStats.value?.filamentGrams ?: 0f,
+                                        filamentInfo = bambuCloudMqtt.filaments.value[cp.id],
                                     ) { msg -> applyPrintStatus(msg) }
                             ) {
                                 is CloudResult.Ok -> CloudResult.Ok(Unit)
@@ -7084,6 +7156,7 @@ class AppViewModel(
                                 bedLeveling = _bedLeveling.value,
                                 estimatedSeconds = _gcodeStats.value?.estimatedSeconds?.toInt() ?: 0,
                                 estimatedGrams = _gcodeStats.value?.filamentGrams ?: 0f,
+                                filamentInfo = bambuCloudMqtt.filaments.value[printer.id],
                             ) { msg -> _cloudMessage.value = msg }
                     ) {
                         is CloudResult.Ok -> CloudResult.Ok(Unit)

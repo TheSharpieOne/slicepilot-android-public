@@ -33,8 +33,9 @@ public final class BambuCloudClient: @unchecked Sendable {
     public static let mqttPort: UInt16 = 8883
 
     public static let clientName = "BambuStudio"
+    public static let clientVersion = "02.08.01.55"
     public static let osType = "linux"
-    public static let userAgent = "bambu_network_agent/02.08.01.55"
+    public static let userAgent = "bambu_network_agent/\(clientVersion)"
 
     private static let tokenKey = "slicepilot.bambu_access_token"
     private static let refreshTokenKey = "slicepilot.bambu_refresh_token"
@@ -130,6 +131,7 @@ public final class BambuCloudClient: @unchecked Sendable {
             "User-Agent": Self.userAgent,
             "X-BBL-Client-Name": Self.clientName,
             "X-BBL-Client-Type": "slicer",
+            "X-BBL-Client-Version": Self.clientVersion,
             "X-BBL-OS-Type": Self.osType,
             "X-BBL-Agent-OS-Type": Self.osType,
             "X-BBL-Language": "en-US",
@@ -916,6 +918,8 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         slots: [PrintSlot],
         bedLeveling: Bool,
         estimatedSeconds: Int = 0,
+        estimatedGrams: Float = 0,
+        filamentInfo: FilamentInfo? = nil,
         onStatus: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> String {
         guard FileManager.default.fileExists(atPath: gcodeURL.path) else {
@@ -950,7 +954,14 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         }
         let modelCode = printer.modelCode.isEmpty ? "BL-P001" : printer.modelCode
         let nozzle = printer.nozzleDiameter ?? 0.4
-        let sliceInfo = Self.buildSliceInfoXml(modelCode: modelCode, nozzleDiameter: nozzle, estimatedSeconds: estimatedSeconds)
+        let sliceInfo = Self.buildSliceInfoXml(
+            modelCode: modelCode,
+            nozzleDiameter: nozzle,
+            estimatedSeconds: estimatedSeconds,
+            estimatedGrams: estimatedGrams,
+            slots: slots,
+            filamentInfo: filamentInfo
+        )
         let configData = Self.buildMultiEntryZip([
             ("[Content_Types].xml", Data(Self.contentTypesXml.utf8)),
             ("_rels/.rels", Data(Self.relsXml.utf8)),
@@ -1186,11 +1197,134 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         <?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources/><build/></model>
         """
 
-    static func buildSliceInfoXml(modelCode: String, nozzleDiameter: Float, estimatedSeconds: Int) -> String {
-        let nozzleStr = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), nozzleDiameter > 0 ? nozzleDiameter : 0.4)
+    public static func isAuthorizationControlError(_ message: String?) -> Bool {
+        guard let message, !message.isEmpty else { return false }
+        let lower = message.lowercased()
+        return lower.contains("authorization control") || lower.contains("bambu connect") || lower.contains("http 403")
+    }
+
+    private static func sanitizeBaseName(_ rawName: String) -> String {
+        var name = rawName
+        for ext in [".gcode.3mf", ".gcode", ".gco", ".g", ".3mf"] {
+            if name.lowercased().hasSuffix(ext) {
+                name = String(name.dropLast(ext.count))
+                break
+            }
+        }
+        name = String(name.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "SlicePilot_Print" : name
+    }
+
+    private static func escapeXmlAttr(_ raw: String) -> String {
+        raw
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
+    }
+
+    private static func normalizeHexColor(_ raw: String?) -> String {
+        let cleaned = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+            .uppercased()
+        let isHex = cleaned.unicodeScalars.allSatisfy {
+            (48...57).contains($0.value) || (65...70).contains($0.value)
+        }
+        if cleaned.count == 6 && isHex { return "#\(cleaned)" }
+        if cleaned.count == 8 && isHex { return "#\(cleaned.prefix(6))" }
+        return "#FFFFFF"
+    }
+
+    private static func normalizeFilamentType(_ raw: String?) -> String {
+        let first = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: " ", maxSplits: 1).first.map(String.init) ?? ""
+        return first.isEmpty ? "PLA" : String(first.prefix(16))
+    }
+
+    /// Exports a sliced `.gcode` (or copies an existing `.3mf`) as a Bambu-formatted `.gcode.3mf`
+    /// ready for Bambu Connect or Bambu Studio.
+    public static func exportGcode3mf(
+        gcodeURL: URL,
+        baseName: String? = nil,
+        modelCode: String = "BL-P001",
+        nozzleDiameter: Float = 0.4,
+        estimatedSeconds: Int = 0,
+        estimatedGrams: Float = 0,
+        slots: [PrintSlot] = [],
+        filamentInfo: FilamentInfo? = nil
+    ) throws -> URL {
+        let cleanBase = sanitizeBaseName(baseName ?? gcodeURL.lastPathComponent)
+        let exportDir = FileManager.default.temporaryDirectory.appendingPathComponent("bambu_exports", isDirectory: true)
+        try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
+        let target = exportDir.appendingPathComponent("\(cleanBase).gcode.3mf")
+        if gcodeURL.lastPathComponent.lowercased().hasSuffix(".3mf") {
+            if FileManager.default.fileExists(atPath: target.path) {
+                try FileManager.default.removeItem(at: target)
+            }
+            try FileManager.default.copyItem(at: gcodeURL, to: target)
+            return target
+        }
+        let rawBytes = try Data(contentsOf: gcodeURL)
+        guard !rawBytes.isEmpty else {
+            throw LanPrinterError.message("Sliced G-code file is empty — please slice again.")
+        }
+        let sliceInfo = buildSliceInfoXml(
+            modelCode: modelCode,
+            nozzleDiameter: nozzleDiameter,
+            estimatedSeconds: estimatedSeconds,
+            estimatedGrams: estimatedGrams,
+            slots: slots,
+            filamentInfo: filamentInfo
+        )
+        let gcodeMd5 = md5HexUpper(rawBytes)
+        let zipData = buildMultiEntryZip([
+            ("[Content_Types].xml", Data(contentTypesXml.utf8)),
+            ("_rels/.rels", Data(relsXml.utf8)),
+            ("3D/3dmodel.model", Data(minimalModelXml.utf8)),
+            ("Metadata/slice_info.config", Data(sliceInfo.utf8)),
+            ("Metadata/plate_1.gcode", rawBytes),
+            ("Metadata/plate_1.gcode.md5", Data(gcodeMd5.utf8)),
+        ])
+        try zipData.write(to: target, options: .atomic)
+        return target
+    }
+
+    static func buildSliceInfoXml(
+        modelCode: String,
+        nozzleDiameter: Float,
+        estimatedSeconds: Int,
+        estimatedGrams: Float = 0,
+        slots: [PrintSlot] = [],
+        filamentInfo: FilamentInfo? = nil
+    ) -> String {
+        let locale = Locale(identifier: "en_US_POSIX")
+        let cleanModel = escapeXmlAttr(modelCode.isEmpty ? "BL-P001" : modelCode)
+        let nozzleStr = String(format: "%.1f", locale: locale, nozzleDiameter > 0 ? nozzleDiameter : 0.4)
         let pred = max(0, estimatedSeconds)
+        let totalGrams = max(0, estimatedGrams)
+        let gramsStr = String(format: "%.2f", locale: locale, totalGrams)
+
+        var seen = Set<Int>()
+        let orderedSlots = slots.sorted { $0.t < $1.t }.filter { seen.insert($0.t).inserted }
+        var filamentsXml = ""
+        if !orderedSlots.isEmpty {
+            let perSlotStr = String(format: "%.2f", locale: locale, totalGrams / Float(orderedSlots.count))
+            for slot in orderedSlots {
+                let tray = filamentInfo?.trays.first { $0.canvasId == slot.canvasId && $0.trayId == slot.trayId }
+                let rawType = (tray?.type.isEmpty == false ? tray?.type : tray?.name) ?? filamentInfo?.name
+                let type = escapeXmlAttr(normalizeFilamentType(rawType))
+                let color = normalizeHexColor(tray?.colorHex ?? filamentInfo?.colorHex)
+                filamentsXml += "<filament id=\"\(slot.t + 1)\" type=\"\(type)\" color=\"\(color)\" used_m=\"0.00\" used_g=\"\(perSlotStr)\"/>"
+            }
+        } else {
+            let type = escapeXmlAttr(normalizeFilamentType(filamentInfo?.name))
+            let color = normalizeHexColor(filamentInfo?.colorHex)
+            filamentsXml = "<filament id=\"1\" type=\"\(type)\" color=\"\(color)\" used_m=\"0.00\" used_g=\"\(gramsStr)\"/>"
+        }
+
         return """
-        <?xml version="1.0" encoding="UTF-8"?><config><header><header_item key="X-BBL-Client-Type" value="slicer"/><header_item key="X-BBL-Client-Version" value="02.08.01.55"/></header><plate><metadata key="index" value="1"/><metadata key="printer_model_id" value="\(modelCode)"/><metadata key="nozzle_diameters" value="\(nozzleStr)"/><metadata key="prediction" value="\(pred)"/><metadata key="weight" value="0.00"/><filament id="1" type="PLA" color="#FFFFFF" used_m="0.00" used_g="0.00"/></plate></config>
+        <?xml version="1.0" encoding="UTF-8"?><config><header><header_item key="X-BBL-Client-Type" value="slicer"/><header_item key="X-BBL-Client-Version" value="\(BambuCloudClient.clientVersion)"/></header><plate><metadata key="index" value="1"/><metadata key="printer_model_id" value="\(cleanModel)"/><metadata key="nozzle_diameters" value="\(nozzleStr)"/><metadata key="prediction" value="\(pred)"/><metadata key="weight" value="\(gramsStr)"/>\(filamentsXml)</plate></config>
         """
     }
 

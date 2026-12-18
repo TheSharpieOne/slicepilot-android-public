@@ -180,6 +180,15 @@ private fun PrintStartScreen(
 ) {
     val fileName = vm.suggestedGcodeName
     val nextPlate by vm.nextPlateAfterPrint.collectAsStateWithLifecycle()
+    val bambuAuthControl by vm.bambuAuthControl.collectAsStateWithLifecycle()
+    val showBambuExport =
+        sim.failed &&
+            printer?.isBambuCloud == true &&
+            (
+                world.yemyat.slicepilot.cloud.BambuCloudPrintManager
+                    .isAuthorizationControlError(sim.message) ||
+                    bambuAuthControl[printer.id] == true
+            )
     val errorColor = MaterialTheme.colorScheme.error
     val successColor = if (LocalIsDarkTheme.current) SuccessDark else SuccessLight
     val accent =
@@ -450,13 +459,32 @@ private fun PrintStartScreen(
                     )
                 }
             } else {
-                BrandButton(
-                    text = if (sim.failed) "Back" else "Cancel",
-                    onClick = onBack,
-                    role = if (sim.failed) ButtonRole.Destructive else ButtonRole.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
-                    height = ButtonSize.Large,
-                )
+                if (showBambuExport) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BrandButton(
+                            text = "Export .gcode.3mf",
+                            onClick = { vm.exportCurrentBambu3mf(source = "print_error_403") },
+                            role = ButtonRole.Primary,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = ButtonSize.Large,
+                        )
+                        BrandButton(
+                            text = "Back",
+                            onClick = onBack,
+                            role = ButtonRole.Secondary,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = ButtonSize.Medium,
+                        )
+                    }
+                } else {
+                    BrandButton(
+                        text = if (sim.failed) "Back" else "Cancel",
+                        onClick = onBack,
+                        role = if (sim.failed) ButtonRole.Destructive else ButtonRole.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = ButtonSize.Large,
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
         }

@@ -113,6 +113,7 @@ class BambuCloudClient(
             put("User-Agent", USER_AGENT)
             put("X-BBL-Client-Name", CLIENT_NAME)
             put("X-BBL-Client-Type", "slicer")
+            put("X-BBL-Client-Version", CLIENT_VERSION)
             put("X-BBL-OS-Type", OS_TYPE)
             put("X-BBL-Agent-OS-Type", OS_TYPE)
             put("X-BBL-Language", "en-US")
@@ -482,8 +483,9 @@ class BambuCloudClient(
         const val MQTT_PORT = 8883
 
         const val CLIENT_NAME = "BambuStudio"
+        const val CLIENT_VERSION = "02.08.01.55"
         const val OS_TYPE = "linux"
-        const val USER_AGENT = "bambu_network_agent/02.08.01.55"
+        const val USER_AGENT = "bambu_network_agent/$CLIENT_VERSION"
 
         internal const val PREF_TOKEN = "bambu_token"
         internal const val PREF_REFRESH_TOKEN = "bambu_refresh_token"

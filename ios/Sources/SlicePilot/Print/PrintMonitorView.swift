@@ -7,6 +7,50 @@
 
 import SliceKit
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+struct BambuExportSheetHelper {
+    @MainActor
+    static func exportAndShare(
+        printer: ConnectedPrinter?,
+        gcodePath: String,
+        displayName: String? = nil,
+        slots: [PrintSlot],
+        filamentInfo: FilamentInfo?,
+        estimatedSeconds: Int = 0,
+        estimatedGrams: Float = 0
+    ) {
+        let gcodeURL = URL(fileURLWithPath: gcodePath)
+        guard FileManager.default.fileExists(atPath: gcodeURL.path) else { return }
+        guard let exported = try? BambuCloudPrintManager.exportGcode3mf(
+            gcodeURL: gcodeURL,
+            baseName: displayName ?? gcodeURL.lastPathComponent,
+            modelCode: printer?.modelCode.isEmpty == false ? printer!.modelCode : "BL-P001",
+            nozzleDiameter: printer?.nozzleDiameter ?? 0.4,
+            estimatedSeconds: estimatedSeconds,
+            estimatedGrams: estimatedGrams,
+            slots: slots,
+            filamentInfo: filamentInfo
+        ) else { return }
+        #if canImport(UIKit)
+        let activity = UIActivityViewController(activityItems: [exported], applicationActivities: nil)
+        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
+              let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
+        else { return }
+        var presenter = root
+        while let presented = presenter.presentedViewController {
+            presenter = presented
+        }
+        if let pop = activity.popoverPresentationController {
+            pop.sourceView = presenter.view
+            pop.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+        }
+        presenter.present(activity, animated: true)
+        #endif
+    }
+}
 
 struct PrintMonitorView: View {
     @ObservedObject var printerVM: PrinterViewModel
@@ -218,16 +262,52 @@ struct PrintMonitorView: View {
 
             Spacer().frame(height: 18)
 
-            BrandButton(
-                text: sendComplete ? "Done" : (sendError != nil ? "Back" : "Cancel"),
-                onClick: sendComplete ? onDone : onBack,
-                role: sendComplete ? .Primary : (sendError != nil ? .Destructive : .Secondary),
-                height: ButtonSize.Large,
-                fullWidth: true
-            )
-            .frame(maxWidth: AdaptiveLayout.dialogMaxWidth)
-            .padding(.horizontal, 22)
-            .padding(.bottom, 16)
+            if !sendComplete,
+               let err = sendError,
+               let printer = printerVM.selectedPrinter,
+               printer.isBambuCloud,
+               let gp = gcodePath,
+               BambuCloudPrintManager.isAuthorizationControlError(err) || printerVM.bambuAuthControl[printer.id] == true {
+                VStack(spacing: 10) {
+                    BrandButton(
+                        text: "Export .gcode.3mf",
+                        onClick: {
+                            BambuExportSheetHelper.exportAndShare(
+                                printer: printer,
+                                gcodePath: gp,
+                                displayName: gcodeFileName,
+                                slots: slots,
+                                filamentInfo: printerVM.filaments[printer.id],
+                                estimatedSeconds: estimatedSeconds ?? 0
+                            )
+                        },
+                        role: .Primary,
+                        height: ButtonSize.Large,
+                        fullWidth: true
+                    )
+                    BrandButton(
+                        text: "Back",
+                        onClick: onBack,
+                        role: .Secondary,
+                        height: ButtonSize.Medium,
+                        fullWidth: true
+                    )
+                }
+                .frame(maxWidth: AdaptiveLayout.dialogMaxWidth)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 16)
+            } else {
+                BrandButton(
+                    text: sendComplete ? "Done" : (sendError != nil ? "Back" : "Cancel"),
+                    onClick: sendComplete ? onDone : onBack,
+                    role: sendComplete ? .Primary : (sendError != nil ? .Destructive : .Secondary),
+                    height: ButtonSize.Large,
+                    fullWidth: true
+                )
+                .frame(maxWidth: AdaptiveLayout.dialogMaxWidth)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 16)
+            }
         }
     }
 

@@ -54,6 +54,7 @@ class BambuCloudPrintManager(
         bedLeveling: Boolean = false,
         estimatedSeconds: Int = 0,
         estimatedGrams: Float = 0f,
+        filamentInfo: FilamentInfo? = null,
         onStatus: (String) -> Unit,
     ): CloudResult<String> =
         withContext(Dispatchers.IO) {
@@ -67,14 +68,7 @@ class BambuCloudPrintManager(
             val uid = cloud.resolveUidAndProfile()
             val api = cloud.apiHost
 
-            val baseName =
-                gcode.name
-                    .replace(Regex("""\.gcode\.3mf$""", RegexOption.IGNORE_CASE), "")
-                    .replace(Regex("""\.(gcode|gco|g|3mf)$""", RegexOption.IGNORE_CASE), "")
-                    .replace(Regex("""[^\w.\-()+ ]"""), "_")
-                    .trim()
-                    .take(60)
-                    .ifBlank { "SlicePilot_Print" }
+            val baseName = sanitizeBaseName(gcode.name)
 
             onStatus("Preparing 3MF package…")
             val packed =
@@ -86,6 +80,8 @@ class BambuCloudPrintManager(
                         nozzleDiameter = printer.nozzleDiameter ?: 0.4f,
                         estimatedSeconds = estimatedSeconds,
                         estimatedGrams = estimatedGrams,
+                        slots = slots,
+                        filamentInfo = filamentInfo,
                     )
                 } catch (e: Exception) {
                     return@withContext CloudResult.Err("Failed to package 3MF: ${e.message ?: e.javaClass.simpleName}")
@@ -459,30 +455,149 @@ class BambuCloudPrintManager(
                 """<resources/><build/>""" +
                 """</model>"""
 
+        internal fun sanitizeBaseName(rawName: String): String =
+            rawName
+                .replace(Regex("""\.gcode\.3mf$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\.(gcode|gco|g|3mf)$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""[^\w.\-()+ ]"""), "_")
+                .trim()
+                .take(60)
+                .ifBlank { "SlicePilot_Print" }
+
+        fun isAuthorizationControlError(message: String?): Boolean {
+            if (message.isNullOrBlank()) return false
+            return message.contains("Authorization Control", ignoreCase = true) ||
+                message.contains("Bambu Connect", ignoreCase = true) ||
+                message.contains("HTTP 403", ignoreCase = true)
+        }
+
+        private fun escapeXmlAttr(raw: String): String =
+            buildString(raw.length) {
+                for (ch in raw) {
+                    when (ch) {
+                        '&' -> append("&amp;")
+                        '<' -> append("&lt;")
+                        '>' -> append("&gt;")
+                        '"' -> append("&quot;")
+                        '\'' -> append("&apos;")
+                        else -> append(ch)
+                    }
+                }
+            }
+
+        private fun normalizeHexColor(raw: String?): String {
+            val cleaned = raw.orEmpty().trim().removePrefix("#").uppercase(java.util.Locale.US)
+            return when {
+                cleaned.length == 6 && cleaned.all { it in "0123456789ABCDEF" } -> "#$cleaned"
+                cleaned.length == 8 && cleaned.all { it in "0123456789ABCDEF" } -> "#${cleaned.take(6)}"
+                else -> "#FFFFFF"
+            }
+        }
+
+        private fun normalizeFilamentType(raw: String?): String =
+            raw
+                .orEmpty()
+                .trim()
+                .substringBefore(' ')
+                .ifBlank { "PLA" }
+                .take(16)
+
         internal fun buildSliceInfoXml(
             modelCode: String,
             nozzleDiameter: Float,
             estimatedSeconds: Int,
             estimatedGrams: Float,
+            slots: List<PrintSlot> = emptyList(),
+            filamentInfo: FilamentInfo? = null,
         ): String {
-            val cleanModel = modelCode.ifBlank { "BL-P001" }
+            val cleanModel = escapeXmlAttr(modelCode.ifBlank { "BL-P001" })
             val nozzleStr = "%.1f".format(java.util.Locale.US, nozzleDiameter.takeIf { it > 0f } ?: 0.4f)
-            val gramsStr = "%.2f".format(java.util.Locale.US, estimatedGrams.coerceAtLeast(0f))
+            val totalGrams = estimatedGrams.coerceAtLeast(0f)
+            val gramsStr = "%.2f".format(java.util.Locale.US, totalGrams)
             val predSec = estimatedSeconds.coerceAtLeast(0)
+            val orderedSlots = slots.sortedBy { it.t }.distinctBy { it.t }
             return buildString {
                 append("""<?xml version="1.0" encoding="UTF-8"?>""")
                 append("<config>")
-                append("""<header><header_item key="X-BBL-Client-Type" value="slicer"/><header_item key="X-BBL-Client-Version" value="02.08.01.55"/></header>""")
+                append("""<header><header_item key="X-BBL-Client-Type" value="slicer"/><header_item key="X-BBL-Client-Version" value="${BambuCloudClient.CLIENT_VERSION}"/></header>""")
                 append("<plate>")
                 append("""<metadata key="index" value="1"/>""")
                 append("""<metadata key="printer_model_id" value="$cleanModel"/>""")
                 append("""<metadata key="nozzle_diameters" value="$nozzleStr"/>""")
                 append("""<metadata key="prediction" value="$predSec"/>""")
                 append("""<metadata key="weight" value="$gramsStr"/>""")
-                append("""<filament id="1" type="PLA" color="#FFFFFF" used_m="0.00" used_g="$gramsStr"/>""")
+                if (orderedSlots.isNotEmpty()) {
+                    val perSlotStr = "%.2f".format(java.util.Locale.US, totalGrams / orderedSlots.size)
+                    for (slot in orderedSlots) {
+                        val tray =
+                            filamentInfo?.trays?.firstOrNull {
+                                it.canvasId == slot.canvasId && it.trayId == slot.trayId
+                            }
+                        val type = escapeXmlAttr(normalizeFilamentType(tray?.type?.ifBlank { tray.name } ?: filamentInfo?.name))
+                        val color = normalizeHexColor(tray?.colorHex ?: filamentInfo?.colorHex)
+                        append("""<filament id="${slot.t + 1}" type="$type" color="$color" used_m="0.00" used_g="$perSlotStr"/>""")
+                    }
+                } else {
+                    val type = escapeXmlAttr(normalizeFilamentType(filamentInfo?.name))
+                    val color = normalizeHexColor(filamentInfo?.colorHex)
+                    append("""<filament id="1" type="$type" color="$color" used_m="0.00" used_g="$gramsStr"/>""")
+                }
                 append("</plate>")
                 append("</config>")
             }
+        }
+
+        private fun writeGcode3mf(
+            gcode: File,
+            outFile: File,
+            sliceInfo: String,
+        ) {
+            val gcodeMd5 = md5HexUpper(gcode)
+            ZipOutputStream(FileOutputStream(outFile)).use { zos ->
+                writeZipText(zos, "[Content_Types].xml", CONTENT_TYPES_XML)
+                writeZipText(zos, "_rels/.rels", RELS_XML)
+                writeZipText(zos, "3D/3dmodel.model", MINIMAL_MODEL_XML)
+                writeZipText(zos, "Metadata/slice_info.config", sliceInfo)
+                zos.putNextEntry(ZipEntry("Metadata/plate_1.gcode"))
+                gcode.inputStream().use { it.copyTo(zos, 64 * 1024) }
+                zos.closeEntry()
+                writeZipText(zos, "Metadata/plate_1.gcode.md5", gcodeMd5)
+            }
+        }
+
+        /**
+         * Exports a sliced `.gcode` (or passes through an existing `.3mf`) as a Bambu-formatted
+         * `.gcode.3mf` ready for Bambu Connect or Bambu Studio.
+         */
+        fun exportGcode3mf(
+            outDir: File,
+            gcode: File,
+            baseName: String,
+            modelCode: String = "BL-P001",
+            nozzleDiameter: Float = 0.4f,
+            estimatedSeconds: Int = 0,
+            estimatedGrams: Float = 0f,
+            slots: List<PrintSlot> = emptyList(),
+            filamentInfo: FilamentInfo? = null,
+        ): File {
+            outDir.mkdirs()
+            val cleanBase = sanitizeBaseName(baseName)
+            val target = File(outDir, "$cleanBase.gcode.3mf")
+            if (gcode.name.endsWith(".3mf", ignoreCase = true)) {
+                gcode.copyTo(target, overwrite = true)
+                return target
+            }
+            val sliceInfo =
+                buildSliceInfoXml(
+                    modelCode = modelCode,
+                    nozzleDiameter = nozzleDiameter,
+                    estimatedSeconds = estimatedSeconds,
+                    estimatedGrams = estimatedGrams,
+                    slots = slots,
+                    filamentInfo = filamentInfo,
+                )
+            writeGcode3mf(gcode, target, sliceInfo)
+            return target
         }
 
         internal fun prepareBambuPackages(
@@ -492,9 +607,19 @@ class BambuCloudPrintManager(
             nozzleDiameter: Float = 0.4f,
             estimatedSeconds: Int = 0,
             estimatedGrams: Float = 0f,
+            slots: List<PrintSlot> = emptyList(),
+            filamentInfo: FilamentInfo? = null,
         ): BambuPackages {
             val dir = gcode.parentFile ?: File("/tmp")
-            val sliceInfo = buildSliceInfoXml(modelCode, nozzleDiameter, estimatedSeconds, estimatedGrams)
+            val sliceInfo =
+                buildSliceInfoXml(
+                    modelCode = modelCode,
+                    nozzleDiameter = nozzleDiameter,
+                    estimatedSeconds = estimatedSeconds,
+                    estimatedGrams = estimatedGrams,
+                    slots = slots,
+                    filamentInfo = filamentInfo,
+                )
 
             // Small config 3MF for step [B] (Project registration & Print History metadata)
             val configFile = File(dir, "${baseName}_cfg_${System.currentTimeMillis()}.3mf")
@@ -514,18 +639,8 @@ class BambuCloudPrintManager(
                 )
             }
 
-            val gcodeMd5 = md5HexUpper(gcode)
             val mainFile = File(dir, "${baseName}_${System.currentTimeMillis()}.gcode.3mf")
-            ZipOutputStream(FileOutputStream(mainFile)).use { zos ->
-                writeZipText(zos, "[Content_Types].xml", CONTENT_TYPES_XML)
-                writeZipText(zos, "_rels/.rels", RELS_XML)
-                writeZipText(zos, "3D/3dmodel.model", MINIMAL_MODEL_XML)
-                writeZipText(zos, "Metadata/slice_info.config", sliceInfo)
-                zos.putNextEntry(ZipEntry("Metadata/plate_1.gcode"))
-                gcode.inputStream().use { it.copyTo(zos, 64 * 1024) }
-                zos.closeEntry()
-                writeZipText(zos, "Metadata/plate_1.gcode.md5", gcodeMd5)
-            }
+            writeGcode3mf(gcode, mainFile, sliceInfo)
             return BambuPackages(
                 main3mf = mainFile,
                 config3mf = configFile,

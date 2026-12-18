@@ -657,7 +657,13 @@ struct SliceFlowView: View {
                 }
                 .buttonStyle(.plain)
 
-                BambuAuthControlPrePrintBanner(printerVM: setup.printerVM)
+                BambuAuthControlPrePrintBanner(
+                    printerVM: setup.printerVM,
+                    gcodePath: gcodePath,
+                    slots: setup.activePrintSlots(),
+                    estimatedSeconds: stats.estimatedSeconds ?? 0,
+                    estimatedGrams: stats.filamentGrams ?? 0
+                )
 
                 HStack(spacing: 12) {
                     if vm.savedToHistory && FileManager.default.fileExists(atPath: gcodePath) {
@@ -939,6 +945,10 @@ private struct StatCell: View {
 
 private struct BambuAuthControlPrePrintBanner: View {
     @ObservedObject var printerVM: PrinterViewModel
+    var gcodePath: String
+    var slots: [PrintSlot]
+    var estimatedSeconds: Int
+    var estimatedGrams: Float
     @Environment(\.appColorScheme) private var colors
 
     var body: some View {
@@ -951,10 +961,25 @@ private struct BambuAuthControlPrePrintBanner: View {
                     .font(.system(size: 13))
                     .foregroundStyle(colors.onSurfaceVariant)
                     .padding(.top, 1)
-                Text("Bambu Authorization Control is active on \(label) — cloud printing may be rejected unless LAN-Only Developer Mode is enabled.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(colors.onSurfaceVariant)
-                    .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Bambu Authorization Control is active on \(label) — cloud printing may be rejected unless LAN-Only Developer Mode is enabled.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                        .multilineTextAlignment(.leading)
+                    Button("Export .gcode.3mf for Bambu Connect / Studio") {
+                        BambuExportSheetHelper.exportAndShare(
+                            printer: printer,
+                            gcodePath: gcodePath,
+                            slots: slots,
+                            filamentInfo: printerVM.filaments[printer.id],
+                            estimatedSeconds: estimatedSeconds,
+                            estimatedGrams: estimatedGrams
+                        )
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(colors.primary)
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)

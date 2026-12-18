@@ -158,6 +158,95 @@ class BambuCloudTest {
     }
 
     @Test
+    fun bblHeadersIncludeClientVersionMatchingUserAgent() {
+        val client = BambuCloudClient(InMemoryPrefs())
+        val headers = client.bblHeaders(token = "tok123", userId = "42")
+        assertEquals("02.08.01.55", headers["X-BBL-Client-Version"])
+        assertEquals("bambu_network_agent/02.08.01.55", headers["User-Agent"])
+        assertEquals("BambuStudio", headers["X-BBL-Client-Name"])
+    }
+
+    @Test
+    fun buildSliceInfoXmlEmitsRealSlotsAndEscapesXml() {
+        val filaments =
+            FilamentInfo(
+                present = true,
+                name = "PLA Basic",
+                colorHex = "#112233",
+                trays =
+                    listOf(
+                        LoadedTray(trayId = 0, name = "PLA Matte", type = "PLA & CF", colorHex = "#aa00ff", canvasId = 0),
+                        LoadedTray(trayId = 2, name = "PETG", type = "PETG", colorHex = "00cc88ff", canvasId = 1),
+                    ),
+            )
+        val xml =
+            BambuCloudPrintManager.buildSliceInfoXml(
+                modelCode = "C12",
+                nozzleDiameter = 0.4f,
+                estimatedSeconds = 900,
+                estimatedGrams = 20f,
+                slots =
+                    listOf(
+                        PrintSlot(t = 1, canvasId = 1, trayId = 2),
+                        PrintSlot(t = 0, canvasId = 0, trayId = 0),
+                    ),
+                filamentInfo = filaments,
+            )
+        assertTrue(xml.contains("""<filament id="1" type="PLA" color="#AA00FF" used_m="0.00" used_g="10.00"/>"""))
+        assertTrue(xml.contains("""<filament id="2" type="PETG" color="#00CC88" used_m="0.00" used_g="10.00"/>"""))
+
+        val fallbackXml =
+            BambuCloudPrintManager.buildSliceInfoXml(
+                modelCode = "A<1>",
+                nozzleDiameter = 0.4f,
+                estimatedSeconds = 300,
+                estimatedGrams = 5f,
+                slots = emptyList(),
+                filamentInfo = FilamentInfo(present = true, name = "ABS", colorHex = "#ff4400"),
+            )
+        assertTrue(fallbackXml.contains("""value="A&lt;1&gt;""""))
+        assertTrue(fallbackXml.contains("""<filament id="1" type="ABS" color="#FF4400" used_m="0.00" used_g="5.00"/>"""))
+    }
+
+    @Test
+    fun exportGcode3mfCreatesValidPackageAndDetectsAuthControlErrors() {
+        val tmpDir = File(System.getProperty("java.io.tmpdir"), "bambu_export_test_${System.nanoTime()}").apply { mkdirs() }
+        val gcode = File(tmpDir, "cube.gcode").apply { writeText("G28\nG1 X1 Y1 E0.1\n") }
+        try {
+            val exported =
+                BambuCloudPrintManager.exportGcode3mf(
+                    outDir = File(tmpDir, "exports"),
+                    gcode = gcode,
+                    baseName = "cube.gcode",
+                    modelCode = "C12",
+                    nozzleDiameter = 0.4f,
+                    estimatedSeconds = 600,
+                    estimatedGrams = 4.2f,
+                    slots = listOf(PrintSlot(t = 0, canvasId = 0, trayId = 1)),
+                    filamentInfo =
+                        FilamentInfo(
+                            present = true,
+                            trays = listOf(LoadedTray(trayId = 1, name = "PETG", type = "PETG", colorHex = "#123456", canvasId = 0)),
+                        ),
+                )
+            assertEquals("cube.gcode.3mf", exported.name)
+            assertTrue(exported.exists())
+            ZipFile(exported).use { z ->
+                assertNotNull(z.getEntry("Metadata/plate_1.gcode"))
+                assertNotNull(z.getEntry("Metadata/plate_1.gcode.md5"))
+                val xml = z.getInputStream(z.getEntry("Metadata/slice_info.config")).bufferedReader().readText()
+                assertTrue(xml.contains("""type="PETG" color="#123456""""))
+            }
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+
+        assertTrue(BambuCloudPrintManager.isAuthorizationControlError("Bambu Cloud rejected the remote print start (HTTP 403)."))
+        assertTrue(BambuCloudPrintManager.isAuthorizationControlError("Requires Bambu Connect or LAN-Only Developer Mode."))
+        assertFalse(BambuCloudPrintManager.isAuthorizationControlError("Network timeout while uploading"))
+    }
+
+    @Test
     fun buildTaskBodyFormatsAmsMapping2InCamelCase() {
         val singleJson =
             JSONObject(
