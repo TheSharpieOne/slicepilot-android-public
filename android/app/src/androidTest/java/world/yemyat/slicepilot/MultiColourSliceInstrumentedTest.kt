@@ -32,8 +32,10 @@ class MultiColourSliceInstrumentedTest {
     fun singleAndTwoColourSlicesChangeToolWhereExpected() {
         val cases =
             listOf(
-                Case("cc2_cube", "Elegoo Centauri Carbon 2 0.4 nozzle", List(1) { CC2_PLA }, "0.20mm Standard @Elegoo CC2 0.4 nozzle", twoColour = false),
-                Case("cc2_two", "Elegoo Centauri Carbon 2 0.4 nozzle", List(2) { CC2_PLA }, "0.20mm Standard @Elegoo CC2 0.4 nozzle", twoColour = true),
+                Case("cc2_cube", "Elegoo Centauri Carbon 2 0.4 nozzle", List(1) { CC2_PLA }, "0.20mm Standard @Elegoo CC2 0.4 nozzle", twoColour = false, overrides = CC2_PLATE),
+                Case("cc2_two", "Elegoo Centauri Carbon 2 0.4 nozzle", List(2) { CC2_PLA }, "0.20mm Standard @Elegoo CC2 0.4 nozzle", twoColour = true, overrides = CC2_PLATE),
+                // Rectangular tower: Orca 2.5 squares rib towers, so this pins the purge logic itself.
+                Case("cc2_two_rect", "Elegoo Centauri Carbon 2 0.4 nozzle", List(2) { CC2_PLA }, "0.20mm Standard @Elegoo CC2 0.4 nozzle", twoColour = true, overrides = "$CC2_PLATE\nwipe_tower_wall_type=rectangle"),
                 Case("x1c_two", "Bambu Lab X1 Carbon 0.4 nozzle", List(2) { "Bambu PLA Basic @BBL X1C" }, "0.20mm Standard @BBL X1C", twoColour = true),
                 Case("h2d_two", "Bambu Lab H2D 0.4 nozzle", List(2) { "Bambu PLA Basic @BBL H2D" }, "0.20mm Standard @BBL H2D", twoColour = true),
                 Case("h2c_two", "Bambu Lab H2C 0.4 nozzle", List(2) { "Bambu PLA Basic @BBL H2C" }, "0.20mm Standard @BBL H2C", twoColour = true),
@@ -50,7 +52,7 @@ class MultiColourSliceInstrumentedTest {
         if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
     }
 
-    private data class Case(val name: String, val printer: String, val filaments: List<String>, val process: String, val twoColour: Boolean)
+    private data class Case(val name: String, val printer: String, val filaments: List<String>, val process: String, val twoColour: Boolean, val overrides: String = "")
 
     private object NoProgress : NativeLib.SliceCallback {
         override fun onProgress(step: Int, text: String, percent: Int) = Unit
@@ -63,7 +65,7 @@ class MultiColourSliceInstrumentedTest {
         File(dumpDir, "${c.name}.err").delete()
         try {
             val ok = NativeLib.nativeSliceWithOverrides(
-                model.absolutePath, c.printer, c.filaments.toTypedArray(), c.process, "", c.twoColour, out.absolutePath, NoProgress,
+                model.absolutePath, c.printer, c.filaments.toTypedArray(), c.process, c.overrides, c.twoColour, out.absolutePath, NoProgress,
             )
             if (!ok && NativeLib.nativeGetError().contains("can't be sliced in SlicePilot yet")) {
                 File(dumpDir, "${c.name}.err").writeText(NativeLib.nativeGetError())
@@ -151,5 +153,8 @@ class MultiColourSliceInstrumentedTest {
 
     private companion object {
         const val CC2_PLA = "Generic PLA @Elegoo Centauri"
+
+        // The app always sends the plate it chose; pin it so engine builds compare like for like.
+        const val CC2_PLATE = "curr_bed_type=Textured PEI Plate"
     }
 }

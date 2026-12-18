@@ -736,6 +736,7 @@ void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
         bed_max_x = unscale<double>(bed_bb.max.x());
         bed_max_y = unscale<double>(bed_bb.max.y());
     }
+    slicepilot_clamp_to_shared_printable_area(config, bed_min_x, bed_min_y, bed_max_x, bed_max_y);
     const double bed_w = bed_max_x - bed_min_x;
     const double bed_h = bed_max_y - bed_min_y;
     if (bed_w < 60.0 || bed_h < 60.0) return;
@@ -881,6 +882,7 @@ void ensure_generated_wipe_tower_on_bed(Print *print, DynamicPrintConfig &config
         bed_max_x = unscale<double>(bed_bb.max.x());
         bed_max_y = unscale<double>(bed_bb.max.y());
     }
+    slicepilot_clamp_to_shared_printable_area(config, bed_min_x, bed_min_y, bed_max_x, bed_max_y);
     const double bed_w = bed_max_x - bed_min_x;
     const double bed_h = bed_max_y - bed_min_y;
     if (bed_w < 60.0 || bed_h < 60.0) return;

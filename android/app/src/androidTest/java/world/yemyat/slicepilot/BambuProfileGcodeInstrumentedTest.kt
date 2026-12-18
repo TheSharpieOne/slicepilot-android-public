@@ -57,7 +57,10 @@ class BambuProfileGcodeInstrumentedTest {
             if (c.printer.startsWith("Bambu Lab H2D")) {
                 // Bambu firmware treats an explicit hotend index as a Filament Track Switch request and
                 // rejects the job on an H2D without one; the BBL path emits -1 (OrcaSlicer ee26e9417).
-                assertTrue("${c.printer}: hotend index should be -1 on the Bambu path", Regex("""(?m)^T0 H-1\b""").containsMatchIn(gcode))
+                // H2D Pro templates write a bare T[next_filament_id] with no hotend field at all.
+                if (!c.printer.startsWith("Bambu Lab H2D Pro")) {
+                    assertTrue("${c.printer}: hotend index should be -1 on the Bambu path", Regex("""(?m)^T0 H-1\b""").containsMatchIn(gcode))
+                }
                 assertFalse("${c.printer}: explicit hotend index would be rejected", Regex("""(?m)^T\d+ H\d""").containsMatchIn(gcode))
             }
         }
