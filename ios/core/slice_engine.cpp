@@ -1616,11 +1616,6 @@ bool sliceWithFilaments(const std::string &modelPath,
                           " process=" + std::to_string(ok_r) + ")");
                 return false;
             }
-            if (const std::string why = slicepilot_unsupported_printer_reason(g_preset_bundle->printers.get_edited_preset().config);
-                !why.empty()) {
-                set_error(why);
-                return false;
-            }
             const std::string primary = g_preset_bundle->filaments.get_selected_preset_name();
             std::vector<std::string> filaments = {primary};
             for (size_t i = 1; i < requested.size(); ++i) {

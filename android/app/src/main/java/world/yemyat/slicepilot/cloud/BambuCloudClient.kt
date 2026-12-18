@@ -540,6 +540,10 @@ class BambuCloudClient(
                     code == "N2S" -> "Bambu Lab A1"
                     code == "O1D" -> "Bambu Lab H2D"
                     code == "O1S" -> "Bambu Lab H2S"
+                    code == "O1E" -> "Bambu Lab H2D Pro"
+                    code == "O1C" || code == "O1C2" -> "Bambu Lab H2C"
+                    code == "N6" -> "Bambu Lab X2D"
+                    code == "N9" -> "Bambu Lab A2L"
                     code == "N7" || code == "P2S" -> "Bambu Lab P2S"
                     prod.isNotBlank() -> {
                         if (prod.startsWith("Bambu", ignoreCase = true)) prod else "Bambu Lab $prod"

@@ -36,6 +36,8 @@ class MultiColourSliceInstrumentedTest {
                 Case("cc2_two", "Elegoo Centauri Carbon 2 0.4 nozzle", List(2) { CC2_PLA }, "0.20mm Standard @Elegoo CC2 0.4 nozzle", twoColour = true),
                 Case("x1c_two", "Bambu Lab X1 Carbon 0.4 nozzle", List(2) { "Bambu PLA Basic @BBL X1C" }, "0.20mm Standard @BBL X1C", twoColour = true),
                 Case("h2d_two", "Bambu Lab H2D 0.4 nozzle", List(2) { "Bambu PLA Basic @BBL H2D" }, "0.20mm Standard @BBL H2D", twoColour = true),
+                Case("h2c_two", "Bambu Lab H2C 0.4 nozzle", List(2) { "Bambu PLA Basic @BBL H2C" }, "0.20mm Standard @BBL H2C", twoColour = true),
+                Case("a2l_two", "Bambu Lab A2L 0.4 nozzle", List(2) { "Bambu PLA Basic @BBL A2L 0.4 nozzle" }, "0.20mm Standard @BBL A2L", twoColour = true),
             )
         val failures = mutableListOf<String>()
         for (c in cases) {

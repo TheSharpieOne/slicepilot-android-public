@@ -466,6 +466,10 @@ public final class BambuCloudClient: @unchecked Sendable {
         case "N2S": return "Bambu Lab A1"
         case "O1D": return "Bambu Lab H2D"
         case "O1S": return "Bambu Lab H2S"
+        case "O1E": return "Bambu Lab H2D Pro"
+        case "O1C", "O1C2": return "Bambu Lab H2C"
+        case "N6": return "Bambu Lab X2D"
+        case "N9": return "Bambu Lab A2L"
         case "N7", "P2S": return "Bambu Lab P2S"
         default:
             if !prod.isEmpty {

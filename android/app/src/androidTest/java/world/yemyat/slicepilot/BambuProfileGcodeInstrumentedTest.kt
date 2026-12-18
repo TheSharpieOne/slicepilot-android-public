@@ -16,7 +16,8 @@ import java.io.File
  * resolved `include` (and before the templates were bundled) every Bambu printer sliced with the
  * generic `fdm_machine_common` start G-code (`M109 S205`, empty `change_filament_gcode`). This
  * slices a cube through the real engine for each supported Bambu printer and checks the output
- * carries that printer's own start G-code, and that printers needing a newer engine are refused.
+ * carries that printer's own start G-code. Since the OrcaSlicer 2.5.4 engine every bundled Bambu
+ * model slices, including the nozzle-changer generation (H2D/H2D Pro/H2C/H2S/P2S/X2D/A2L).
  */
 @RunWith(AndroidJUnit4::class)
 class BambuProfileGcodeInstrumentedTest {
@@ -37,6 +38,14 @@ class BambuProfileGcodeInstrumentedTest {
                 Case("Bambu Lab X1E 0.4 nozzle", "Bambu PLA Basic @BBL X1C", "0.20mm Standard @BBL X1C", ";===== machine: X1E"),
                 Case("Bambu Lab A1 0.4 nozzle", "Bambu PLA Basic @BBL A1", "0.20mm Standard @BBL A1", ";===== machine: A1 ="),
                 Case("Bambu Lab A1 mini 0.4 nozzle", "Bambu PLA Basic @BBL A1M", "0.20mm Standard @BBL A1M", ";===== machine: A1 mini"),
+                Case("Bambu Lab X1 0.4 nozzle", "Bambu PLA Basic @BBL X1", "0.20mm Standard @BBL X1C", ";===== machine: X1-0.4"),
+                Case("Bambu Lab H2D 0.4 nozzle", "Bambu PLA Basic @BBL H2D", "0.20mm Standard @BBL H2D", ";===== machine: H2D"),
+                Case("Bambu Lab H2D Pro 0.4 nozzle", "Bambu PLA Basic @BBL H2DP", "0.20mm Standard @BBL H2DP", ";===== machine: H2D Pro"),
+                Case("Bambu Lab H2C 0.4 nozzle", "Bambu PLA Basic @BBL H2C", "0.20mm Standard @BBL H2C", ";===== machine: H2C"),
+                Case("Bambu Lab H2S 0.4 nozzle", "Bambu PLA Basic @BBL H2S", "0.20mm Standard @BBL H2S", ";===== machine: H2S"),
+                Case("Bambu Lab P2S 0.4 nozzle", "Bambu PLA Basic @BBL P2S", "0.20mm Standard @BBL P2S", ";======== P2S start gcode"),
+                Case("Bambu Lab X2D 0.4 nozzle", "Bambu PLA Basic @BBL X2D 0.4 nozzle", "0.20mm Standard @BBL X2D", ";======== X2D start gcode"),
+                Case("Bambu Lab A2L 0.4 nozzle", "Bambu PLA Basic @BBL A2L 0.4 nozzle", "0.20mm Standard @BBL A2L", ";======== A2L start gcode"),
             )
         for (c in cases) {
             val gcode = slice(c)
@@ -44,28 +53,12 @@ class BambuProfileGcodeInstrumentedTest {
             assertFalse("${c.printer}: still on the generic start G-code", gcode.contains("M109 S205;"))
             val change = Regex("""^; change_filament_gcode = (.*)$""", RegexOption.MULTILINE).find(gcode)?.groupValues?.get(1)
             assertTrue("${c.printer}: change_filament_gcode empty (AMS swaps would be skipped)", !change.isNullOrBlank() && change.contains("M620"))
-        }
-    }
-
-    @Test
-    fun printersNeedingANewerEngineAreRefusedWithAReason() {
-        for ((printer, filament, process) in listOf(
-            Triple("Bambu Lab H2D 0.4 nozzle", "Bambu PLA Basic @BBL H2D", "0.20mm Standard @BBL H2D"),
-            Triple("Bambu Lab H2S 0.4 nozzle", "Bambu PLA Basic @BBL H2S", "0.20mm Standard @BBL H2S"),
-            Triple("Bambu Lab P2S 0.4 nozzle", "Bambu PLA Basic @BBL P2S", "0.20mm Standard @BBL P2S"),
-        )) {
-            val model = writeCubeStl("refused.stl")
-            val out = File(context.cacheDir, "refused.gcode")
-            try {
-                val ok = NativeLib.nativeSliceWithOverrides(
-                    model.absolutePath, printer, arrayOf(filament), process, "", false, out.absolutePath, NoProgress,
-                )
-                assertFalse("$printer: slicing should be refused", ok)
-                assertTrue("$printer: reason missing: ${NativeLib.nativeGetError()}", NativeLib.nativeGetError().contains("can't be sliced in SlicePilot yet"))
-                assertEquals(0L, out.length())
-            } finally {
-                model.delete()
-                out.delete()
+            assertTrue("${c.printer}: not on the Bambu G-code path", gcode.contains("\n; FEATURE: "))
+            if (c.printer.startsWith("Bambu Lab H2D")) {
+                // Bambu firmware treats an explicit hotend index as a Filament Track Switch request and
+                // rejects the job on an H2D without one; the BBL path emits -1 (OrcaSlicer ee26e9417).
+                assertTrue("${c.printer}: hotend index should be -1 on the Bambu path", Regex("""(?m)^T0 H-1\b""").containsMatchIn(gcode))
+                assertFalse("${c.printer}: explicit hotend index would be rejected", Regex("""(?m)^T\d+ H\d""").containsMatchIn(gcode))
             }
         }
     }

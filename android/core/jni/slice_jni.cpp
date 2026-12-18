@@ -1819,11 +1819,6 @@ Java_world_yemyat_slicepilot_NativeLib_nativeSliceWithPreset(JNIEnv *env, jclass
                           " process=" + std::to_string(ok_r) + ")");
                 return JNI_FALSE;
             }
-            if (const std::string why = slicepilot_unsupported_printer_reason(g_preset_bundle->printers.get_edited_preset().config);
-                !why.empty()) {
-                set_error(why);
-                return JNI_FALSE;
-            }
             g_preset_bundle->filament_presets = { g_preset_bundle->filaments.get_selected_preset_name() };
             config = g_preset_bundle->full_config();
         } catch (const std::exception &e) {
@@ -1879,11 +1874,6 @@ Java_world_yemyat_slicepilot_NativeLib_nativeSliceWithOverrides(JNIEnv *env, jcl
                 set_error("Preset not found (printer=" + std::to_string(ok_p) +
                           " filament=" + std::to_string(ok_f) +
                           " process=" + std::to_string(ok_r) + ")");
-                return JNI_FALSE;
-            }
-            if (const std::string why = slicepilot_unsupported_printer_reason(g_preset_bundle->printers.get_edited_preset().config);
-                !why.empty()) {
-                set_error(why);
                 return JNI_FALSE;
             }
             const std::string primary_filament = g_preset_bundle->filaments.get_selected_preset_name();
