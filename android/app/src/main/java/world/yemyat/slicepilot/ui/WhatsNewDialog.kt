@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,31 +10,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wifi
@@ -49,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,12 +63,16 @@ import world.yemyat.slicepilot.update.WhatsNewEntry
 import world.yemyat.slicepilot.update.WhatsNewIcon
 import world.yemyat.slicepilot.update.WhatsNewPresentation
 
+private const val DISCORD_INVITE_URL = "https://discord.gg/CszyhdSh3a"
+private val DiscordBlurple = Color(0xFF5865F2)
+
 @Composable
 fun WhatsNewDialog(
     presentation: WhatsNewPresentation,
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val versionPill =
         if (presentation.previousVersionName != null) {
             "v${presentation.previousVersionName} \u2192 v${presentation.currentVersionName}"
@@ -160,7 +167,8 @@ fun WhatsNewDialog(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 380.dp)
+                            .weight(1f, fill = false)
+                            .heightIn(max = 360.dp)
                             .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -171,6 +179,16 @@ fun WhatsNewDialog(
                         )
                     }
                 }
+
+                WhatsNewDiscordCard(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_INVITE_URL)),
+                            )
+                        }
+                    },
+                )
 
                 Button(
                     onClick = onDismiss,
@@ -190,6 +208,62 @@ fun WhatsNewDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WhatsNewDiscordCard(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        color = DiscordBlurple.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(Radius.md),
+        border = BorderStroke(1.dp, DiscordBlurple.copy(alpha = 0.32f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(DiscordBlurple.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Forum,
+                    contentDescription = null,
+                    tint = DiscordBlurple,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = "Join our Discord",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = "Share feedback and feature ideas",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = "Open Discord invite",
+                tint = DiscordBlurple,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
