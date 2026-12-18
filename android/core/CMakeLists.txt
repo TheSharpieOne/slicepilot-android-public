@@ -44,7 +44,6 @@ set_target_properties(libslic3r PROPERTIES
 # Vendored deps from deps_src
 # ---------------------------------------------------------------------------
 add_subdirectory("${DEPS_SRC}/admesh" ${CMAKE_BINARY_DIR}/deps/admesh)
-add_subdirectory("${DEPS_SRC}/clipper" ${CMAKE_BINARY_DIR}/deps/clipper)
 add_subdirectory("${DEPS_SRC}/clipper2" ${CMAKE_BINARY_DIR}/deps/clipper2)
 add_subdirectory("${DEPS_SRC}/glu-libtess" ${CMAKE_BINARY_DIR}/deps/glu-libtess)
 add_subdirectory("${DEPS_SRC}/libigl" ${CMAKE_BINARY_DIR}/deps/libigl)
@@ -67,10 +66,11 @@ set(SLIC3R_APP_NAME "ElegooSlicer")
 set(SLIC3R_APP_KEY "ElegooSlicer")
 set(SLIC3R_VERSION "1.5.3-android")
 set(ELEGOOSLICER_VERSION "1.5.3-android")
+set(SoftFever_VERSION "2.5.4")
 set(SLIC3R_BUILD_ID "1.5.3-android")
 set(BBL_INTERNAL_TESTING 0)
 set(ORCA_CHECK_GCODE_PLACEHOLDERS 0)
-set(ORCA_COMPATIBLE_VERSION "2.4.2")
+set(ORCA_COMPATIBLE_VERSION "2.5.4")
 set(ELEGOO_INTERNAL_TESTING 0)
 set(BAMBU_COMPATIBLE_VERSION "02.06.00.51")
 set(ELEGOO_ENABLE_DEBUG_OUTPUT 0)
@@ -104,13 +104,18 @@ list(REMOVE_ITEM SLIC3R_SOURCES
     "${LIBSLIC3R_DIR}/GCodeSender.cpp"         # serial sender: not used on Android
     "${LIBSLIC3R_DIR}/ObjColorUtils.cpp"      # obj color utils: OpenCV-based, GUI only
     "${LIBSLIC3R_DIR}/TryCatchSignalSEH.cpp"  # Windows SEH variant
+    "${LIBSLIC3R_DIR}/TexturePainting.cpp"    # OpenCV-based texture painting: stubbed
+    "${LIBSLIC3R_DIR}/Format/AssimpImport.cpp" # assimp textured import: stubbed
 )
+# OpenCV texture-to-colour and the SolveSpace/OCCT CAD kernel (SLIC3R_CAD) are not built.
+list(FILTER SLIC3R_SOURCES EXCLUDE REGEX "/libslic3r/(TextureToColor|CAD)/")
 
 # CGAL-dependent static library (same sources as upstream libslic3r_cgal)
 set(CGAL_SOURCES
     "${LIBSLIC3R_DIR}/CutSurface.cpp"
     "${LIBSLIC3R_DIR}/IntersectionPoints.cpp"
     "${LIBSLIC3R_DIR}/MeshBoolean.cpp"
+    "${LIBSLIC3R_DIR}/MeshRepair.cpp"
     "${LIBSLIC3R_DIR}/TryCatchSignal.cpp"
     "${LIBSLIC3R_DIR}/Triangulation.cpp"
 )
@@ -122,6 +127,22 @@ file(GLOB BOOST_LIBS "${NATIVE_PREFIX}/lib/libboost_*.a")
 
 add_library(libslic3r_cgal STATIC ${CGAL_SOURCES})
 target_compile_definitions(libslic3r_cgal PRIVATE CGAL_DISABLE_GMP)
+# Orca 2.5 needs CGAL >= 6.2. build.sh installs it into the prefix; a prefix built before that
+# still carries 5.6, so prefer the unpacked native-build/src/CGAL-6.2.1 when it is there.
+set(_cgal_src "${CMAKE_CURRENT_SOURCE_DIR}/../native-build/src/CGAL-6.2.1/include")
+if (EXISTS "${_cgal_src}/CGAL/version.h")
+    set(_cgal_default "${_cgal_src}")
+else ()
+    set(_cgal_default "${NATIVE_PREFIX}/include")
+endif ()
+set(CGAL_INCLUDE_DIR "${_cgal_default}" CACHE PATH "CGAL 6.2 headers")
+file(STRINGS "${CGAL_INCLUDE_DIR}/CGAL/version.h" _cgal_nr REGEX "^#define CGAL_VERSION_NR ")
+string(REGEX MATCH "[0-9]+" _cgal_nr "${_cgal_nr}")
+if (NOT _cgal_nr OR _cgal_nr LESS 1060200000)
+    message(FATAL_ERROR "CGAL >= 6.2 required (found ${_cgal_nr} in ${CGAL_INCLUDE_DIR}): "
+        "run scripts/ci_prepare_native_src.sh, or rebuild the prefix with native-build/build.sh quick")
+endif ()
+target_include_directories(libslic3r_cgal BEFORE PUBLIC "${CGAL_INCLUDE_DIR}")
 target_include_directories(libslic3r_cgal PUBLIC
     "${LIBSLIC3R_DIR}" "${CMAKE_BINARY_DIR}/gen" "${NATIVE_PREFIX}/include")
 target_link_directories(libslic3r_cgal PUBLIC "${NATIVE_PREFIX}/lib")
@@ -134,6 +155,7 @@ add_library(slice_core SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/jni/text_emboss.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stubs/android_stubs.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stubs/nanosvg_impl.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stubs/texture_stubs.cpp"
 )
 
 find_library(ANDROID_LOG log)
@@ -147,6 +169,7 @@ target_compile_definitions(slice_core PRIVATE
     SLIC3R_NO_WIN_SDL=1
 )
 
+target_include_directories(slice_core BEFORE PRIVATE "${CGAL_INCLUDE_DIR}")
 target_include_directories(slice_core PRIVATE
     "${LIBSLIC3R_DIR}"
     "${CMAKE_BINARY_DIR}/gen"
@@ -162,7 +185,7 @@ file(GLOB BOOST_LIBS "${NATIVE_PREFIX}/lib/libboost_*.a")
 
 target_link_libraries(slice_core PRIVATE
     libslic3r_cgal
-    admesh libigl libnest2d miniz clipper Clipper2 glu-libtess mcut qoi semver semver_includes nanosvg
+    admesh libigl libnest2d miniz Clipper2 glu-libtess mcut qoi semver semver_includes nanosvg
     "${NATIVE_PREFIX}/lib/libexpat.a"
     "${NATIVE_PREFIX}/lib/libpng.a"
     "${NATIVE_PREFIX}/lib/libjpeg.a"

@@ -51,7 +51,7 @@ TARGET="arm64-apple-ios17.0"
 # --- upstream versions (aligned with android/native-build/build.sh) ---
 V_CEREAL=1.3.0
 V_EIGEN=5.0.1
-V_CGAL=5.6.3
+V_CGAL=6.2.1
 V_ONETBB=2021.5.0
 V_BOOST=1.84.0
 V_EXPAT=2.5.0
@@ -104,7 +104,7 @@ build_header_only() {
   mkdir -p "$PREFIX/include"
   cp -R "$SRC/cereal-$V_CEREAL/include/cereal" "$PREFIX/include/"
   cp -R "$SRC/eigen-$V_EIGEN/Eigen" "$PREFIX/include/"
-  cp -R "$SRC/CGAL-$V_CGAL/include/CGAL" "$PREFIX/include/"
+  rm -rf "$PREFIX/include/CGAL" && cp -R "$SRC/CGAL-$V_CGAL/include/CGAL" "$PREFIX/include/"
 }
 
 build_tbb() {

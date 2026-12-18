@@ -38,7 +38,7 @@ build_header_only() {
   echo ">>> header-only: cereal, eigen, cgal"
   cp -r "$SRC/cereal-1.3.0/include/cereal" "$PREFIX/include/"
   cp -r "$SRC/eigen-5.0.1/Eigen" "$PREFIX/include/"
-  cp -r "$SRC/CGAL-5.6.3/include/CGAL" "$PREFIX/include/"
+  rm -rf "$PREFIX/include/CGAL" && cp -r "$SRC/CGAL-6.2.1/include/CGAL" "$PREFIX/include/"
 }
 
 build_expat() {

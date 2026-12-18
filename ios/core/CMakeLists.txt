@@ -59,10 +59,11 @@ set(SLIC3R_APP_NAME "ElegooSlicer")
 set(SLIC3R_APP_KEY "ElegooSlicer")
 set(SLIC3R_VERSION "1.5.3-ios")
 set(ELEGOOSLICER_VERSION "1.5.3-ios")
+set(SoftFever_VERSION "2.5.4")
 set(SLIC3R_BUILD_ID "1.5.3-ios")
 set(BBL_INTERNAL_TESTING 0)
 set(ORCA_CHECK_GCODE_PLACEHOLDERS 0)
-set(ORCA_COMPATIBLE_VERSION "2.4.2")
+set(ORCA_COMPATIBLE_VERSION "2.5.4")
 set(ELEGOO_INTERNAL_TESTING 0)
 set(BAMBU_COMPATIBLE_VERSION "02.06.00.51")
 set(ELEGOO_ENABLE_DEBUG_OUTPUT 0)
@@ -94,7 +95,25 @@ set(COMMON_DEFINITIONS
     BOOST_ALL_NO_LIB
     SLIC3R_NO_WIN_SDL=1)
 
-set(COMMON_INCLUDES "")
+# Orca 2.5 needs CGAL >= 6.2; a prefix built before the bump still carries 5.6, so an
+# unpacked CGAL 6 (CGAL_INCLUDE_DIR, or android/native-build/src/CGAL-6.2.1) goes first.
+set(_cgal_src "${REPO_ROOT}/android/native-build/src/CGAL-6.2.1/include")
+if(EXISTS "${_cgal_src}/CGAL/version.h")
+  set(_cgal_default "${_cgal_src}")
+elseif(IS_DIRECTORY "${IOS_PREFIX}/include/CGAL")
+  set(_cgal_default "${IOS_PREFIX}/include")
+else()
+  set(_cgal_default "${NATIVE_PREFIX}/include")
+endif()
+set(CGAL_INCLUDE_DIR "${_cgal_default}" CACHE PATH "CGAL 6.2 headers")
+file(STRINGS "${CGAL_INCLUDE_DIR}/CGAL/version.h" _cgal_nr REGEX "^#define CGAL_VERSION_NR ")
+string(REGEX MATCH "[0-9]+" _cgal_nr "${_cgal_nr}")
+if(NOT _cgal_nr OR _cgal_nr LESS 1060200000)
+  message(FATAL_ERROR "CGAL >= 6.2 required (found ${_cgal_nr} in ${CGAL_INCLUDE_DIR}): "
+    "run ios/core/build-deps.sh headers or pass -DCGAL_INCLUDE_DIR=")
+endif()
+
+set(COMMON_INCLUDES "${CGAL_INCLUDE_DIR}")
 if(IS_DIRECTORY "${IOS_PREFIX}/include")
   list(APPEND COMMON_INCLUDES "${IOS_PREFIX}/include")
 endif()
@@ -130,7 +149,7 @@ if(SLICE_IOS_BUILD_DEPS)
     add_library(semver_includes INTERFACE IMPORTED GLOBAL)
     set_target_properties(semver_includes PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${DEPS_SRC}")
   endif()
-  foreach(_dep IN ITEMS admesh clipper clipper2 glu-libtess libigl libnest2d mcut miniz qoi semver
+  foreach(_dep IN ITEMS admesh clipper2 glu-libtess libigl libnest2d mcut miniz qoi semver
                         earcut nlohmann ankerl fast_float stb_dxt nanosvg)
     if(EXISTS "${DEPS_SRC}/${_dep}/CMakeLists.txt")
       add_subdirectory("${DEPS_SRC}/${_dep}" "${CMAKE_BINARY_DIR}/deps/${_dep}")
@@ -149,6 +168,7 @@ set(CGAL_SOURCES
     "${LIBSLIC3R_DIR}/CutSurface.cpp"
     "${LIBSLIC3R_DIR}/IntersectionPoints.cpp"
     "${LIBSLIC3R_DIR}/MeshBoolean.cpp"
+    "${LIBSLIC3R_DIR}/MeshRepair.cpp"
     "${LIBSLIC3R_DIR}/TryCatchSignal.cpp"
     "${LIBSLIC3R_DIR}/Triangulation.cpp")
 
@@ -163,8 +183,12 @@ list(REMOVE_ITEM SLIC3R_SOURCES
     "${LIBSLIC3R_DIR}/CutSurface.cpp"
     "${LIBSLIC3R_DIR}/IntersectionPoints.cpp"
     "${LIBSLIC3R_DIR}/MeshBoolean.cpp"
+    "${LIBSLIC3R_DIR}/MeshRepair.cpp"
     "${LIBSLIC3R_DIR}/TryCatchSignal.cpp"
-    "${LIBSLIC3R_DIR}/Triangulation.cpp")
+    "${LIBSLIC3R_DIR}/Triangulation.cpp"
+    "${LIBSLIC3R_DIR}/TexturePainting.cpp"      # OpenCV: stubbed in android/core/stubs
+    "${LIBSLIC3R_DIR}/Format/AssimpImport.cpp")  # assimp: stubbed in android/core/stubs
+list(FILTER SLIC3R_SOURCES EXCLUDE REGEX "/libslic3r/(TextureToColor|CAD)/")
 
 file(GLOB STUB_SOURCES CONFIGURE_DEPENDS "${ANDROID_CORE_DIR}/stubs/*.cpp")
 add_library(slice_core_ios STATIC
@@ -188,4 +212,4 @@ list(LENGTH SLICE_DEP_TARGETS SLICE_DEP_COUNT)
 list(LENGTH IOS_PREFIX_LIBS IOS_PREFIX_LIB_COUNT)
 message(STATUS "slice_core_ios: repo=${REPO_ROOT}")
 message(STATUS "slice_core_ios: headers=${NATIVE_PREFIX} (build deps: ${SLICE_IOS_BUILD_DEPS})")
-message(STATUS "slice_core_ios: libslic3r sources=${SLIC3R_SOURCES_COUNT} + 5 CGAL sources, deps linked=${SLICE_DEP_COUNT}, prefix archives=${IOS_PREFIX_LIB_COUNT}")
+message(STATUS "slice_core_ios: libslic3r sources=${SLIC3R_SOURCES_COUNT} + 6 CGAL sources, deps linked=${SLICE_DEP_COUNT}, prefix archives=${IOS_PREFIX_LIB_COUNT}")

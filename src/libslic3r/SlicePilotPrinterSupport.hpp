@@ -11,6 +11,7 @@
 #include <array>
 #include <string>
 
+#include "PresetBundle.hpp"
 #include "PrintConfig.hpp"
 
 namespace Slic3r {
@@ -30,6 +31,24 @@ inline std::string slicepilot_unsupported_printer_reason(const DynamicPrintConfi
             return model->value + " can't be sliced in SlicePilot yet: its G-code needs a newer slicing engine. "
                                   "Slice it in Bambu Studio or OrcaSlicer for now.";
     return {};
+}
+
+// Bambu Studio / OrcaSlicer set Print::is_BBL_printer() from PresetBundle::is_bbl_vendor() before
+// every slice: true when the printer model belongs to the BBL vendor. It gates Bambu-specific G-code
+// (Bambu's own wipe tower instead of the generic one, timelapse insertion, filament grouping on dual
+// nozzles). Same lookup here, but on the config being sliced so the raw-config entry point is covered.
+inline bool slicepilot_is_bbl_printer(const PresetBundle *bundle, const DynamicPrintConfig &config)
+{
+    const auto *model = config.option<ConfigOptionString>("printer_model");
+    if (bundle == nullptr || model == nullptr || model->value.empty())
+        return false;
+    const auto vendor = bundle->vendors.find("BBL");
+    if (vendor == bundle->vendors.end())
+        return false;
+    for (const auto &m : vendor->second.models)
+        if (m.name == model->value)
+            return true;
+    return false;
 }
 
 } // namespace Slic3r
