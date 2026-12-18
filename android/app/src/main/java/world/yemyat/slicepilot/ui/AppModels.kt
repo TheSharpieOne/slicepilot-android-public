@@ -251,13 +251,20 @@ data class MaterialOption(
     val colorHex: String?,
     val trayId: Int? = null,
     val canvasId: Int? = null,
+    /**
+     * The material type of a spool the printer reported (null for a plain preset from the list).
+     * Such a spool's [profile] is only a guess from that type, so Print setup offers a Filament
+     * profile row to swap it - "PETG" covers Rapid PETG, PETG HF, PETG PRO, ...
+     */
+    val spoolType: String? = null,
 ) {
+    /** Identifies the spool, not the preset, so picking another profile keeps the selection. */
     val key: String
         get() =
-            if (trayId != null) {
-                "$profile|tray:$trayId|canvas:$canvasId"
-            } else {
-                "$profile|" + (colorHex ?: "")
+            when {
+                trayId != null -> "tray:$trayId|canvas:$canvasId"
+                spoolType != null -> "spool|" + (colorHex ?: "")
+                else -> "$profile|" + (colorHex ?: "")
             }
 }
 

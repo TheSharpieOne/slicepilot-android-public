@@ -165,6 +165,8 @@ object MultiColourMapping {
         compatiblePresets: List<String>,
         overrides: Map<Int, FilamentSlot> = emptyMap(),
         fallbackPreset: String = "",
+        /** The profile the user picked for a reported spool, if any; it beats every guess. */
+        trayProfileOverride: (LoadedTray) -> String? = { null },
     ): List<ResolvedFilamentAssignment> {
         if (modelFilaments.isEmpty()) return emptyList()
         val sortedTrays = reportedTrays.sortedWith(compareBy({ it.canvasId }, { it.trayId }))
@@ -204,8 +206,18 @@ object MultiColourMapping {
             val slot = chosenSlots[mf.index] ?: pool[Math.floorMod(mf.index, pool.size)]
             val tray = trayBySlot[slot]
             val targetType = tray?.type?.takeIf { it.isNotBlank() } ?: mf.type
+            // The user's pick for the spool, then the 3MF's own preset when this printer has it,
+            // then the spool's reported name/type ("Rapid PETG" before "PETG").
             val preset =
-                matchPreset(compatiblePresets, mf.preset, targetType)
+                tray?.let(trayProfileOverride)?.takeIf { it in compatiblePresets }
+                    ?: compatiblePresets.firstOrNull { mf.preset.isNotBlank() && it.equals(mf.preset, ignoreCase = true) }
+                    ?: (
+                        if (tray != null) {
+                            matchTrayPreset(compatiblePresets, tray.name, targetType)
+                        } else {
+                            matchPreset(compatiblePresets, mf.preset, targetType)
+                        }
+                    )
                     ?: fallbackPreset.takeIf { it.isNotBlank() }
                     ?: compatiblePresets.firstOrNull().orEmpty()
             val spoolColor = normalizeHex(tray?.colorHex) ?: mf.colorHex
@@ -273,6 +285,45 @@ object MultiColourMapping {
             compatible.firstOrNull { friendly(it).contains(base, ignoreCase = true) }?.let { return it }
         }
         return compatible.firstOrNull()
+    }
+
+    /**
+     * The preset for a spool the printer reported, trying its `filament_name` before its type: a
+     * spool can report `type = "PETG"` for Rapid PETG too, and matching on the type alone always
+     * landed on plain "Elegoo PETG". The name only counts when it names a preset outright (a bare
+     * brand like "ELEGOO" or "Generic" must not win); otherwise this is [matchPreset] on the type.
+     */
+    internal fun matchTrayPreset(
+        compatible: List<String>,
+        name: String,
+        type: String,
+    ): String? {
+        val cleanName = name.trim().replace(Regex("^elegoo\\s+", RegexOption.IGNORE_CASE), "")
+        if (cleanName.isNotBlank() && !cleanName.equals(type.trim(), ignoreCase = true)) {
+            fun friendly(p: String) = p.removePrefix("Elegoo ").substringBefore(" @").ifBlank { p }
+            compatible.firstOrNull { friendly(it).equals(cleanName, ignoreCase = true) }?.let { return it }
+        }
+        return matchPreset(compatible, "", type.ifBlank { name })
+    }
+
+    /**
+     * Every compatible preset, the spool's own material family first ("PETG" -> PETG, PETG HF,
+     * Rapid PETG, PETG-CF, ...), so the Filament profile menu opens on the useful part of a list
+     * that runs to dozens of presets per printer.
+     */
+    internal fun presetsForType(
+        compatible: List<String>,
+        type: String,
+    ): List<String> {
+        val base =
+            type
+                .trim()
+                .substringBefore(' ')
+                .substringBefore('-')
+                .substringBefore('+')
+        if (base.isBlank()) return compatible
+        val (family, rest) = compatible.partition { it.substringBefore(" @").contains(base, ignoreCase = true) }
+        return family + rest
     }
 
     internal fun colorDistanceSq(

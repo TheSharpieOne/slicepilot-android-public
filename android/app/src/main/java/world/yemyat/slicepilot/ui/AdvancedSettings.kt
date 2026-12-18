@@ -215,7 +215,8 @@ fun AdvancedSettingsSheet(
                     // M6211; defaulting to "Interface only" swaps only on the few overhang contact
                     // layers instead of every support layer.
                     if (vm.supportMaterialAvailable()) {
-                        val materials = remember(config.printer) { vm.printSetupMaterials() }
+                        val spoolProfiles by vm.spoolProfileOverrides.collectAsStateWithLifecycle()
+                        val materials = remember(config.printer, spoolProfiles) { vm.printSetupMaterials() }
                         val options = listOf<MaterialOption?>(null) + materials
                         DropdownRow(
                             label = "Support material",

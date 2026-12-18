@@ -4178,6 +4178,21 @@ class AppViewModel(
     }
 
     // ---- Print setup ----
+    /**
+     * Filament profiles picked for printer-reported spools, keyed by [spoolProfileKey]. Kept across
+     * launches: someone printing Rapid PETG from slot 2 should not re-pick it on every print.
+     */
+    private val _spoolProfileOverrides = MutableStateFlow(loadSpoolProfileOverrides())
+    val spoolProfileOverrides: StateFlow<Map<String, String>> = _spoolProfileOverrides.asStateFlow()
+
+    private fun loadSpoolProfileOverrides(): Map<String, String> =
+        try {
+            val json = org.json.JSONObject(prefs.getString("spool_profile_overrides", null) ?: "{}")
+            json.keys().asSequence().associateWith { json.getString(it) }
+        } catch (_: org.json.JSONException) {
+            emptyMap()
+        }
+
     private val _setupMaterial = MutableStateFlow<String?>(null)
     val setupMaterial: StateFlow<String?> = _setupMaterial.asStateFlow()
     private val _setupQuality = MutableStateFlow(prefs.getString("setup_quality", "Standard") ?: "Standard")
@@ -4231,6 +4246,9 @@ class AppViewModel(
             compatiblePresets = compatible,
             overrides = _amsSlotOverrides.value,
             fallbackPreset = fallback,
+            trayProfileOverride = { tray ->
+                _spoolProfileOverrides.value[spoolProfileKey(tray.trayId, tray.canvasId, tray.type.ifBlank { tray.name })]
+            },
         )
     }
 
@@ -4258,10 +4276,39 @@ class AppViewModel(
 
     fun friendlyMaterial(profile: String): String = profile.removePrefix("Elegoo ").substringBefore(" @").ifBlank { profile }
 
-    private fun matchProfileForType(
-        compatible: List<String>,
+    private fun spoolProfileKey(
+        trayId: Int?,
+        canvasId: Int?,
         type: String,
-    ): String? = MultiColourMapping.matchPreset(compatible, "", type)
+    ): String = listOf(_config.value.printer.orEmpty(), canvasId ?: -1, trayId ?: -1, type.trim().uppercase()).joinToString("|")
+
+    /** The user's pick for this spool when it still applies, else the best match for what it reports. */
+    private fun spoolProfile(
+        compatible: List<String>,
+        trayId: Int?,
+        canvasId: Int?,
+        name: String,
+        type: String,
+    ): String? =
+        _spoolProfileOverrides.value[spoolProfileKey(trayId, canvasId, type)]?.takeIf { it in compatible }
+            ?: MultiColourMapping.matchTrayPreset(compatible, name, type)
+
+    /** What a Filament profile row offers for a spool of [spoolType]: its material family first. */
+    fun setupFilamentProfileOptions(spoolType: String): List<String> =
+        MultiColourMapping.presetsForType(parseJsonStringArray(NativeLib.nativeGetCompatibleFilaments()), spoolType)
+
+    /** Remember [profile] for the spool in (canvas, tray) holding [spoolType]; null ids = the single spool. */
+    fun setSpoolProfile(
+        trayId: Int?,
+        canvasId: Int?,
+        spoolType: String,
+        profile: String,
+    ) {
+        val next = _spoolProfileOverrides.value + (spoolProfileKey(trayId, canvasId, spoolType) to profile)
+        _spoolProfileOverrides.value = next
+        prefs.edit().putString("spool_profile_overrides", org.json.JSONObject(next).toString()).apply()
+        EventNotifier.trackEvent("filament_profile_selected", mapOf("profile" to profile, "type" to spoolType))
+    }
 
     fun printSetupMaterials(): List<MaterialOption> {
         val compatible = parseJsonStringArray(NativeLib.nativeGetCompatibleFilaments())
@@ -4278,18 +4325,21 @@ class AppViewModel(
                 realTrays
                     .sortedWith(compareBy({ it.canvasId }, { it.trayId }))
                     .mapNotNull { tray ->
-                        val profile = matchProfileForType(compatible, tray.type) ?: compatible.firstOrNull() ?: return@mapNotNull null
-                        val label = tray.type.ifBlank { tray.name }.ifBlank { friendlyMaterial(profile) }
-                        MaterialOption(label, profile, tray.colorHex, tray.trayId, tray.canvasId)
+                        val type = tray.type.ifBlank { tray.name }
+                        val profile =
+                            spoolProfile(compatible, tray.trayId, tray.canvasId, tray.name, type)
+                                ?: return@mapNotNull null
+                        val label = type.ifBlank { friendlyMaterial(profile) }
+                        MaterialOption(label, profile, tray.colorHex, tray.trayId, tray.canvasId, spoolType = type)
                     }.distinctBy { it.key }
             if (opts.isNotEmpty()) return opts
         }
         val presentSingle = filament?.takeIf { it.present && (it.name.isNotBlank() || it.colorHex != null) }
         if (presentSingle != null) {
             val name = presentSingle.name.ifBlank { "Filament" }
-            val profile = matchProfileForType(compatible, name) ?: compatible.firstOrNull()
+            val profile = spoolProfile(compatible, null, null, name, name)
             if (profile != null) {
-                return listOf(MaterialOption(name, profile, presentSingle.colorHex))
+                return listOf(MaterialOption(name, profile, presentSingle.colorHex, spoolType = name))
             }
         }
         return compatible.map { MaterialOption(friendlyMaterial(it), it, null) }

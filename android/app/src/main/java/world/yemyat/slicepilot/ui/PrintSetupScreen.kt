@@ -114,11 +114,12 @@ fun PrintSetupScreen(vm: AppViewModel) {
     val multiColourEnabled by vm.multiColourEnabled.collectAsStateWithLifecycle()
     val amsSlotOverrides by vm.amsSlotOverrides.collectAsStateWithLifecycle()
     val bedLeveling by vm.bedLeveling.collectAsStateWithLifecycle()
-    val materials = remember(printer, filaments, config.printer) { vm.printSetupMaterials() }
+    val spoolProfileOverrides by vm.spoolProfileOverrides.collectAsStateWithLifecycle()
+    val materials = remember(printer, filaments, config.printer, spoolProfileOverrides) { vm.printSetupMaterials() }
     val amsCapable = remember(printer, filaments, config.printer) { vm.amsCapablePrinter() }
     val reportedTrays = remember(printer, filaments) { vm.reportedPrinterTrays() }
     val multiAssignments =
-        remember(modelFilamentInfo, multiColourEnabled, amsSlotOverrides, printer, filaments, config.printer) {
+        remember(modelFilamentInfo, multiColourEnabled, amsSlotOverrides, printer, filaments, config.printer, spoolProfileOverrides) {
             vm.activeMultiColourAssignments()
         }
     val multiColourActive = multiAssignments.size > 1
@@ -550,6 +551,11 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         hasCustomMapping = amsSlotOverrides.isNotEmpty(),
                         isLocalWithoutTrays = printer?.isLocal == true && !isMoonrakerPrinter && reportedTrays.isEmpty(),
                         onSelectSlot = { idx, slot -> vm.setAmsSlotForModelFilament(idx, slot) },
+                        profileOptionsFor = { type -> vm.setupFilamentProfileOptions(type) },
+                        profileLabel = { vm.friendlyMaterial(it) },
+                        onSelectProfile = { tray, profile ->
+                            vm.setSpoolProfile(tray.trayId, tray.canvasId, tray.type.ifBlank { tray.name }, profile)
+                        },
                         onAutoMatch = { vm.autoMatchAmsSlots() },
                         onEnterAccessCode = { vm.requestAccessCodeEntry() },
                     )
@@ -560,6 +566,26 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         selected = materials.firstOrNull { opt -> opt.key == material },
                         onSelect = { vm.setSetupMaterial(it.key) },
                     )
+
+                    // A reported spool only says its type ("PETG"), so the preset sliced with is a
+                    // guess; let the user name the real one (Rapid PETG, PETG HF, ...).
+                    val selectedSpool = materials.firstOrNull { opt -> opt.key == material }?.takeIf { it.spoolType != null }
+                    if (selectedSpool != null) {
+                        val profiles =
+                            remember(selectedSpool.spoolType, config.printer) {
+                                vm.setupFilamentProfileOptions(selectedSpool.spoolType.orEmpty())
+                            }
+                        if (profiles.size > 1) {
+                            DropdownRow(
+                                label = "Filament profile",
+                                options = profiles.map { MenuOption(vm.friendlyMaterial(it), it) },
+                                selected = selectedSpool.profile,
+                                onSelect = {
+                                    vm.setSpoolProfile(selectedSpool.trayId, selectedSpool.canvasId, selectedSpool.spoolType.orEmpty(), it)
+                                },
+                            )
+                        }
+                    }
 
                     // When the printer reports its spools, the Material dropdown already lists them
                     // per tray; only pick a bare slot manually when an Elegoo LAN printer reported nothing.
@@ -1497,6 +1523,9 @@ private fun AmsFilamentMapSection(
     hasCustomMapping: Boolean,
     isLocalWithoutTrays: Boolean,
     onSelectSlot: (Int, FilamentSlot) -> Unit,
+    profileOptionsFor: (String) -> List<String>,
+    profileLabel: (String) -> String,
+    onSelectProfile: (world.yemyat.slicepilot.cloud.LoadedTray, String) -> Unit,
     onAutoMatch: () -> Unit,
     onEnterAccessCode: () -> Unit,
 ) {
@@ -1670,6 +1699,27 @@ private fun AmsFilamentMapSection(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // One Filament profile row per spool the map uses: a tray only reports its type, so
+        // "PETG" could be Rapid PETG, PETG HF, ... and the preset it slices with is a guess.
+        val usedSpools =
+            visibleRows
+                .mapNotNull { a -> trayBySlot[a.slot]?.let { it to a.preset } }
+                .distinctBy { (t, _) -> FilamentSlot(t.canvasId, t.trayId) }
+        usedSpools.forEach { (tray, preset) ->
+            key(tray.canvasId, tray.trayId) {
+                val type = tray.type.ifBlank { tray.name }
+                val options = remember(type) { profileOptionsFor(type) }
+                if (options.size > 1) {
+                    DropdownRow(
+                        label = "${MultiColourMapping.formatSlotTag(FilamentSlot(tray.canvasId, tray.trayId), multiCanvas)} filament profile",
+                        options = options.map { MenuOption(profileLabel(it), it) },
+                        selected = preset,
+                        onSelect = { onSelectProfile(tray, it) },
+                    )
                 }
             }
         }
