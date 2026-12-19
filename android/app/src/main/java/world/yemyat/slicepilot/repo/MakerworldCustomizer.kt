@@ -463,9 +463,12 @@ class MakerworldCustomizer(
         val harvested = if (isProtected) cachedPayload(info) else null
         val body =
             if (harvested != null) {
-                JSONObject(harvested)
-                    .put("code", encodedCode)
-                    .put("params", encodedProtectedParams)
+                buildHarvestedBody(
+                    harvested = harvested,
+                    encodedCode = encodedCode,
+                    encodedParams = encodedProtectedParams,
+                    unikey = unikey,
+                )
             } else if (isProtected) {
                 JSONObject()
                     .put("code", encodedCode)
@@ -537,6 +540,58 @@ class MakerworldCustomizer(
         val mtl = last.optString("mtlUrl", "").takeIf { it.startsWith("http") }
         Log.i(TAG, "modelv2 ok: stl=${stl?.take(90)} obj=${obj?.take(90)} mtl=${mtl?.take(60)}")
         return Job(id, obj, stl, mtl)
+    }
+
+    /**
+     * Submits Fusion 360 (`.f3d`) parameter values to MakerWorld's `creation-service/fusion/stl`
+     * endpoint and polls until the STL URL is ready (mirrors MakerWorld's web client).
+     */
+    fun renderFusion(
+        parametersJson: String,
+        info: ParametricInfo,
+        onStatus: (String) -> Unit,
+    ): Job {
+        val body =
+            JSONObject()
+                .put("designId", info.designId.toLongOrNull() ?: info.designId)
+                .put("uniqueKey", info.unikey)
+                .put("parameters", parametersJson)
+        onStatus("Submitting to MakerWorld…")
+        val first = JSONObject(authed("POST", "$GATEWAY/creation-service/fusion/stl", body.toString()))
+        Log.i(TAG, "fusion/stl POST -> ${first.toString().take(300)}")
+        val id = first.optString("id", "")
+        var stl = first.optString("stlUrl", "").takeIf { it.startsWith("http") }
+        if (stl != null) {
+            return Job(id.ifBlank { "fusion" }, objUrl = null, stlUrl = stl, mtlUrl = null)
+        }
+        if (id.isBlank()) throw CustomizeError("MakerWorld did not accept the model for rendering.")
+
+        val encodedId = java.net.URLEncoder.encode(id, "UTF-8")
+        var last = first
+        var status = first.optString("status", "waiting")
+        var tries = 0
+        while (tries < 120) {
+            Thread.sleep(2000)
+            val j = JSONObject(authed("GET", "$GATEWAY/creation-service/fusion/stl?id=$encodedId", null))
+            last = j
+            status = j.optString("status", "")
+            stl = j.optString("stlUrl", "").takeIf { it.startsWith("http") }
+            if (tries % 5 == 0) Log.i(TAG, "fusion/stl poll $tries: ${j.toString().take(240)}")
+            if (status == "success" && stl != null) {
+                return Job(id, objUrl = null, stlUrl = stl, mtlUrl = null)
+            }
+            if (status == "failed" || status == "error" || status == "timeout") {
+                val why = last.optString("errMsg", "").ifBlank { status }
+                Log.w(TAG, "fusion/stl failed: status=$status id=$id response=${last.toString().take(300)}")
+                throw CustomizeError(
+                    "MakerWorld could not generate this Fusion variant ($why). " +
+                        "Try adjusting values closer to the defaults or open the MakerWorld editor.",
+                )
+            }
+            tries++
+            onStatus(if (tries < 4) "Generating model…" else "Generating model… (${tries * 2}s)")
+        }
+        throw CustomizeError("MakerWorld timed out while generating this Fusion model.")
     }
 
     /** Downloads the generated mesh of a finished [job] and converts/unwraps it for SlicePilot. */
@@ -628,8 +683,27 @@ class MakerworldCustomizer(
         }
 
         /**
+         * Replays a WebView-captured `scad/modelv2` payload with updated code/params and
+         * forces `uniqueKey` to the selected template (MakerWorld's mobile WebView can send
+         * the design's first template `uniqueKey` when opening secondary files).
+         */
+        internal fun buildHarvestedBody(
+            harvested: String,
+            encodedCode: String,
+            encodedParams: String,
+            unikey: String,
+        ): JSONObject =
+            JSONObject(harvested)
+                .put("code", encodedCode)
+                .put("params", encodedParams)
+                .apply {
+                    if (unikey.isNotBlank()) put("uniqueKey", unikey)
+                }
+
+        /**
          * Builds the newline-delimited OpenSCAD CLI arguments (`params` field in `modelv2`)
-         * for closed-source designs, passing every edited customizer parameter via `-D`.
+         * for closed-source designs, passing every edited customizer parameter as `-Dname=value`.
+         * MakerWorld's API rejects a newline between `-D` and `name=value` with HTTP 400.
          */
         internal fun buildProtectedOpenScadParams(
             baseFlags: String,
@@ -639,7 +713,6 @@ class MakerworldCustomizer(
             for (p in ScadCustomizer.parse(scad)) {
                 if (p is ScadCustomizer.Param.Raw) continue
                 sb.append("\n-D")
-                sb.append('\n')
                 sb.append(p.name)
                 sb.append('=')
                 sb.append(p.value)

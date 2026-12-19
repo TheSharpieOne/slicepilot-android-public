@@ -756,6 +756,7 @@ internal fun parseMakerworldParametric(
             val type = f.optString("modelType", "")
             val unikey = f.optString("unikey", "")
             if ((type == "scad" || type == "f3d") && unikey.isNotBlank()) {
+                val fusionObj = f.optJSONObject("fusionF3D")
                 sourceFiles.add(
                     SourceFile(
                         modelName = f.optString("modelName", ""),
@@ -765,6 +766,8 @@ internal fun parseMakerworldParametric(
                         modelUrl = f.optString("modelUrl", ""),
                         isProtected = f.optBoolean("protected", false),
                         dirName = f.optString("dirName", ""),
+                        fusionParameters = fusionObj?.optString("parameters", "").orEmpty(),
+                        fusionId = fusionObj?.optString("fusionId", "").orEmpty(),
                     ),
                 )
             }
@@ -776,7 +779,12 @@ internal fun parseMakerworldParametric(
     val ordered = sourceFiles.sortedBy { if (it.modelType == "scad") 0 else 1 }
     val first = ordered.first()
     val site = "https://makerworld.com"
-    val protectedParam = if (first.isProtected) "&protected=true" else ""
+    val modeSuffix =
+        when {
+            first.modelType == "f3d" -> "&isFusion=true"
+            first.isProtected -> "&protected=true"
+            else -> ""
+        }
     return ParametricInfo(
         designId = designId,
         unikey = first.unikey,
@@ -786,13 +794,21 @@ internal fun parseMakerworldParametric(
         customizerUrl =
             "$site/en/makerlab/parametricModelMaker?designId=$designId" +
                 "&modelName=" + URLEncoder.encode(first.modelName, "UTF-8") +
-                if (first.isProtected) "&protected=true" else "&unikey=${first.unikey}",
+                if (first.modelType == "f3d") {
+                    "&unikey=${first.unikey}&isFusion=true"
+                } else if (first.isProtected) {
+                    "&protected=true"
+                } else {
+                    "&unikey=${first.unikey}"
+                },
         mobileUrl =
             "$site/en/makerlab-app/parametricModelMaker/edit?designId=$designId" +
-                "&unikey=${first.unikey}&local=en&source=model_page$protectedParam",
+                "&unikey=${first.unikey}&local=en&source=model_page$modeSuffix",
         isProtected = first.isProtected,
         dirName = first.dirName,
         modelFileName = first.modelFileName,
+        fusionParameters = first.fusionParameters,
+        fusionId = first.fusionId,
         sourceFiles = ordered,
     )
 }

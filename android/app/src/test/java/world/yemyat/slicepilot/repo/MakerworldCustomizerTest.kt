@@ -128,7 +128,9 @@ class MakerworldCustomizerTest {
         val f3dInfo = info.forFile(info.sourceFiles[1])
         assertEquals("f3d", f3dInfo.modelType)
         assertTrue(f3dInfo.isProtected)
-        assertTrue(f3dInfo.mobileUrl.contains("protected=true"))
+        assertTrue(f3dInfo.mobileUrl.contains("isFusion=true"))
+        assertTrue(f3dInfo.customizerUrl.contains("isFusion=true"))
+        assertTrue(!f3dInfo.mobileUrl.contains("protected=true"))
     }
 
     @Test
@@ -155,10 +157,69 @@ class MakerworldCustomizerTest {
             """.trimIndent()
         val params = MakerworldCustomizer.buildProtectedOpenScadParams("--backend=manifold", scad)
         assertTrue(params.contains("--backend=manifold"))
-        assertTrue(params.contains("-D\nkeychain_text=\"Sam\""))
-        assertTrue(params.contains("-D\ntext_size=20"))
-        assertTrue(params.contains("-D\nring=false"))
+        assertTrue(params.contains("\n-Dkeychain_text=\"Sam\""))
+        assertTrue(params.contains("\n-Dtext_size=20"))
+        assertTrue(params.contains("\n-Dring=false"))
+        assertTrue(!params.contains("-D\n"))
         assertTrue(!params.contains("raw_pts"))
+    }
+
+    @Test
+    fun buildHarvestedBodyOverridesStaleUniqueKeyForMultiFileTemplates() {
+        val harvested =
+            JSONObject()
+                .put("code", "OLD")
+                .put("params", "OLD_PARAMS")
+                .put("designId", 3049453L)
+                .put("isClosedSource", true)
+                .put("uniqueKey", "first-template-key")
+                .toString()
+
+        val body =
+            MakerworldCustomizer.buildHarvestedBody(
+                harvested = harvested,
+                encodedCode = "NEW_CODE",
+                encodedParams = "NEW_PARAMS",
+                unikey = "second-template-key",
+            )
+        assertEquals("NEW_CODE", body.getString("code"))
+        assertEquals("NEW_PARAMS", body.getString("params"))
+        assertEquals("second-template-key", body.getString("uniqueKey"))
+        assertTrue(body.getBoolean("isClosedSource"))
+    }
+
+    @Test
+    fun fusionCustomizerParsesSchemaAndSerializesAlphabeticallyWithoutUnits() {
+        val raw =
+            """parametersObject:{"userParameters":{"Slot_Width":{"expression":"15 mm","unit":"mm","isFavorite":true},"First_Height":{"expression":"50 mm","unit":"mm","isFavorite":true},"Thickness":{"expression":"5.075 mm","unit":"mm","isFavorite":true},"Label":{"expression":"'Stand'","unit":"","isFavorite":true}},"allParameters":{"Slot_Width":{"expression":"15 mm","unit":"mm","name":"Slot_Width","comment":"Width of the slot","isFavorite":true,"min":5,"max":30,"step":0.5},"First_Height":{"expression":"50 mm","unit":"mm","name":"First_Height","comment":"Front height","isFavorite":true,"min":30,"max":150,"step":1},"Thickness":{"expression":"5.075 mm","unit":"mm","name":"Thickness","comment":"Wall thickness","isFavorite":true,"min":5.075,"max":8.075,"step":1},"Label":{"expression":"'Stand'","unit":"","name":"Label","comment":"Engraved label","isFavorite":true}}}"""
+
+        val params = FusionCustomizer.parse(raw)
+        assertEquals(4, params.size)
+        val slot = params.first { it.name == "Slot_Width" }
+        assertEquals("15", slot.defaultValue)
+        assertEquals("mm", slot.unit)
+        assertTrue(slot.hasSlider)
+        assertEquals(5.0, slot.min!!, 1e-6)
+        assertEquals(30.0, slot.max!!, 1e-6)
+        assertEquals(0.5, slot.step!!, 1e-6)
+        assertTrue(!slot.isInt)
+
+        val height = params.first { it.name == "First_Height" }
+        assertTrue(height.isInt)
+
+        val label = params.first { it.name == "Label" }
+        assertTrue(label.isString)
+        assertEquals("Stand", label.defaultValue)
+
+        val serialized =
+            FusionCustomizer.toParametersJson(
+                params,
+                mapOf("Slot_Width" to "15.5", "First_Height" to "60", "Thickness" to "5.075", "Label" to "Desk"),
+            )
+        assertEquals(
+            """{"First_Height":60,"Label":"'Desk'","Slot_Width":15.5,"Thickness":5.075}""",
+            serialized,
+        )
     }
 
     @Test

@@ -59,12 +59,21 @@ data class ParametricInfo(
     val isProtected: Boolean = false,
     val dirName: String = "",
     val modelFileName: String = "",
+    /** Raw `fusionF3D.parameters` JSON string for Fusion `.f3d` models. */
+    val fusionParameters: String = "",
+    /** Optional `fusionF3D.fusionId` identifier for Fusion `.f3d` models. */
+    val fusionId: String = "",
     /** Every customizable source file the design ships; the first entry matches the fields above. */
     val sourceFiles: List<SourceFile> = emptyList(),
 ) {
     /** Points this info at one specific [SourceFile] (used for multi-file parametric designs). */
     fun forFile(file: SourceFile): ParametricInfo {
-        val protectedSuffix = if (file.isProtected) "&protected=true" else ""
+        val modeSuffix =
+            when {
+                file.modelType == "f3d" -> "&isFusion=true"
+                file.isProtected -> "&protected=true"
+                else -> ""
+            }
         return copy(
             unikey = file.unikey,
             modelType = file.modelType,
@@ -73,17 +82,21 @@ data class ParametricInfo(
             isProtected = file.isProtected,
             dirName = file.dirName,
             modelFileName = file.modelFileName,
+            fusionParameters = file.fusionParameters,
+            fusionId = file.fusionId,
             customizerUrl =
                 "https://makerworld.com/en/makerlab/parametricModelMaker?designId=$designId" +
                     "&modelName=" + URLEncoder.encode(file.modelName, "UTF-8") +
-                    if (file.isProtected) {
+                    if (file.modelType == "f3d") {
+                        "&unikey=${file.unikey}&isFusion=true"
+                    } else if (file.isProtected) {
                         "&protected=true"
                     } else {
                         "&unikey=${file.unikey}"
                     },
             mobileUrl =
                 "https://makerworld.com/en/makerlab-app/parametricModelMaker/edit?designId=$designId" +
-                    "&unikey=${file.unikey}&local=en&source=model_page$protectedSuffix",
+                    "&unikey=${file.unikey}&local=en&source=model_page$modeSuffix",
         )
     }
 }
@@ -97,6 +110,8 @@ data class SourceFile(
     val modelUrl: String = "",
     val isProtected: Boolean = false,
     val dirName: String = "",
+    val fusionParameters: String = "",
+    val fusionId: String = "",
 )
 
 /** One community comment on a model, as reported by the source site. */

@@ -56,6 +56,7 @@ import world.yemyat.slicepilot.model.MeshDecimator
 import world.yemyat.slicepilot.model.ModelParser
 import world.yemyat.slicepilot.preview.ModelPreviewView
 import world.yemyat.slicepilot.preview.PreviewGeometry
+import world.yemyat.slicepilot.repo.FusionCustomizer
 import world.yemyat.slicepilot.repo.MakerworldCustomizer
 import world.yemyat.slicepilot.repo.ParametricInfo
 import world.yemyat.slicepilot.repo.ScadCustomizer
@@ -228,9 +229,68 @@ fun ParametricCustomizeScreen(
             if (picked == null) parametric else parametric.forFile(picked!!)
         }
 
+    val fusionParams =
+        remember(info) {
+            if (info.modelType == "f3d") FusionCustomizer.parse(info.fusionParameters) else emptyList()
+        }
+    val isFusionNative = info.modelType == "f3d" && fusionParams.isNotEmpty()
+
+    fun fusionToParamEdits(list: List<FusionCustomizer.Param>): List<ParamEdit> =
+        list.map { fp ->
+            val p =
+                when {
+                    fp.hasSlider -> {
+                        ScadCustomizer.Param.Slider(
+                            name = fp.name,
+                            value = fp.defaultValue,
+                            min = fp.min!!,
+                            max = fp.max!!,
+                            step = fp.step ?: if (fp.isInt) 1.0 else 0.1,
+                            isInt = fp.isInt,
+                            section = "Parameters",
+                        )
+                    }
+
+                    fp.isString -> {
+                        ScadCustomizer.Param.Text(
+                            name = fp.name,
+                            value = fp.defaultValue,
+                            isQuoted = false,
+                            isFont = false,
+                            isColor = false,
+                            raw = fp.defaultValue,
+                            section = "Parameters",
+                        )
+                    }
+
+                    else -> {
+                        ScadCustomizer.Param.Number(
+                            name = fp.name,
+                            value = fp.defaultValue,
+                            isInt = fp.isInt,
+                            section = "Parameters",
+                        )
+                    }
+                }
+            ParamEdit(p)
+        }
+
+    fun fusionLabel(fp: FusionCustomizer.Param): String {
+        val base = fp.comment.ifBlank { ScadCustomizer.humanizeName(fp.name) }.trim()
+        return if (fp.unit.isNotBlank() && !base.contains(fp.unit, ignoreCase = true)) {
+            "$base (${fp.unit})"
+        } else {
+            base
+        }
+    }
+
     var scad by remember(info) { mutableStateOf<String?>(null) }
-    var items by remember(info) { mutableStateOf(listOf<ParamEdit>()) }
-    var labels by remember(info) { mutableStateOf(mapOf<String, String>()) }
+    var items by remember(info) {
+        mutableStateOf<List<ParamEdit>>(if (isFusionNative) fusionToParamEdits(fusionParams) else emptyList())
+    }
+    var labels by remember(info) {
+        mutableStateOf<Map<String, String>>(if (isFusionNative) fusionParams.associate { it.name to fusionLabel(it) } else emptyMap())
+    }
     var loadError by remember(info) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var previewBusy by remember { mutableStateOf(false) }
@@ -242,12 +302,17 @@ fun ParametricCustomizeScreen(
         val hasCached = info.modelType == "scad" && customizer.cachedScad(info) != null
         mutableStateOf(
             (parametric.sourceFiles.size <= 1 || picked != null) &&
-                ((info.isProtected && !hasCached) || info.modelType != "scad"),
+                ((info.isProtected && !hasCached) || (info.modelType != "scad" && !isFusionNative)),
         )
     }
+    val hasForm = isFusionNative || scad != null
     val scope = rememberCoroutineScope()
 
-    fun currentEditedScad(): String? {
+    fun currentEditedPayload(): String? {
+        if (isFusionNative) {
+            val map = items.associate { it.name to it.value }
+            return FusionCustomizer.toParametersJson(fusionParams, map)
+        }
         val src = scad ?: return null
         items.forEach { it.commit() }
         return ScadCustomizer.apply(src, items.map { it.param })
@@ -256,17 +321,21 @@ fun ParametricCustomizeScreen(
     // Track whether any edited value has diverged from the current 3D preview snapshot.
     val editSignature = items.joinToString("\u0000") { "${it.name}=${it.value}" }
     val previewIsCurrent =
-        remember(preview, editSignature, scad) {
+        remember(preview, editSignature, scad, isFusionNative) {
             val p = preview ?: return@remember false
-            val src = scad ?: return@remember false
             val snapshot =
-                ScadCustomizer.apply(
-                    src,
-                    items.map { edit ->
-                        edit.commit()
-                        edit.param
-                    },
-                )
+                if (isFusionNative) {
+                    FusionCustomizer.toParametersJson(fusionParams, items.associate { it.name to it.value })
+                } else {
+                    val src = scad ?: return@remember false
+                    ScadCustomizer.apply(
+                        src,
+                        items.map { edit ->
+                            edit.commit()
+                            edit.param
+                        },
+                    )
+                }
             snapshot == p.scadSnapshot && File(p.filePath).exists()
         }
 
@@ -284,7 +353,12 @@ fun ParametricCustomizeScreen(
 
     suspend fun generateAndParsePreview(edited: String): GeneratedPreview =
         withContext(Dispatchers.IO) {
-            val job = customizer.render(edited, info) { status = it }
+            val job =
+                if (isFusionNative) {
+                    customizer.renderFusion(edited, info) { status = it }
+                } else {
+                    customizer.render(edited, info) { status = it }
+                }
             status = "Downloading preview…"
             val file = customizer.downloadMesh(job, "custom_${info.designId}.stl")
             val mesh =
@@ -314,7 +388,7 @@ fun ParametricCustomizeScreen(
 
     fun requestPreview() {
         if (busy || previewBusy) return
-        val edited = currentEditedScad() ?: return
+        val edited = currentEditedPayload() ?: return
         previewBusy = true
         error = null
         status = "Generating 3D preview…"
@@ -406,7 +480,11 @@ fun ParametricCustomizeScreen(
                     val subtitle =
                         buildString {
                             append(if (file.modelType == "f3d") "Fusion parametric" else "OpenSCAD parametric")
-                            if (file.isProtected) append(" · MakerWorld editor")
+                            val hasNativeFusion =
+                                file.modelType == "f3d" && FusionCustomizer.parse(file.fusionParameters).isNotEmpty()
+                            if (file.isProtected || (file.modelType == "f3d" && !hasNativeFusion)) {
+                                append(" · MakerWorld editor")
+                            }
                         }
                     SettingsRow(
                         icon = Icons.Filled.Tune,
@@ -462,7 +540,7 @@ fun ParametricCustomizeScreen(
             onGeneratedJob = { job -> importJob(job) },
             onDownloadUrl = { dlUrl, filename -> importUrl(dlUrl, filename) },
             onSwitchToNative =
-                if (info.modelType == "scad" && scad != null && items.isNotEmpty()) {
+                if (hasForm && items.isNotEmpty()) {
                     { openWeb = false }
                 } else {
                     null
@@ -483,7 +561,7 @@ fun ParametricCustomizeScreen(
     }
 
     LaunchedEffect(info) {
-        if (scad != null) return@LaunchedEffect
+        if (isFusionNative || scad != null) return@LaunchedEffect
         val loaded =
             withContext(Dispatchers.IO) {
                 runCatching { customizer.loadScad(info) }
@@ -535,8 +613,12 @@ fun ParametricCustomizeScreen(
                     if (items.isNotEmpty()) {
                         IconButton(
                             onClick = {
-                                val src = scad ?: return@IconButton
-                                items = ParamEdit.of(ScadCustomizer.parse(src))
+                                if (isFusionNative) {
+                                    items = fusionToParamEdits(fusionParams)
+                                } else {
+                                    val src = scad ?: return@IconButton
+                                    items = ParamEdit.of(ScadCustomizer.parse(src))
+                                }
                             },
                         ) {
                             Icon(Icons.Filled.Refresh, "Reset parameters")
@@ -549,8 +631,7 @@ fun ParametricCustomizeScreen(
             )
         },
         bottomBar = {
-            val src = scad
-            if (src != null) {
+            if (hasForm) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 3.dp,
@@ -591,15 +672,20 @@ fun ParametricCustomizeScreen(
                                     val res =
                                         withContext(Dispatchers.IO) {
                                             runCatching {
-                                                val edited = currentEditedScad() ?: src
-                                                val job = customizer.render(edited, info) { status = it }
+                                                val edited = currentEditedPayload() ?: return@runCatching null
+                                                val job =
+                                                    if (isFusionNative) {
+                                                        customizer.renderFusion(edited, info) { status = it }
+                                                    } else {
+                                                        customizer.render(edited, info) { status = it }
+                                                    }
                                                 status = "Downloading model…"
                                                 customizer.downloadMesh(job, "custom_${info.designId}.stl")
                                             }
                                         }
                                     busy = false
                                     res
-                                        .onSuccess { file: File -> onModel(file.absolutePath) }
+                                        .onSuccess { file: File? -> if (file != null) onModel(file.absolutePath) }
                                         .onFailure {
                                             error = it.message ?: "MakerWorld could not generate the model."
                                         }
@@ -623,7 +709,7 @@ fun ParametricCustomizeScreen(
         ) {
             // Pinned compact preview card above the scrollable form so the user can rotate
             // the live 3D model without scroll conflict while tweaking name, font, and size.
-            if (scad != null && items.isNotEmpty()) {
+            if (hasForm && items.isNotEmpty()) {
                 CustomizerPreviewCard(
                     coverImageUrl = coverImageUrl,
                     preview = preview,
@@ -662,7 +748,7 @@ fun ParametricCustomizeScreen(
                     }
                 }
 
-                if (scad == null && loadError == null) {
+                if (!hasForm && loadError == null) {
                     BrandCard(modifier = Modifier.fillMaxWidth(), contentPadding = Space.lg) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -679,8 +765,7 @@ fun ParametricCustomizeScreen(
                     }
                 }
 
-                val src = scad
-                if (src != null) {
+                if (hasForm) {
                     if (items.isEmpty()) {
                         BrandCard(modifier = Modifier.fillMaxWidth(), contentPadding = Space.md) {
                             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -741,18 +826,21 @@ fun ParametricCustomizeScreen(
                         }
                     }
 
-                    TextButton(onClick = { showSource = !showSource }) {
-                        Icon(Icons.Filled.Code, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (showSource) "Hide OpenSCAD source" else "Inspect OpenSCAD source")
-                    }
-                    if (showSource) {
-                        BrandCard(modifier = Modifier.fillMaxWidth(), contentPadding = Space.md) {
-                            Text(
-                                src.take(2500),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    val src = scad
+                    if (src != null) {
+                        TextButton(onClick = { showSource = !showSource }) {
+                            Icon(Icons.Filled.Code, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (showSource) "Hide OpenSCAD source" else "Inspect OpenSCAD source")
+                        }
+                        if (showSource) {
+                            BrandCard(modifier = Modifier.fillMaxWidth(), contentPadding = Space.md) {
+                                Text(
+                                    src.take(2500),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

@@ -634,10 +634,15 @@ fun MakerWorldWebViewScreen(
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        layoutParams =
+                            android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = false
+                        settings.loadWithOverviewMode = false
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         val baseUa = settings.userAgentString.replace("; wv", "")
