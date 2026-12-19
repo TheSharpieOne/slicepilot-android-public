@@ -91,7 +91,10 @@ struct ModelDetailView: View {
                     browser.printablesLogin(email, password: password, onDone: onDone)
                 },
                 onPrintablesGoogleSignIn: browser.printablesOauthConfigured
-                    ? { onDone in startPrintablesGoogleSignIn(onDone: onDone) }
+                    ? { onDone in startPrintablesOAuthSignIn(service: "google", onDone: onDone) }
+                    : nil,
+                onPrintablesBrowserSignIn: browser.printablesOauthConfigured
+                    ? { onDone in startPrintablesOAuthSignIn(service: nil, onDone: onDone) }
                     : nil,
                 nexprintGoogleAvailable: nexprintGoogleAvailable,
                 onNexprintSignIn: onNexprintSignIn,
@@ -152,20 +155,23 @@ struct ModelDetailView: View {
         }
     }
 
-    /// Printables' Google route (Android `printablesStartGoogleSignIn`): Prusa Account's own
-    /// `/login/google` page does the provider hop and answers on the registered redirect with a code,
-    /// which `ASWebAuthenticationSession` catches by its scheme - no URL-scheme registration needed.
-    private func startPrintablesGoogleSignIn(onDone: @escaping () -> Void) {
-        guard let url = browser.printablesGoogleSignInURL(),
-              let scheme = browser.printablesCallbackScheme
-        else {
-            browser.setPrintablesError("Google sign-in for Printables isn't configured in this build.")
+    /// Printables' browser/OAuth route (Android `printablesStartGoogleSignIn` /
+    /// `printablesStartBrowserSignIn`): Prusa Account's `/login/google` (when `service == "google"`)
+    /// or `/o/authorize/` (when `service == nil`) completes in `ASWebAuthenticationSession` and
+    /// answers on the registered redirect scheme with a PKCE code.
+    private func startPrintablesOAuthSignIn(service: String?, onDone: @escaping () -> Void) {
+        let method = service ?? "browser"
+        let url = (service == "google")
+            ? browser.printablesGoogleSignInURL()
+            : browser.printablesBrowserSignInURL()
+        guard let url, let scheme = browser.printablesCallbackScheme else {
+            browser.setPrintablesError("Browser sign-in for Printables isn't configured in this build.")
             return
         }
         Task { @MainActor in
             do {
                 let callback = try await WebAuthSession.authenticate(url: url, callbackURLScheme: scheme)
-                browser.printablesCompleteSignIn(callbackURL: callback, onDone: onDone)
+                browser.printablesCompleteSignIn(callbackURL: callback, method: method, onDone: onDone)
             } catch WebAuthSessionError.cancelled {
                 browser.setPrintablesError(nil)
             } catch {
@@ -253,9 +259,10 @@ private struct ModelDetailScreen: View {
     let onCustomize: () -> Void
     let onBambuVerify: (String, @escaping () -> Void) -> Void
     let onBambuUseAnotherAccount: () -> Void
-    /// Prusa Account for Printables: a form (password grant) and, when configured, Google.
+    /// Prusa Account for Printables: a form (password grant) and, when configured, Google / browser OAuth.
     let onPrintablesSignIn: (String, String, @escaping () -> Void) -> Void
     let onPrintablesGoogleSignIn: ((@escaping () -> Void) -> Void)?
+    let onPrintablesBrowserSignIn: ((@escaping () -> Void) -> Void)?
     let nexprintGoogleAvailable: Bool
     let onNexprintSignIn: (String, String, @escaping (String?) -> Void) -> Void
     let onNexprintSendEmailCode: ((String, @escaping (String?) -> Void) -> Void)?
@@ -426,6 +433,9 @@ private struct ModelDetailScreen: View {
                             error: error,
                             onSignIn: { mail, pass in onPrintablesSignIn(mail, pass) { completePostSignIn() } },
                             onGoogleSignIn: onPrintablesGoogleSignIn.map { start in
+                                { start { completePostSignIn() } }
+                            },
+                            onBrowserSignIn: onPrintablesBrowserSignIn.map { start in
                                 { start { completePostSignIn() } }
                             },
                             onDismiss: {
@@ -1005,13 +1015,14 @@ private struct MakerworldSignInDialog: View {
 
 /// Printables' wall (Android `PrintablesSignInDialog`): the credentials stage of `SignInDialog` with
 /// nothing to switch to - the Prusa Account has no emailed-code sign-in, only a password or the
-/// provider's own Google page.
+/// provider's own browser/Google page.
 private struct PrintablesSignInDialog: View {
     let signingIn: Bool
     let savedEmail: String
     let error: String?
     let onSignIn: (String, String) -> Void
     let onGoogleSignIn: (() -> Void)?
+    let onBrowserSignIn: (() -> Void)?
     let onDismiss: () -> Void
 
     @State private var email: String
@@ -1025,6 +1036,7 @@ private struct PrintablesSignInDialog: View {
         error: String?,
         onSignIn: @escaping (String, String) -> Void,
         onGoogleSignIn: (() -> Void)?,
+        onBrowserSignIn: (() -> Void)?,
         onDismiss: @escaping () -> Void
     ) {
         self.signingIn = signingIn
@@ -1032,6 +1044,7 @@ private struct PrintablesSignInDialog: View {
         self.error = error
         self.onSignIn = onSignIn
         self.onGoogleSignIn = onGoogleSignIn
+        self.onBrowserSignIn = onBrowserSignIn
         self.onDismiss = onDismiss
         _email = State(initialValue: savedEmail)
     }
@@ -1061,7 +1074,14 @@ private struct PrintablesSignInDialog: View {
                     attempted = true
                     start()
                 }
-            }
+            },
+            onWebSignIn: onBrowserSignIn.map { start in
+                {
+                    attempted = true
+                    start()
+                }
+            },
+            webSignInLabel: "Sign in via browser"
         )
     }
 }
@@ -1322,8 +1342,9 @@ private struct SignInDialog: View {
     var onBackToCredentials: (() -> Void)?
     /// Optional Google sign-in button rendered above email/password credentials (`BrowseScreen.kt:1877`).
     var onGoogleSignIn: (() -> Void)? = nil
-    /// Optional in-app MakerWorld browser sign-in (Cloudflare/Apple/Google web session fallback).
+    /// Optional in-app/browser sign-in action (MakerWorld WebView or Printables Prusa Account OAuth).
     var onWebSignIn: (() -> Void)? = nil
+    var webSignInLabel: String = "Sign in via MakerWorld browser"
 
     @State private var showPassword = false
     @Environment(\.appColorScheme) private var colors
@@ -1369,17 +1390,19 @@ private struct SignInDialog: View {
                             .styled(Typography.bodyMedium)
                             .foregroundStyle(colors.onSurfaceVariant)
 
-                        if stage == .credentials, let onGoogleSignIn {
-                            GoogleSignInButton(
-                                title: "Sign in with Google",
-                                loading: busy,
-                                enabled: !busy,
-                                height: 48,
-                                action: onGoogleSignIn
-                            )
+                        if stage == .credentials, (onGoogleSignIn != nil || onWebSignIn != nil) {
+                            if let onGoogleSignIn {
+                                GoogleSignInButton(
+                                    title: "Sign in with Google",
+                                    loading: busy,
+                                    enabled: !busy,
+                                    height: 48,
+                                    action: onGoogleSignIn
+                                )
+                            }
                             if let onWebSignIn {
                                 BrandButton(
-                                    text: "Sign in via MakerWorld browser",
+                                    text: webSignInLabel,
                                     onClick: onWebSignIn,
                                     role: .Secondary,
                                     enabled: !busy,

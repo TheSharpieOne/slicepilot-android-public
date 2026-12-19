@@ -1188,8 +1188,16 @@ public final class ModelBrowser: ObservableObject {
         return printablesAuth.startSignIn(service: "google")
     }
 
+    /// Step 1 of the browser route: a fresh PKCE authorize URL at Prusa Account's `/o/authorize/`,
+    /// letting the user sign in with email/password, 2FA, Apple, Google, or SSO in the browser.
+    public func printablesBrowserSignInURL() -> URL? {
+        guard !state.printablesSigningIn else { return nil }
+        state.error = nil
+        return printablesAuth.startSignIn(service: nil)
+    }
+
     /// The browser's answer: spend the code at `/o/token/` and adopt the token.
-    public func printablesCompleteSignIn(callbackURL: URL, onDone: @escaping () -> Void = {}) {
+    public func printablesCompleteSignIn(callbackURL: URL, method: String = "google", onDone: @escaping () -> Void = {}) {
         state.printablesSigningIn = true
         let auth = printablesAuth
         Task { [weak self] in
@@ -1198,7 +1206,7 @@ public final class ModelBrowser: ObservableObject {
             if let tokens {
                 self.printablesAdopt(tokens)
                 self.state.printablesEmail = auth.savedEmail
-                FirebaseTelemetry.logEvent("printables_login_success", parameters: ["method": "google"])
+                FirebaseTelemetry.logEvent("printables_login_success", parameters: ["method": method])
                 onDone()
             } else {
                 self.state.printablesSigningIn = false

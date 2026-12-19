@@ -599,6 +599,12 @@ fun ModelDetailHost(
                 } else {
                     null
                 },
+            onPrintablesBrowserSignIn =
+                if (browser.printablesOauthConfigured) {
+                    { browser.printablesStartBrowserSignIn(context) }
+                } else {
+                    null
+                },
             onNexprintSignIn = { email, pass, onResult ->
                 vm.nativeLogin(email, pass) { ok ->
                     onResult(if (ok) null else vm.cloudMessage.value)
@@ -937,6 +943,7 @@ private fun ModelDetailScreen(
     printablesEmail: String = "",
     onPrintablesSignIn: (email: String, password: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
     onPrintablesGoogleSignIn: (() -> Unit)? = null,
+    onPrintablesBrowserSignIn: (() -> Unit)? = null,
     /** Elegoo sign-in for Nexprint: null result means signed in, else the failure text. */
     onNexprintSignIn: (email: String, password: String, onResult: (String?) -> Unit) -> Unit,
     onNexprintSendCode: (email: String, onResult: (cooldownSeconds: Int?, error: String?) -> Unit) -> Unit,
@@ -1415,6 +1422,7 @@ private fun ModelDetailScreen(
                 error = error,
                 onSignIn = { mail, pass -> onPrintablesSignIn(mail, pass) { resumeAfterSignIn() } },
                 onGoogleSignIn = onPrintablesGoogleSignIn,
+                onBrowserSignIn = onPrintablesBrowserSignIn,
                 onDismiss = { signingInFor = null },
             )
         }
@@ -1776,6 +1784,7 @@ private fun PrintablesSignInDialog(
     error: String?,
     onSignIn: (email: String, password: String) -> Unit,
     onGoogleSignIn: (() -> Unit)? = null,
+    onBrowserSignIn: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var email by rememberSaveable { mutableStateOf(savedEmail) }
@@ -1811,6 +1820,16 @@ private fun PrintablesSignInDialog(
                 {
                     attempted = true
                     onGoogleSignIn()
+                }
+            } else {
+                null
+            },
+        secondaryActionLabel = if (onBrowserSignIn != null) "Sign in via browser" else null,
+        onSecondaryAction =
+            if (onBrowserSignIn != null) {
+                {
+                    attempted = true
+                    onBrowserSignIn()
                 }
             } else {
                 null

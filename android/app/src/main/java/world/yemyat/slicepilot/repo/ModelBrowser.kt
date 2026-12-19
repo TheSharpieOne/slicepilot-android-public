@@ -538,9 +538,12 @@ class ModelBrowser(
     // way [bambuStartGoogleSignIn] does - the page does the Google/Apple/Facebook hop and comes back with
     // an authorization code, because the token endpoint cannot trade a Google id_token we got ourselves.
 
-    /** True when this build can run the browser (Google) sign-in: a client id plus its registered redirect. */
+    /** True when this build can run the browser (OAuth/Google) sign-in: a client id plus its registered redirect. */
     val printablesOauthConfigured: Boolean
         get() = printablesAuth.isBrowserSignInConfigured
+
+    /** Which OAuth button launched the in-flight Custom Tab (`"google"` or `"browser"`). */
+    private var printablesPendingAuthMethod: String = "browser"
 
     /** The bearer Printables' API is called with; empty when signed out, which still leaves search open. */
     val printablesToken: String
@@ -586,38 +589,62 @@ class ModelBrowser(
     }
 
     /**
-     * One-tap "Continue with Google" (the same page also offers Apple and Facebook): opens the Prusa
-     * Account authorize page in a Chrome Custom Tab with a fresh PKCE verifier, the route
-     * [bambuStartGoogleSignIn] uses for MakerWorld. The provider's page performs the social hop and
-     * answers with a code, which [onPrintablesCallback] trades for the bearer - a Google id_token this
-     * app fetched itself has nothing to be traded for, since the token endpoint knows only
-     * `authorization_code`, `password` and `refresh_token`.
+     * One-tap "Continue with Google" (opens Prusa Account's `/login/google` social entry in a
+     * Chrome Custom Tab with a fresh PKCE verifier).
      */
     fun printablesStartGoogleSignIn(context: Context) {
+        printablesStartOAuthSignIn(context, service = "google")
+    }
+
+    /**
+     * "Sign in via browser" (opens Prusa Account's `/o/authorize/` page directly in a Chrome Custom
+     * Tab with a fresh PKCE verifier), offering email/password, 2FA, Apple, Google, and SSO on
+     * Prusa's own web login page.
+     */
+    fun printablesStartBrowserSignIn(context: Context) {
+        printablesStartOAuthSignIn(context, service = null)
+    }
+
+    private fun printablesStartOAuthSignIn(
+        context: Context,
+        service: String?,
+    ) {
         if (_state.value.printablesSigningIn) return
-        val url = printablesAuth.startSignIn(service = "google") ?: return
+        val url = printablesAuth.startSignIn(service = service) ?: return
+        val method = if (service.isNullOrBlank()) "browser" else service
+        printablesPendingAuthMethod = method
         PrintablesAuth.armCallback { callback -> onPrintablesCallback(callback) }
         try {
             CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
             // Not marked as signing in: backing out of the tab sends no answer, and a busy flag nobody
             // clears would lock the form. The dialog resumes on its own once printablesSignedIn flips.
             _state.value = _state.value.copy(error = null)
-            EventNotifier.trackEvent("printables_social_sign_in_started", mapOf("provider" to "google"))
+            if (service.isNullOrBlank()) {
+                EventNotifier.trackEvent("printables_browser_sign_in_started")
+            } else {
+                EventNotifier.trackEvent("printables_social_sign_in_started", mapOf("provider" to service))
+            }
         } catch (_: ActivityNotFoundException) {
             PrintablesAuth.clearCallback()
             _state.value =
                 _state.value.copy(
                     printablesSigningIn = false,
-                    error = "No browser on this device for Google sign-in - use email and password.",
+                    error =
+                        if (service.isNullOrBlank()) {
+                            "No browser on this device for sign-in - use email and password."
+                        } else {
+                            "No browser on this device for Google sign-in - use email and password."
+                        },
                 )
         }
     }
 
     /**
      * The Custom Tab's answer, routed here by `MainActivity.handleAuthLink` through the one-shot handler
-     * [printablesStartGoogleSignIn] armed. Spends the code at `/o/token/` and adopts the token.
+     * [printablesStartOAuthSignIn] armed. Spends the code at `/o/token/` and adopts the token.
      */
     fun onPrintablesCallback(url: String) {
+        val method = printablesPendingAuthMethod
         scope.launch {
             val tokens = withContext(Dispatchers.IO) { printablesAuth.completeSignIn(url) }
             if (tokens == null) {
@@ -629,7 +656,7 @@ class ModelBrowser(
             } else {
                 printablesAdopt(tokens)
                 _state.value = _state.value.copy(printablesEmail = printablesAuth.savedEmail)
-                EventNotifier.trackEvent("printables_login_success", mapOf("method" to "google"))
+                EventNotifier.trackEvent("printables_login_success", mapOf("method" to method))
             }
         }
     }
