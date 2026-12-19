@@ -93,6 +93,11 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.22.0)
+• Slicing engine upgraded to OrcaSlicer 2.5.4
+• Added Bambu Lab H2C, H2D Pro, A2L and X2D printer profiles
+• Sturdier square prime tower for multi-colour prints, kept inside the area both nozzles reach on dual-nozzle printers
+
 ## What's new (1.21.4)
 • Added Sign in via browser for Printables, letting you sign in through your browser with email, 2FA, Apple, Google, or SSO just like MakerWorld
 

@@ -55,6 +55,16 @@ object WhatsNewCatalog {
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
             WhatsNewEntry(
+                versionCode = 88,
+                versionLabel = "v1.22.0",
+                title = "OrcaSlicer 2.5 Engine",
+                description =
+                    "The slicing engine moved to OrcaSlicer 2.5.4, adding Bambu Lab H2C, H2D Pro, A2L and X2D " +
+                        "profiles and a sturdier prime tower for multi-colour prints.",
+                icon = WhatsNewIcon.MULTI_VENDOR_PROFILES,
+                badge = "NEW",
+            ),
+            WhatsNewEntry(
                 versionCode = 87,
                 versionLabel = "v1.21.4",
                 title = "Printables Browser Sign-In",
