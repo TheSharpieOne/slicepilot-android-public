@@ -387,4 +387,5 @@ private fun WhatsNewIcon.toVector(): ImageVector =
         WhatsNewIcon.BAMBU_CLOUD -> Icons.Filled.CloudUpload
         WhatsNewIcon.LAN_UPLOAD_PROGRESS -> Icons.Filled.Upload
         WhatsNewIcon.FILAMENT_PROFILE -> Icons.Filled.Tune
+        WhatsNewIcon.PARAMETRIC_CUSTOMIZER -> Icons.Filled.AutoAwesome
     }

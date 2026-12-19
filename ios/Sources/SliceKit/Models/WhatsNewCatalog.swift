@@ -30,6 +30,22 @@ public enum WhatsNewCatalog {
     /// Newest first.
     public static let entries: [WhatsNewEntry] = [
         WhatsNewEntry(
+            version: "1.1.4",
+            title: "Live 3D Customizer Preview",
+            description: "Preview your customized MakerWorld model in interactive 3D with filament colours "
+                + "right above the form, then reuse it to slice in one tap.",
+            symbol: "cube.transparent",
+            badge: "NEW"
+        ),
+        WhatsNewEntry(
+            version: "1.1.4",
+            title: "MakerWorld Customizer & Fusion Support",
+            description: "Fixed customization errors, stale multi-file templates, and sign-in/source handoff "
+                + "in the web editor. Fusion (.f3d) designs now open in a native form.",
+            symbol: "wand.and.stars",
+            badge: "FIXED"
+        ),
+        WhatsNewEntry(
             version: "1.1.3",
             title: "Pick Your Filament Profile",
             description: "When your printer reports its spools, a new Filament profile row lets you choose the exact "

@@ -93,6 +93,11 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.21.3)
+• Fixed MakerWorld customizer 400 errors when generating OpenSCAD designs
+• Fixed multi-file MakerWorld templates downloading the wrong model and blank web editor screens
+• Added a native parameter form with live 3D preview for Fusion (.f3d) customizable designs
+
 ## What's new (1.21.2)
 • Pick the exact filament profile for each spool your printer reports (Rapid PETG, PETG HF, Silk PLA and more), in single- and multi-colour prints
 • Bambu Cloud prints send the filaments they really use, with a .gcode.3mf export if the cloud refuses a job

@@ -41,6 +41,26 @@ class WhatsNewCatalogTest {
     }
 
     @Test
+    fun upgradeFrom1212To1213ShowsCustomizerFixesAndFusionForm() {
+        val result =
+            WhatsNewCatalog.resolve(
+                currentVersionCode = 86,
+                currentVersionName = "1.21.3-android",
+                previousVersionCode = 85,
+                previousVersionName = "1.21.2-android",
+                isUpgradedFromUntrackedVersion = false,
+            )
+        assertNotNull(result)
+        assertEquals("1.21.3", result!!.currentVersionName)
+        assertEquals("1.21.2", result.previousVersionName)
+        assertEquals(listOf(86, 86), result.entries.map { it.versionCode })
+        assertEquals(
+            listOf(WhatsNewIcon.PARAMETRIC_CUSTOMIZER, WhatsNewIcon.PARAMETRIC_CUSTOMIZER),
+            result.entries.map { it.icon },
+        )
+    }
+
+    @Test
     fun upgradeFrom1211To1212ShowsFilamentProfileAndBambuFixes() {
         val result =
             WhatsNewCatalog.resolve(

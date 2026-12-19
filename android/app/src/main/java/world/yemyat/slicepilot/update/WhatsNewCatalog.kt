@@ -21,6 +21,7 @@ enum class WhatsNewIcon {
     BAMBU_CLOUD,
     LAN_UPLOAD_PROGRESS,
     FILAMENT_PROFILE,
+    PARAMETRIC_CUSTOMIZER,
 }
 
 data class WhatsNewEntry(
@@ -53,6 +54,26 @@ object WhatsNewCatalog {
 
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
+            WhatsNewEntry(
+                versionCode = 86,
+                versionLabel = "v1.21.3",
+                title = "MakerWorld Customizer Fixed",
+                description =
+                    "Fixed 400 errors when generating customized OpenSCAD designs, stopped multi-file templates " +
+                        "from downloading the wrong model, and fixed the blank web editor.",
+                icon = WhatsNewIcon.PARAMETRIC_CUSTOMIZER,
+                badge = "FIXED",
+            ),
+            WhatsNewEntry(
+                versionCode = 86,
+                versionLabel = "v1.21.3",
+                title = "Native Fusion Customizer",
+                description =
+                    "Parametric Fusion (.f3d) designs now open with a native parameter form, live 3D preview, " +
+                        "and a web editor fallback.",
+                icon = WhatsNewIcon.PARAMETRIC_CUSTOMIZER,
+                badge = "NEW",
+            ),
             WhatsNewEntry(
                 versionCode = 85,
                 versionLabel = "v1.21.2",
