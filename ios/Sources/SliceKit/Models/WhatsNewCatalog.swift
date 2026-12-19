@@ -30,6 +30,14 @@ public enum WhatsNewCatalog {
     /// Newest first.
     public static let entries: [WhatsNewEntry] = [
         WhatsNewEntry(
+            version: "1.22.0",
+            title: "OrcaSlicer 2.5 Engine",
+            description: "The slicing engine moved to OrcaSlicer 2.5.4, adding Bambu Lab H2C, H2D Pro, A2L and X2D "
+                + "profiles and a sturdier prime tower for multi-colour prints.",
+            symbol: "cpu",
+            badge: "NEW"
+        ),
+        WhatsNewEntry(
             version: "1.1.4",
             title: "Printables Browser Sign-In",
             description: "Added a Sign in via browser option for Printables, so you can sign in through your "
