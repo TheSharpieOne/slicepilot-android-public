@@ -109,6 +109,7 @@ struct ModelDetailView: View {
                 if let pInfo = detail.parametric {
                     ParametricCustomizeView(
                         modelTitle: detail.listing.name,
+                        coverImageUrl: detail.images.first ?? detail.listing.thumbnailUrl,
                         initialInfo: pInfo,
                         browser: browser,
                         onLoadModel: { path in

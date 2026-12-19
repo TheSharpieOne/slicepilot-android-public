@@ -56,10 +56,19 @@ private let customizerColors: [(hex: String, name: String)] = [
 
 struct ParametricCustomizeView: View {
     let modelTitle: String
+    var coverImageUrl: String? = nil
     let initialInfo: ParametricInfo
     let browser: ModelBrowser
     let onLoadModel: (String) -> Void
     let onDismiss: () -> Void
+
+    private struct GeneratedPreview {
+        let filePath: String
+        let mesh: MeshData
+        let filamentColors: [String]
+        let snapshot: String
+        let volume: PrintVolume
+    }
 
     @Environment(\.appColorScheme) private var colors
 
@@ -71,6 +80,15 @@ struct ParametricCustomizeView: View {
     @State private var loadingSource = true
     @State private var loadError: String? = nil
 
+    @State private var generating = false
+    @State private var previewBusy = false
+    @State private var statusText = ""
+    @State private var renderError: String? = nil
+    @State private var preview: GeneratedPreview? = nil
+
+    @State private var showWebEditor = false
+    @State private var fontPickerParamName: String? = nil
+
     private var isFusionNative: Bool {
         activeInfo.modelType == "f3d" && !fusionParams.isEmpty
     }
@@ -79,21 +97,31 @@ struct ParametricCustomizeView: View {
         isFusionNative || scadSource != nil
     }
 
-    @State private var generating = false
-    @State private var statusText = ""
-    @State private var renderError: String? = nil
+    private var currentSnapshot: String? {
+        if isFusionNative {
+            return FusionCustomizer.toParametersJson(
+                params: fusionParams,
+                values: Dictionary(uniqueKeysWithValues: params.map { ($0.name, $0.value) })
+            )
+        }
+        return scadSource.map { ScadCustomizer.apply($0, params: params) }
+    }
 
-    @State private var showWebEditor = false
-    @State private var fontPickerParamName: String? = nil
+    private var previewIsCurrent: Bool {
+        guard let preview, let snap = currentSnapshot else { return false }
+        return preview.snapshot == snap && FileManager.default.fileExists(atPath: preview.filePath)
+    }
 
     init(
         modelTitle: String,
+        coverImageUrl: String? = nil,
         initialInfo: ParametricInfo,
         browser: ModelBrowser,
         onLoadModel: @escaping (String) -> Void,
         onDismiss: @escaping () -> Void
     ) {
         self.modelTitle = modelTitle
+        self.coverImageUrl = coverImageUrl
         self.initialInfo = initialInfo
         self.browser = browser
         self.onLoadModel = onLoadModel
@@ -141,6 +169,15 @@ struct ParametricCustomizeView: View {
             .background(colors.surface)
 
             Divider()
+
+            // Pinned live 3D preview card above the scrollable form so users can orbit
+            // without scroll conflicts while tweaking parameters.
+            if hasForm && !params.filter(\.isVisibleInForm).isEmpty {
+                previewCard
+                    .padding(.horizontal, Space.lg)
+                    .padding(.top, Space.sm)
+                    .padding(.bottom, Space.xs)
+            }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.md) {
@@ -266,10 +303,19 @@ struct ParametricCustomizeView: View {
                                 .foregroundStyle(colors.onSurfaceVariant)
                         }
                         BrandButton(
-                            text: generating ? "Generating…" : "Generate & slice",
-                            onClick: generateAndLoad,
+                            text: {
+                                if generating { return statusText.isEmpty ? "Generating…" : statusText }
+                                return previewIsCurrent ? "Use preview & slice" : "Generate & slice"
+                            }(),
+                            onClick: {
+                                if previewIsCurrent, let existing = preview {
+                                    onLoadModel(existing.filePath)
+                                } else {
+                                    generateAndLoad()
+                                }
+                            },
                             role: .Primary,
-                            enabled: !generating,
+                            enabled: !generating && !previewBusy,
                             icon: generating ? nil : "wand.and.stars",
                             loading: generating,
                             height: ButtonSize.Large,
@@ -353,6 +399,113 @@ struct ParametricCustomizeView: View {
                 )
             }
         }
+    }
+
+    // MARK: - Live Preview Card
+
+    private var previewCard: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+        return shape
+            .fill(colors.surfaceVariant.opacity(0.55))
+            .frame(maxWidth: .infinity)
+            .frame(height: 200)
+            .overlay {
+                if let p = preview {
+                    ModelPreview3DView(
+                        mesh: p.mesh,
+                        volume: p.volume,
+                        modelColorHex: p.filamentColors.first ?? "#D94F3D",
+                        extruderColors: p.filamentColors
+                    )
+                } else if let urlStr = coverImageUrl, let url = URL(string: urlStr) {
+                    ZStack {
+                        AsyncImage(url: url) { phase in
+                            if let img = phase.image {
+                                img.resizable().scaledToFill()
+                            } else {
+                                Color.clear
+                            }
+                        }
+                        Color.black.opacity(0.28)
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: "cube.transparent")
+                            .font(.system(size: 32))
+                            .foregroundStyle(colors.onSurfaceVariant.opacity(0.6))
+                        Text("Tap Preview to render 3D model")
+                            .font(.system(size: 12))
+                            .foregroundStyle(colors.onSurfaceVariant)
+                    }
+                }
+            }
+            .clipShape(shape)
+            .overlay {
+                if previewBusy {
+                    ZStack {
+                        shape.fill(Color.black.opacity(0.55))
+                        VStack(spacing: 8) {
+                            ProgressView().tint(.white)
+                            Text(statusText.isEmpty ? "Generating 3D preview…" : statusText)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let p = preview, !p.filamentColors.isEmpty {
+                    HStack(spacing: 5) {
+                        ForEach(Array(p.filamentColors.prefix(5).enumerated()), id: \.offset) { _, hex in
+                            Circle()
+                                .fill(Color(hex: hex) ?? .gray)
+                                .frame(width: 10, height: 10)
+                                .overlay(Circle().strokeBorder(.white.opacity(0.8), lineWidth: 0.8))
+                        }
+                        Text("\(p.filamentColors.count) \(p.filamentColors.count == 1 ? "colour" : "colours")")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.55), in: Capsule())
+                    .padding(10)
+                    .allowsHitTesting(false)
+                } else if preview != nil {
+                    Text("Drag to rotate")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.black.opacity(0.5), in: Capsule())
+                        .padding(10)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !previewBusy {
+                    let highlighted = preview == nil || !previewIsCurrent
+                    Button(action: requestPreview) {
+                        HStack(spacing: 5) {
+                            Image(systemName: preview == nil ? "cube" : "arrow.clockwise")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(preview == nil ? "Preview 3D" : (previewIsCurrent ? "Refresh" : "Update preview"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(highlighted ? colors.primary : Color.black.opacity(0.65), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(generating)
+                    .padding(10)
+                }
+            }
+            .overlay(
+                shape.strokeBorder(colors.outlineVariant.opacity(0.6), lineWidth: 1)
+                    .allowsHitTesting(false)
+            )
     }
 
     // MARK: - Form Controls
@@ -535,6 +688,7 @@ struct ParametricCustomizeView: View {
         fusionParams = []
         fusionLabels = [:]
         params = []
+        preview = nil
         if activeInfo.modelType == "f3d" {
             let parsed = FusionCustomizer.parse(activeInfo.fusionParameters)
             if !parsed.isEmpty {
@@ -586,6 +740,74 @@ struct ParametricCustomizeView: View {
             return "\(base) (\(fp.unit))"
         }
         return base
+    }
+
+    private func requestPreview() {
+        guard !generating && !previewBusy, let snap = currentSnapshot else { return }
+        previewBusy = true
+        renderError = nil
+        statusText = "Generating 3D preview…"
+        let fusionMode = isFusionNative
+        let info = activeInfo
+        let stem = activeInfo.modelName.isEmpty ? modelTitle : activeInfo.modelName
+        Task {
+            do {
+                let job: MakerworldRenderJob
+                if fusionMode {
+                    job = try await browser.customizer.renderFusion(parametersJson: snap, info: info) { msg in
+                        Task { @MainActor in statusText = msg }
+                    }
+                } else {
+                    job = try await browser.customizer.render(scad: snap, info: info) { msg in
+                        Task { @MainActor in statusText = msg }
+                    }
+                }
+                await MainActor.run { statusText = "Downloading preview…" }
+                let localURL = try await browser.customizer.downloadResult(job: job, stem: stem)
+                let built: GeneratedPreview? = await Task.detached(priority: .userInitiated) { () -> GeneratedPreview? in
+                    guard let mesh = SliceEngine.parsePreview(path: localURL.path, targetTriangles: 120_000) else {
+                        return nil
+                    }
+                    let colors: [String]
+                    if localURL.pathExtension.lowercased() == "3mf" {
+                        let rawJson = SliceEngine.inspectModel(at: localURL.path)
+                        let inspected = MultiColourMapping.parseInspectJson(rawJson, triExtruders: mesh.triExtruders)
+                        colors = inspected?.isMultiColour == true ? inspected!.filaments.map(\.colorHex) : []
+                    } else {
+                        colors = []
+                    }
+                    let span = max(
+                        max(mesh.maxX - mesh.minX, mesh.maxY - mesh.minY) * 1.4,
+                        80
+                    )
+                    let vol = PrintVolume(
+                        width: max(span, 100),
+                        depth: max(span, 100),
+                        height: max((mesh.maxZ - mesh.minZ) * 1.4, 80)
+                    )
+                    return GeneratedPreview(
+                        filePath: localURL.path,
+                        mesh: mesh,
+                        filamentColors: colors,
+                        snapshot: snap,
+                        volume: vol
+                    )
+                }.value
+                await MainActor.run {
+                    previewBusy = false
+                    if let built {
+                        preview = built
+                    } else {
+                        renderError = "Could not parse the generated 3D preview."
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    previewBusy = false
+                    renderError = error.localizedDescription
+                }
+            }
+        }
     }
 
     private func generateAndLoad() {
