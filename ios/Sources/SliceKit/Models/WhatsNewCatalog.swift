@@ -30,6 +30,23 @@ public enum WhatsNewCatalog {
     /// Newest first.
     public static let entries: [WhatsNewEntry] = [
         WhatsNewEntry(
+            version: "1.1.3",
+            title: "Pick Your Filament Profile",
+            description: "When your printer reports its spools, a new Filament profile row lets you choose the exact "
+                + "preset for each one - Rapid PETG, PETG HF, Silk PLA and more - in single- and multi-colour "
+                + "prints. Your pick is remembered per slot.",
+            symbol: "slider.horizontal.3",
+            badge: "FIXED"
+        ),
+        WhatsNewEntry(
+            version: "1.1.3",
+            title: "Clearer Cloud Printing",
+            description: "Elegoo Cloud uploads now show real progress. Bambu Cloud prints send the filaments they "
+                + "really use, and if the cloud refuses a job you can export it as a .gcode.3mf instead.",
+            symbol: "icloud.and.arrow.up",
+            badge: "IMPROVED"
+        ),
+        WhatsNewEntry(
             version: "1.1.0",
             title: "Cleaner Colour Changes",
             description: "Dark filament bleeding into light colours? In Advanced settings \u{2192} Colour "

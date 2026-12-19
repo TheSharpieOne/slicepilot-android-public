@@ -386,4 +386,5 @@ private fun WhatsNewIcon.toVector(): ImageVector =
         WhatsNewIcon.CAMERA_AND_SIGNIN -> Icons.Filled.Videocam
         WhatsNewIcon.BAMBU_CLOUD -> Icons.Filled.CloudUpload
         WhatsNewIcon.LAN_UPLOAD_PROGRESS -> Icons.Filled.Upload
+        WhatsNewIcon.FILAMENT_PROFILE -> Icons.Filled.Tune
     }

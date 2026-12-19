@@ -93,6 +93,11 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.21.2)
+• Pick the exact filament profile for each spool your printer reports (Rapid PETG, PETG HF, Silk PLA and more), in single- and multi-colour prints
+• Bambu Cloud prints send the filaments they really use, with a .gcode.3mf export if the cloud refuses a job
+• Removed the Replace button from the loaded model on Home
+
 ## What's new (1.21.1)
 • Fixed Centauri Carbon 2 print speed mode snapping back to Balanced after switching speed
 • Fixed Bambu Lab and Prusa profiles loading their printer-specific start, end, and filament-change G-code templates

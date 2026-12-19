@@ -41,6 +41,39 @@ class WhatsNewCatalogTest {
     }
 
     @Test
+    fun upgradeFrom1211To1212ShowsFilamentProfileAndBambuFixes() {
+        val result =
+            WhatsNewCatalog.resolve(
+                currentVersionCode = 85,
+                currentVersionName = "1.21.2-android",
+                previousVersionCode = 84,
+                previousVersionName = "1.21.1-android",
+                isUpgradedFromUntrackedVersion = false,
+            )
+        assertNotNull(result)
+        assertEquals("1.21.2", result!!.currentVersionName)
+        assertEquals("1.21.1", result.previousVersionName)
+        assertEquals(
+            listOf(WhatsNewIcon.FILAMENT_PROFILE, WhatsNewIcon.BAMBU_CLOUD),
+            result.entries.map { it.icon },
+        )
+    }
+
+    @Test
+    fun upgradeFrom1210To1212AlsoShowsTheNewEntries() {
+        val result =
+            WhatsNewCatalog.resolve(
+                currentVersionCode = 85,
+                currentVersionName = "1.21.2-android",
+                previousVersionCode = 83,
+                previousVersionName = "1.21.0-android",
+                isUpgradedFromUntrackedVersion = false,
+            )
+        assertNotNull(result)
+        assertEquals(2, result!!.entries.size)
+    }
+
+    @Test
     fun upgradeFrom1200To1210ShowsBambuCloudAndUploadFix() {
         val result =
             WhatsNewCatalog.resolve(

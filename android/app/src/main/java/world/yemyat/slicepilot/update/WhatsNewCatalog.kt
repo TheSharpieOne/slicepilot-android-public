@@ -20,6 +20,7 @@ enum class WhatsNewIcon {
     CAMERA_AND_SIGNIN,
     BAMBU_CLOUD,
     LAN_UPLOAD_PROGRESS,
+    FILAMENT_PROFILE,
 }
 
 data class WhatsNewEntry(
@@ -52,6 +53,27 @@ object WhatsNewCatalog {
 
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
+            WhatsNewEntry(
+                versionCode = 85,
+                versionLabel = "v1.21.2",
+                title = "Pick Your Filament Profile",
+                description =
+                    "When your printer reports its spools, a new Filament profile row lets you choose the exact " +
+                        "preset for each one - Rapid PETG, PETG HF, Silk PLA and more - in single- and multi-colour " +
+                        "prints. Your pick is remembered per slot.",
+                icon = WhatsNewIcon.FILAMENT_PROFILE,
+                badge = "FIXED",
+            ),
+            WhatsNewEntry(
+                versionCode = 85,
+                versionLabel = "v1.21.2",
+                title = "Smoother Bambu Cloud Prints",
+                description =
+                    "Bambu Cloud prints now send the filaments they really use, and if the cloud refuses a job you " +
+                        "can export it as a .gcode.3mf to print from Bambu Handy or an SD card instead.",
+                icon = WhatsNewIcon.BAMBU_CLOUD,
+                badge = "FIXED",
+            ),
             WhatsNewEntry(
                 versionCode = 83,
                 versionLabel = "v1.21",
