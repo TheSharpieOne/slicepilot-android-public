@@ -55,6 +55,35 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         !accessToken.isEmpty
     }
 
+    /// Payload for MakerWorld's in-app token bridge (`request_user_token_from_app`),
+    /// mirroring `MakerworldCustomizer.kt:appBridgePayload()`.
+    public func appBridgePayload() async -> String {
+        let tok = accessToken
+        var uid = defaults.string(forKey: Self.bambuUidKey) ?? ""
+        if uid.isEmpty, !tok.isEmpty,
+           let raw = try? await authed(method: "GET", urlString: "\(Self.gateway)/user-service/my/profile", body: nil),
+           let obj = Self.jsonObject(raw),
+           let fetched = ModelBrowserHTTP.stringValue(obj["uidStr"]), !fetched.isEmpty
+        {
+            uid = fetched
+            defaults.set(uid, forKey: Self.bambuUidKey)
+        }
+        let refresh = defaults.string(forKey: Self.bambuRefreshKey) ?? ""
+        let payload: [String: Any] = [
+            "token": tok,
+            "accessToken": tok,
+            "refreshToken": refresh,
+            "expiresIn": 7200,
+            "refreshExpiresIn": 2592000,
+            "uidStr": uid,
+            "uid": Int64(uid) ?? 0,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8)
+        else { return "{}" }
+        return json
+    }
+
     public var webCookies: String? {
         defaults.string(forKey: Self.webCookiesKey).flatMap { $0.isEmpty ? nil : $0 }
     }

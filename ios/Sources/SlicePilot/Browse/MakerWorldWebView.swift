@@ -20,6 +20,8 @@ struct MakerWorldWebViewScreen: View {
     var signInMode: Bool = false
     var customizer: MakerworldCustomizer? = nil
     var parametricInfo: ParametricInfo? = nil
+    var accessToken: String = ""
+    var tokenPayload: (() async -> String?)? = nil
     var onCookies: (String) -> Void = { _ in }
     var onWebSession: (_ accessToken: String, _ refreshToken: String, _ uid: String) -> Void = { _, _, _ in }
     var onHarvestedScad: (String) -> Void = { _ in }
@@ -96,6 +98,8 @@ struct MakerWorldWebViewScreen: View {
             MakerWorldWKRepresentable(
                 url: url,
                 signInMode: signInMode,
+                accessToken: accessToken,
+                tokenPayload: tokenPayload,
                 onProgress: { loadingProgress = $0 },
                 onStatus: { statusMessage = $0 },
                 onError: { errorMessage = $0 },
@@ -200,6 +204,8 @@ private enum MakerWorldOriginPolicy {
 private struct MakerWorldWKRepresentable: UIViewRepresentable {
     let url: URL
     let signInMode: Bool
+    let accessToken: String
+    let tokenPayload: (() async -> String?)?
     let onProgress: (Double) -> Void
     let onStatus: (String?) -> Void
     let onError: (String?) -> Void
@@ -337,6 +343,10 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
             // Bambu Studio's slicer UA token unlocks get_localhost_url + thirdparty_login +
             // user_ticket_login on bambulab.com/en/sign-in.
             cfg.applicationNameForUserAgent = BambuSocialLogin.slicerUserAgentToken
+        } else {
+            // BBL-App enables MakerWorld's mobile customizer token bridge.
+            let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+            cfg.applicationNameForUserAgent = "BBL-App/\(build) SlicePilot"
         }
 
         let ucc = WKUserContentController()
@@ -354,7 +364,24 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
         webView.allowsBackForwardNavigationGestures = true
         context.coordinator.attach(webView)
         if MakerWorldOriginPolicy.isTrusted(url) {
-            webView.load(URLRequest(url: url))
+            if !signInMode, !accessToken.isEmpty,
+               let cookie = HTTPCookie(properties: [
+                   .domain: ".makerworld.com",
+                   .path: "/",
+                   .name: "token",
+                   .value: accessToken,
+                   .secure: "TRUE",
+               ])
+            {
+                let targetURL = url
+                webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak webView] in
+                    Task { @MainActor in
+                        _ = webView?.load(URLRequest(url: targetURL))
+                    }
+                }
+            } else {
+                webView.load(URLRequest(url: url))
+            }
         }
         return webView
     }
@@ -413,6 +440,9 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
                     guard !Task.isCancelled, let self, let wv = self.webView else { break }
                     if MakerWorldOriginPolicy.isTrusted(wv.url) {
                         self.harvestCookiesAndSession(wv)
+                        if !self.parent.signInMode {
+                            self.harvestScadSource(wv)
+                        }
                     }
                 }
             }
@@ -544,6 +574,20 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
                 ]
                 if let seq = obj["sequence_id"] { reply["sequence_id"] = seq }
                 postToOrigin(wv, origin: verifiedOrigin, jsonObject: reply, asString: true)
+
+            case "request_user_token_from_app":
+                guard let provider = parent.tokenPayload else { return }
+                let seq = obj["sequence_id"]
+                Task { @MainActor in
+                    guard let raw = await provider(),
+                          !raw.isEmpty,
+                          let data = raw.data(using: .utf8),
+                          let payloadObj = try? JSONSerialization.jsonObject(with: data)
+                    else { return }
+                    var reply: [String: Any] = ["response": payloadObj]
+                    if let seq { reply["sequence_id"] = seq }
+                    self.postToOrigin(wv, origin: verifiedOrigin, jsonObject: reply, asString: true)
+                }
 
             case "get_localhost_url":
                 guard let server = try? ensureLoopbackServer() else { return }

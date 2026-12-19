@@ -301,13 +301,18 @@ struct ParametricCustomizeView: View {
             )
         }
         .fullScreenCover(isPresented: $showWebEditor) {
-            if let url = URL(string: activeInfo.customizerUrl) {
+            let targetString = activeInfo.mobileUrl.isEmpty ? activeInfo.customizerUrl : activeInfo.mobileUrl
+            if let url = URL(string: targetString) {
                 MakerWorldWebViewScreen(
                     url: url,
                     title: modelTitle,
                     bannerHint: "Customize and tap Generate — SlicePilot will offer a one-tap Load model button as soon as it's ready.",
                     customizer: browser.customizer,
                     parametricInfo: activeInfo,
+                    accessToken: browser.customizer.accessToken,
+                    tokenPayload: browser.customizer.signedIn
+                        ? { await browser.customizer.appBridgePayload() }
+                        : nil,
                     onCookies: { browser.customizer.setWebCookies($0) },
                     onWebSession: { access, refresh, uid in
                         browser.setBambuWebSession(accessToken: access, refreshToken: refresh, uid: uid)
@@ -318,10 +323,27 @@ struct ParametricCustomizeView: View {
                             scadSource = harvested
                             params = ScadCustomizer.parse(harvested)
                             loadError = nil
+                            if !activeInfo.isProtected {
+                                showWebEditor = false
+                            }
                         }
                     },
                     onHarvestedPayload: { body in
                         browser.customizer.cachePayload(for: activeInfo, body: body)
+                        if activeInfo.modelType == "scad",
+                           let data = body.data(using: .utf8),
+                           let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                           let codeB64 = obj["code"] as? String,
+                           let codeData = Data(base64Encoded: codeB64, options: .ignoreUnknownCharacters),
+                           let decoded = String(data: codeData, encoding: .utf8),
+                           decoded.count > 40, decoded.contains("=")
+                        {
+                            browser.customizer.cacheScad(for: activeInfo, text: decoded)
+                            scadSource = decoded
+                            params = ScadCustomizer.parse(decoded)
+                            loadError = nil
+                            showWebEditor = false
+                        }
                     },
                     onLoadGeneratedModel: { path in
                         showWebEditor = false
@@ -539,6 +561,9 @@ struct ParametricCustomizeView: View {
             loadError = activeInfo.isProtected
                 ? "This is a protected MakerWorld design. Open it in MakerWorld's editor once to customize and send directly back to SlicePilot."
                 : "Could not download the OpenSCAD source directly. You can customize it in MakerWorld's web editor instead."
+            if activeInfo.isProtected {
+                showWebEditor = true
+            }
         }
         loadingSource = false
     }
