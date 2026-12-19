@@ -131,7 +131,8 @@ public enum ScadCustomizer {
 
     /// Rewrites `scad` with the updated parameter values while preserving comments and layout.
     public static func apply(_ scad: String, params: [Param]) -> String {
-        let byName = Dictionary(uniqueKeysWithValues: params.map { ($0.name, $0.value) })
+        // A design can declare the same name twice; the last one wins, as in OpenSCAD.
+        let byName = Dictionary(params.map { ($0.name, $0.value) }, uniquingKeysWith: { _, last in last })
         var lines = scad.components(separatedBy: "\n")
         var braceDepth = 0
         var inBlockComment = false

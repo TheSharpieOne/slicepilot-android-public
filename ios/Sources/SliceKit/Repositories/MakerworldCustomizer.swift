@@ -138,6 +138,13 @@ public final class MakerworldCustomizer: @unchecked Sendable {
 
     // MARK: - Render via `scad/modelv2`
 
+    /// MakerWorld only accepts its own machine names; the mesh is sliced locally with the user's profile.
+    private static let makerWorldPrinter = "Bambu Lab A1 mini"
+    private static let makerWorldNozzle = 0.4
+    private static let maxSavedVersions = 20
+
+    /// POSTs the edited OpenSCAD source for rendering and polls to completion
+    /// (`MakerworldCustomizer.kt:render` - keep the request shape identical).
     public func render(
         scad: String,
         info: ParametricInfo,
@@ -149,10 +156,14 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             await saveCustomization(makeId: makeId, paramsJson: Self.paramsJsonFromScad(scad))
         }
 
+        // MakerWorld keys its render cache by source hash and can answer a cache hit
+        // with an empty mesh URL, so append a harmless timestamp comment.
         let freshScad = "\(scad)\n// generated \(Int64(Date().timeIntervalSince1970 * 1000))\n"
         let encodedCode = Data(freshScad.utf8).base64EncodedString()
         let baseFlags = "--backend=manifold\n--enable=fast-csg\n--enable=textmetrics\n--enable=roof\n--colorscheme=AllWhite"
-        let encodedParams = Data(baseFlags.utf8).base64EncodedString()
+        let encodedProtectedParams = Data(Self.buildProtectedOpenScadParams(baseFlags: baseFlags, scad: scad).utf8)
+            .base64EncodedString()
+        let designIdValue: Any = Int64(info.designId) ?? info.designId
 
         var payload: [String: Any]
         if info.isProtected,
@@ -160,164 +171,184 @@ public final class MakerworldCustomizer: @unchecked Sendable {
            let d = cached.data(using: .utf8),
            var parsed = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
             parsed["code"] = encodedCode
-            parsed["params"] = encodedParams
+            parsed["params"] = encodedProtectedParams
             payload = parsed
         } else if info.isProtected {
             payload = [
                 "code": encodedCode,
-                "params": encodedParams,
+                "params": encodedProtectedParams,
                 "type": "obj",
                 "color": "#ffffff",
-                "designId": Int64(info.designId) ?? info.designId,
+                "designId": designIdValue,
                 "isClosedSource": true,
                 "uniqueKey": info.unikey,
             ]
         } else {
+            // OBJ + MTL keeps OpenSCAD color(...) parts apart, so they can become a multi-colour 3MF.
             payload = [
                 "code": encodedCode,
-                "params": encodedParams,
-                "type": "stl",
+                "params": Data(baseFlags.utf8).base64EncodedString(),
+                "designId": designIdValue,
+                "key": info.unikey,
+                "isProtected": false,
+                "isFusion": false,
+                "type": "obj",
                 "color": "#ffffff",
-                "designId": Int64(info.designId) ?? info.designId,
-                "isClosedSource": false,
-                "uniqueKey": info.unikey,
+                "devProductName": Self.makerWorldPrinter,
+                "nozzle": Self.makerWorldNozzle,
             ]
         }
+        if let makeId { payload["makeId"] = Int64(makeId) ?? makeId }
 
         let bodyData = try JSONSerialization.data(withJSONObject: payload)
-        let bodyStr = String(data: bodyData, encoding: .utf8) ?? "{}"
         let submitText = try await authed(
             method: "POST",
             urlString: "\(Self.gateway)/creation-executor-service/scad/modelv2",
-            body: bodyStr
+            body: String(data: bodyData, encoding: .utf8) ?? "{}"
         )
-        guard let submitData = submitText.data(using: .utf8),
-              let submitObj = (try? JSONSerialization.jsonObject(with: submitData)) as? [String: Any]
-        else {
+        guard let first = Self.jsonObject(submitText) else {
             throw MakerworldCustomizerError.message("Unexpected response from MakerWorld customizer.")
         }
-
-        if let immediate = Self.parseJobFromResponse(submitObj),
-           (immediate.stlUrl != nil || immediate.objUrl != nil) {
-            return immediate
+        guard let jobId = ModelBrowserHTTP.stringValue(first["id"]), !jobId.isEmpty else {
+            throw MakerworldCustomizerError.message("MakerWorld did not accept the model for rendering.")
         }
 
-        guard let jobId = ModelBrowserHTTP.stringValue(submitObj["id"])
-                ?? ModelBrowserHTTP.stringValue(submitObj["taskId"]),
-              !jobId.isEmpty
-        else {
-            let msg = ModelBrowserHTTP.stringValue(submitObj["message"]) ?? "MakerWorld did not start a render job."
-            throw MakerworldCustomizerError.message(msg)
-        }
-
-        onStatus("Generating customized 3D model…")
-        for attempt in 0..<60 {
-            try Task.checkCancellation()
-            try await Task.sleep(for: .milliseconds(attempt < 5 ? 1200 : 2000))
+        var last = first
+        var objUrl = Self.httpString(first["objUrl"])
+        var stlUrl = Self.httpString(first["stlUrl"]) ?? Self.firstStlUrl(first)
+        var status = ModelBrowserHTTP.stringValue(first["status"]) ?? "waiting"
+        var tries = 0
+        while !["success", "failed", "error"].contains(status) && tries < 150 {
+            try await Task.sleep(for: .seconds(2))
             let pollText = try await authed(
                 method: "GET",
                 urlString: "\(Self.gateway)/creation-executor-service/scad/modelv2?id=\(ModelBrowserHTTP.urlEncode(jobId))",
                 body: nil
             )
-            guard let pd = pollText.data(using: .utf8),
-                  let pobj = (try? JSONSerialization.jsonObject(with: pd)) as? [String: Any]
-            else { continue }
-
-            let status = (ModelBrowserHTTP.stringValue(pobj["status"]) ?? "").lowercased()
-            if status == "success" || status == "done" || status == "completed" {
-                if let job = Self.parseJobFromResponse(pobj), (job.stlUrl != nil || job.objUrl != nil) {
-                    return job
-                }
-            } else if status == "failed" || status == "error" {
-                let err = ModelBrowserHTTP.stringValue(pobj["error"])
-                    ?? ModelBrowserHTTP.stringValue(pobj["message"])
-                    ?? "MakerWorld failed to generate this model."
-                throw MakerworldCustomizerError.message(err)
-            }
-            onStatus("Generating customized 3D model… (\(attempt * 2)s)")
+            tries += 1
+            guard let j = Self.jsonObject(pollText) else { continue }
+            last = j
+            status = ModelBrowserHTTP.stringValue(j["status"]) ?? "waiting"
+            objUrl = Self.httpString(j["objUrl"]) ?? objUrl
+            stlUrl = Self.httpString(j["stlUrl"]) ?? Self.firstStlUrl(j) ?? stlUrl
+            onStatus(status == "waiting" ? "Queued at MakerWorld…" : "Generating model…")
         }
-        throw MakerworldCustomizerError.message("MakerWorld customizer timed out. Please try again.")
+        guard status == "success" else {
+            if !["failed", "error"].contains(status) {
+                throw MakerworldCustomizerError.message("MakerWorld customizer timed out. Please try again.")
+            }
+            let why = ModelBrowserHTTP.stringValue(last["errMsg"]).flatMap { $0.isEmpty ? nil : $0 } ?? status
+            if why.range(of: "top level object is empty", options: .caseInsensitive) != nil {
+                throw MakerworldCustomizerError.message(
+                    "MakerWorld produced an empty model — with these values nothing is left to "
+                        + "print (e.g. text set to empty, a size of 0, or everything unchecked)."
+                )
+            }
+            throw MakerworldCustomizerError.message("MakerWorld failed to generate the model (\(why)).")
+        }
+        guard objUrl != nil || stlUrl != nil else {
+            throw MakerworldCustomizerError.message("MakerWorld returned no model link.")
+        }
+        return MakerworldRenderJob(id: jobId, objUrl: objUrl, stlUrl: stlUrl, mtlUrl: Self.httpString(last["mtlUrl"]))
     }
 
-    // MARK: - Download + Unwrap + OBJ -> Binary STL
+    // MARK: - Download + Unwrap + OBJ -> STL / multi-colour 3MF
 
+    /// Downloads the generated mesh (`MakerworldCustomizer.kt:downloadMesh`): OBJ + MTL is preferred
+    /// so multi-colour OpenSCAD models become multi-colour 3MFs.
     public func downloadResult(job: MakerworldRenderJob, stem: String) async throws -> URL {
-        let downloadUrl: String
-        let isObj: Bool
-        if let stl = job.stlUrl, stl.hasPrefix("http") {
-            downloadUrl = stl
-            isObj = false
-        } else if let obj = job.objUrl, obj.hasPrefix("http") {
-            downloadUrl = obj
-            isObj = true
-        } else {
-            throw MakerworldCustomizerError.message("No downloadable 3D mesh URL returned by MakerWorld.")
+        guard let downloadUrl = job.objUrl ?? job.stlUrl else {
+            throw MakerworldCustomizerError.message("MakerWorld returned no model link.")
+        }
+        let raw = try await downloadBytes(downloadUrl)
+        var mtlText: String?
+        if job.objUrl != nil, let mtl = job.mtlUrl, let mtlData = try? await downloadBytes(mtl) {
+            mtlText = String(data: mtlData, encoding: .utf8)
         }
 
-        guard let url = URL(string: downloadUrl) else {
-            throw MakerworldCustomizerError.message("Invalid generated model URL.")
-        }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 60
-        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        if let c = webCookies { req.setValue(c, forHTTPHeaderField: "Cookie") }
-        let (rawData, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), !rawData.isEmpty else {
-            throw MakerworldCustomizerError.message("Failed to download customized 3D mesh.")
-        }
-
-        let unwrapped = Self.unwrapMakerWorldContainer(rawData)
+        let (finalData, ext) = try Self.normalizeMesh(raw, mtlText: mtlText, modelName: stem)
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
             .appendingPathComponent("downloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-
         let safeStem = stem.replacingOccurrences(of: #"[^A-Za-z0-9._-]"#, with: "_", options: .regularExpression)
         let baseName = safeStem.isEmpty ? "customized" : String(safeStem.prefix(48))
-        let ts = Int(Date().timeIntervalSince1970)
-
-        let finalData: Data
-        let ext: String
-        let looksLikeZip = unwrapped.count >= 4 && unwrapped[0] == 0x50 && unwrapped[1] == 0x4B
-        if looksLikeZip {
-            finalData = unwrapped
-            ext = "3mf"
-        } else if isObj || Self.looksLikeObj(unwrapped) {
-            guard let objText = String(data: unwrapped, encoding: .utf8),
-                  let stlBytes = Self.objToStlBytes(objText)
-            else {
-                throw MakerworldCustomizerError.message("Could not convert MakerWorld OBJ mesh to STL.")
-            }
-            finalData = stlBytes
-            ext = "stl"
-        } else {
-            finalData = unwrapped
-            ext = "stl"
-        }
-
-        let outURL = dir.appendingPathComponent("\(baseName)_custom_\(ts).\(ext)")
+        let outURL = dir.appendingPathComponent("\(baseName)_custom_\(Int(Date().timeIntervalSince1970)).\(ext)")
         try finalData.write(to: outURL, options: .atomic)
         return outURL
     }
 
+    private func downloadBytes(_ urlString: String) async throws -> Data {
+        guard let url = URL(string: urlString) else {
+            throw MakerworldCustomizerError.message("Invalid generated model URL.")
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 180
+        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        if let c = webCookies { req.setValue(c, forHTTPHeaderField: "Cookie") }
+        if !accessToken.isEmpty, urlString.hasPrefix(Self.site) || urlString.contains("bambulab.com") {
+            req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(code), !data.isEmpty else {
+            throw MakerworldCustomizerError.message("Downloading the model failed (HTTP \(code)).")
+        }
+        return data
+    }
+
+    /// ZIP -> `.3mf` as is; `MW 1.0` envelope unwrapped; OBJ with 2+ materials -> multi-colour
+    /// `.3mf`; other OBJ -> binary STL; anything else -> `.stl` (`MakerworldCustomizer.kt:writeNormalizedMesh`).
+    static func normalizeMesh(_ raw: Data, mtlText: String?, modelName: String) throws -> (Data, String) {
+        if raw.count >= 4, raw[raw.startIndex] == 0x50, raw[raw.startIndex + 1] == 0x4B,
+           raw[raw.startIndex + 2] == 0x03, raw[raw.startIndex + 3] == 0x04 {
+            return (raw, "3mf")
+        }
+        let bytes = unwrapMakerWorldContainer(raw)
+        guard looksLikeObj(bytes) else { return (bytes, "stl") }
+        guard let objText = String(data: bytes, encoding: .utf8) else {
+            throw MakerworldCustomizerError.message("MakerWorld's mesh could not be converted to STL.")
+        }
+        if let multi = objToMultiColour3mf(objText, mtl: mtlText, modelName: modelName) {
+            return (multi, "3mf")
+        }
+        guard let stl = objToStlBytes(objText) else {
+            throw MakerworldCustomizerError.message("MakerWorld's mesh could not be converted to STL.")
+        }
+        return (stl, "stl")
+    }
+
     /// Parses a `scad/modelv2` JSON response captured by `MakerWorldWebViewScreen`.
     public static func parseJobFromJSONString(_ text: String) -> MakerworldRenderJob? {
-        guard let d = text.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
-        else { return nil }
+        guard let obj = jsonObject(text) else { return nil }
         return parseJobFromResponse(obj)
     }
 
     private static func parseJobFromResponse(_ obj: [String: Any]) -> MakerworldRenderJob? {
         let dataObj = (obj["data"] as? [String: Any]) ?? obj
-        let id = ModelBrowserHTTP.stringValue(dataObj["id"]) ?? ModelBrowserHTTP.stringValue(obj["id"]) ?? UUID().uuidString
-        let stl = ModelBrowserHTTP.stringValue(dataObj["stlUrl"])
-            ?? ModelBrowserHTTP.stringValue(dataObj["stl_url"])
-            ?? ModelBrowserHTTP.stringValue(dataObj["threemfUrl"])
-        let objUrl = ModelBrowserHTTP.stringValue(dataObj["objUrl"])
-            ?? ModelBrowserHTTP.stringValue(dataObj["obj_url"])
-        let mtl = ModelBrowserHTTP.stringValue(dataObj["mtlUrl"])
-        guard (stl?.hasPrefix("http") == true) || (objUrl?.hasPrefix("http") == true) else { return nil }
-        return MakerworldRenderJob(id: id, objUrl: objUrl, stlUrl: stl, mtlUrl: mtl)
+        if let status = ModelBrowserHTTP.stringValue(dataObj["status"]), !status.isEmpty, status != "success" {
+            return nil
+        }
+        let id = ModelBrowserHTTP.stringValue(dataObj["id"]) ?? ModelBrowserHTTP.stringValue(obj["id"]) ?? "web"
+        let stl = httpString(dataObj["stlUrl"]) ?? firstStlUrl(dataObj)
+            ?? httpString(dataObj["stl_url"]) ?? httpString(dataObj["threemfUrl"])
+        let objUrl = httpString(dataObj["objUrl"]) ?? httpString(dataObj["obj_url"])
+        guard stl != nil || objUrl != nil else { return nil }
+        return MakerworldRenderJob(id: id, objUrl: objUrl, stlUrl: stl, mtlUrl: httpString(dataObj["mtlUrl"]))
+    }
+
+    /// MakerWorld returns `stlUrl` on older responses and a `stlUrls` array on newer ones.
+    private static func firstStlUrl(_ obj: [String: Any]) -> String? {
+        (obj["stlUrls"] as? [Any])?.lazy.compactMap { httpString($0) }.first
+    }
+
+    private static func httpString(_ v: Any?) -> String? {
+        guard let s = ModelBrowserHTTP.stringValue(v), s.hasPrefix("http") else { return nil }
+        return s
+    }
+
+    private static func jsonObject(_ text: String) -> [String: Any]? {
+        guard let d = text.data(using: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
     }
 
     // MARK: - Private Network Helpers
@@ -408,6 +439,8 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         return nil
     }
 
+    /// Saves the edited values onto a make via `PUT creation-executor-service/my/scad/history`
+    /// (POST returns 405). `history` is a JSON-encoded string holding the array of saved entries.
     private func saveCustomization(makeId: String, paramsJson: String) async {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")
@@ -418,7 +451,14 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             "time": Int64(Date().timeIntervalSince1970 * 1000),
             "params": paramsJson,
         ]
-        guard let mergedData = try? JSONSerialization.data(withJSONObject: [entry]),
+        var previous: [Any] = []
+        if let raw = try? await authed(method: "GET", urlString: "\(Self.gateway)/creation-executor-service/my/scad/history?makeId=\(makeId)", body: nil),
+           let stored = Self.jsonObject(raw).flatMap({ ModelBrowserHTTP.stringValue($0["history"]) }),
+           let d = stored.data(using: .utf8),
+           let arr = (try? JSONSerialization.jsonObject(with: d)) as? [Any] {
+            previous = Array(arr.prefix(Self.maxSavedVersions))
+        }
+        guard let mergedData = try? JSONSerialization.data(withJSONObject: [entry] + previous),
               let mergedStr = String(data: mergedData, encoding: .utf8)
         else { return }
         let makeVal: Any = Int64(makeId) ?? makeId
@@ -448,15 +488,26 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         return nil
     }
 
-    private static func paramsJsonFromScad(_ scad: String) -> String {
-        var dict: [String: Any] = [:]
+    /// Newline-delimited OpenSCAD CLI args (`params` in `modelv2`) for closed-source designs:
+    /// every edited customizer value is passed via `-D name=value`.
+    static func buildProtectedOpenScadParams(baseFlags: String, scad: String) -> String {
+        var out = baseFlags.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
+        for p in ScadCustomizer.parse(scad) where p.isVisibleInForm {
+            out += "\n-D\n\(p.name)=\(p.value)"
+        }
+        return out
+    }
+
+    /// The values in `scad` the way a MakerWorld make stores them: `name -> value` strings,
+    /// with quoted strings unquoted (`MakerworldCustomizer.kt:paramsJsonFromScad`).
+    static func paramsJsonFromScad(_ scad: String) -> String {
+        var dict: [String: String] = [:]
         for p in ScadCustomizer.parse(scad) where p.isVisibleInForm {
             switch p.kind {
-            case .bool: dict[p.name] = p.boolValue
-            case .text: dict[p.name] = ScadCustomizer.unquoteScadString(p.value)
-            case .slider, .number: dict[p.name] = Double(p.value) ?? p.value
-            case .choice(_, let quoted): dict[p.name] = quoted ? ScadCustomizer.unquoteScadString(p.value) : (Double(p.value) ?? p.value)
-            case .raw: break
+            case .text(let quoted, _, _), .choice(_, let quoted):
+                dict[p.name] = quoted ? ScadCustomizer.unquoteScadString(p.value) : p.value
+            default:
+                dict[p.name] = p.value
             }
         }
         guard let d = try? JSONSerialization.data(withJSONObject: dict),
@@ -491,8 +542,9 @@ public final class MakerworldCustomizer: @unchecked Sendable {
     }
 
     private static func looksLikeObj(_ data: Data) -> Bool {
-        guard let head = String(data: data.prefix(512), encoding: .utf8) else { return false }
-        return head.contains("\nv ") || head.hasPrefix("v ") || head.contains("mtllib ")
+        let head = String(decoding: data.prefix(4096), as: UTF8.self)
+        return head.contains("mtllib")
+            || head.range(of: #"(?m)^\s*v\s+[0-9.-]"#, options: .regularExpression) != nil
     }
 
     /// Unwraps MakerWorld's 80-byte `MW 1.0 ...` container header (`MakerworldCustomizer.kt:unwrapMakerWorldContainer`).
@@ -519,6 +571,149 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             return Data(("solid Model\n" + trimmed).utf8)
         }
         return body
+    }
+
+    /// Parses an OpenSCAD `.mtl` into `materialName -> #RRGGBB`.
+    static func parseMtlColors(_ mtl: String?) -> [String: String] {
+        guard let mtl, !mtl.isEmpty else { return [:] }
+        var out: [String: String] = [:]
+        var current: String?
+        for rawLine in mtl.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.lowercased().hasPrefix("newmtl ") {
+                current = String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+            } else if let cur = current, line.lowercased().hasPrefix("kd ") {
+                let parts = line.dropFirst(3).split(whereSeparator: { $0 == " " || $0 == "\t" })
+                guard parts.count >= 3 else { continue }
+                let c = parts.prefix(3).map { Int(((Double($0) ?? 0).clamped01 * 255).rounded()) }
+                out[cur] = String(format: "#%02X%02X%02X", c[0], c[1], c[2])
+            }
+        }
+        return out
+    }
+
+    /// Multi-material OBJ (+ MTL) -> Bambu/Orca multi-colour `.3mf`: one component per `usemtl`
+    /// group, each on its own extruder, colours in `filament_colour`. Nil for fewer than 2 materials
+    /// (`MakerworldCustomizer.kt:objToMultiColour3mfBytes`).
+    static func objToMultiColour3mf(_ obj: String, mtl: String?, modelName: String) -> Data? {
+        var verts: [(Float, Float, Float)] = []
+        var order: [String] = []
+        var groups: [String: [(Int, Int, Int)]] = [:]
+        var currentMat = "default"
+        for rawLine in obj.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.lowercased().hasPrefix("usemtl ") {
+                let m = String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+                currentMat = m.isEmpty ? "default" : m
+            } else if line.hasPrefix("v ") || line.hasPrefix("v\t") {
+                let p = line.dropFirst().split(whereSeparator: { $0 == " " || $0 == "\t" })
+                guard p.count >= 3, let x = Float(p[0]), let y = Float(p[1]), let z = Float(p[2]) else { return nil }
+                verts.append((x, y, z))
+            } else if line.hasPrefix("f ") || line.hasPrefix("f\t") {
+                let tokens = line.dropFirst().split(whereSeparator: { $0 == " " || $0 == "\t" })
+                guard tokens.count >= 3 else { return nil }
+                var idx: [Int] = []
+                for tok in tokens {
+                    guard let rawIdx = Int(tok.split(separator: "/", omittingEmptySubsequences: false).first ?? "") else { return nil }
+                    let resolved = rawIdx < 0 ? verts.count + rawIdx + 1 : rawIdx
+                    guard resolved >= 1, resolved <= verts.count else { return nil }
+                    idx.append(resolved - 1)
+                }
+                if groups[currentMat] == nil { order.append(currentMat) }
+                for i in 1..<(idx.count - 1) {
+                    groups[currentMat, default: []].append((idx[0], idx[i], idx[i + 1]))
+                }
+            }
+        }
+        let nonEmpty = order.filter { !(groups[$0]?.isEmpty ?? true) }
+        guard !verts.isEmpty, nonEmpty.count >= 2 else { return nil }
+
+        let mtlColors = parseMtlColors(mtl)
+        let palette = ["#F5F5F5", "#E53935", "#1E88E5", "#43A047", "#FDD835", "#8E24AA"]
+        let colours = nonEmpty.enumerated().map { i, mat -> String in
+            if let c = mtlColors[mat] { return c }
+            if mat.range(of: #"^#[0-9a-fA-F]{6}$"#, options: .regularExpression) != nil { return mat.uppercased() }
+            return palette[i % palette.count]
+        }
+        let safeName = xmlEscape(modelName.isEmpty ? "Custom Model" : modelName)
+        let assemblyId = nonEmpty.count + 1
+
+        var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        xml += "<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" "
+        xml += "xmlns:BambuStudio=\"http://schemas.bambulab.com/package/2021\" xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\">\n"
+        xml += " <metadata name=\"Application\">BambuStudio-01.09.03.50</metadata>\n <resources>\n"
+        for (i, mat) in nonEmpty.enumerated() {
+            var remap: [Int: Int] = [:]
+            var local: [(Float, Float, Float)] = []
+            var tris: [(Int, Int, Int)] = []
+            func li(_ g: Int) -> Int {
+                if let l = remap[g] { return l }
+                remap[g] = local.count
+                local.append(verts[g])
+                return local.count - 1
+            }
+            for t in groups[mat] ?? [] { tris.append((li(t.0), li(t.1), li(t.2))) }
+            xml += "  <object id=\"\(i + 1)\" type=\"model\" name=\"\(xmlEscape("Color \(i + 1) (\(mat))"))\">\n   <mesh>\n    <vertices>\n"
+            for v in local { xml += "     <vertex x=\"\(v.0)\" y=\"\(v.1)\" z=\"\(v.2)\"/>\n" }
+            xml += "    </vertices>\n    <triangles>\n"
+            for t in tris { xml += "     <triangle v1=\"\(t.0)\" v2=\"\(t.1)\" v3=\"\(t.2)\"/>\n" }
+            xml += "    </triangles>\n   </mesh>\n  </object>\n"
+        }
+        // One assembly keeps every colour part locked at its exact relative position.
+        xml += "  <object id=\"\(assemblyId)\" type=\"model\" name=\"\(safeName)\">\n   <components>\n"
+        for i in 1...nonEmpty.count {
+            xml += "    <component objectid=\"\(i)\" transform=\"1 0 0 0 1 0 0 0 1 0 0 0\"/>\n"
+        }
+        xml += "   </components>\n  </object>\n </resources>\n <build>\n"
+        xml += "  <item objectid=\"\(assemblyId)\" printable=\"1\"/>\n </build>\n</model>\n"
+
+        var settings = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n  <object id=\"\(assemblyId)\">\n"
+        settings += "    <metadata key=\"name\" value=\"\(safeName)\"/>\n    <metadata key=\"extruder\" value=\"1\"/>\n"
+        for (i, mat) in nonEmpty.enumerated() {
+            settings += "    <part id=\"\(i + 1)\" subtype=\"normal_part\">\n"
+            settings += "      <metadata key=\"name\" value=\"\(xmlEscape("Color \(i + 1) (\(mat))"))\"/>\n"
+            settings += "      <metadata key=\"extruder\" value=\"\(i + 1)\"/>\n    </part>\n"
+        }
+        settings += "  </object>\n</config>\n"
+
+        let project: [String: Any] = [
+            "filament_colour": colours,
+            "filament_type": Array(repeating: "PLA", count: colours.count),
+            "filament_settings_id": Array(repeating: "Generic PLA", count: colours.count),
+        ]
+        guard let projectData = try? JSONSerialization.data(withJSONObject: project, options: [.prettyPrinted]) else { return nil }
+
+        let contentTypes = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+         <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+         <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+         <Default Extension="config" ContentType="text/plain"/>
+        </Types>
+
+        """
+        let rels = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+         <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+        </Relationships>
+
+        """
+        return BambuCloudPrintManager.buildMultiEntryZip([
+            ("[Content_Types].xml", Data(contentTypes.utf8)),
+            ("_rels/.rels", Data(rels.utf8)),
+            ("3D/3dmodel.model", Data(xml.utf8)),
+            ("Metadata/model_settings.config", Data(settings.utf8)),
+            ("Metadata/project_settings.config", projectData),
+        ])
+    }
+
+    private static func xmlEscape(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
     }
 
     /// Converts Wavefront OBJ text to binary STL bytes (`MakerworldCustomizer.kt:objToStlBytes`).
@@ -586,4 +781,8 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         }
         return out
     }
+}
+
+private extension Double {
+    var clamped01: Double { Swift.min(Swift.max(self, 0), 1) }
 }
