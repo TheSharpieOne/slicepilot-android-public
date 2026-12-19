@@ -31,6 +31,14 @@ public enum WhatsNewCatalog {
     public static let entries: [WhatsNewEntry] = [
         WhatsNewEntry(
             version: "1.1.4",
+            title: "Printables Browser Sign-In",
+            description: "Added a Sign in via browser option for Printables, so you can sign in through your "
+                + "browser with email, 2FA, Apple, Google, or SSO just like MakerWorld.",
+            symbol: "safari",
+            badge: "NEW"
+        ),
+        WhatsNewEntry(
+            version: "1.1.4",
             title: "Live 3D Customizer Preview",
             description: "Preview your customized MakerWorld model in interactive 3D with filament colours "
                 + "right above the form, then reuse it to slice in one tap.",

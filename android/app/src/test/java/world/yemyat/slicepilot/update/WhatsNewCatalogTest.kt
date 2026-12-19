@@ -41,6 +41,23 @@ class WhatsNewCatalogTest {
     }
 
     @Test
+    fun upgradeFrom1213To1214ShowsPrintablesBrowserSignIn() {
+        val result =
+            WhatsNewCatalog.resolve(
+                currentVersionCode = 87,
+                currentVersionName = "1.21.4-android",
+                previousVersionCode = 86,
+                previousVersionName = "1.21.3-android",
+                isUpgradedFromUntrackedVersion = false,
+            )
+        assertNotNull(result)
+        assertEquals("1.21.4", result!!.currentVersionName)
+        assertEquals("1.21.3", result.previousVersionName)
+        assertEquals(listOf(87), result.entries.map { it.versionCode })
+        assertEquals(listOf(WhatsNewIcon.PRINTABLES_SIGN_IN), result.entries.map { it.icon })
+    }
+
+    @Test
     fun upgradeFrom1212To1213ShowsCustomizerFixesAndFusionForm() {
         val result =
             WhatsNewCatalog.resolve(

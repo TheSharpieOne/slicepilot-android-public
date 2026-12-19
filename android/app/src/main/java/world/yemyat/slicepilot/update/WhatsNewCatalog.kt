@@ -55,6 +55,16 @@ object WhatsNewCatalog {
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
             WhatsNewEntry(
+                versionCode = 87,
+                versionLabel = "v1.21.4",
+                title = "Printables Browser Sign-In",
+                description =
+                    "Added a Sign in via browser option for Printables, so you can sign in through your " +
+                        "browser with email, 2FA, Apple, Google, or SSO just like MakerWorld.",
+                icon = WhatsNewIcon.PRINTABLES_SIGN_IN,
+                badge = "NEW",
+            ),
+            WhatsNewEntry(
                 versionCode = 86,
                 versionLabel = "v1.21.3",
                 title = "MakerWorld Customizer Fixed",

@@ -93,6 +93,9 @@ DESKTOP-CLASS ON-DEVICE SLICING ENGINE
 
 SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by, or sponsored by MakerWorld, Bambu Lab, Printables, Prusa Research, Thingiverse, Nexprint, OpenCentauri, or Elegoo. All trademarks belong to their respective owners.
 
+## What's new (1.21.4)
+• Added Sign in via browser for Printables, letting you sign in through your browser with email, 2FA, Apple, Google, or SSO just like MakerWorld
+
 ## What's new (1.21.3)
 • Fixed MakerWorld customizer 400 errors when generating OpenSCAD designs
 • Fixed multi-file MakerWorld templates downloading the wrong model and blank web editor screens
