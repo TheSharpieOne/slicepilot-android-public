@@ -1372,26 +1372,40 @@ private struct AmsFilamentMapSection: View {
                         .foregroundStyle(colors.onSurfaceVariant)
 
                     Menu {
-                        ForEach(slots, id: \.self) { candidate in
-                            let ct = trayBySlot[candidate]
-                            let tag = MultiColourMapping.formatSlotTag(candidate, multiCanvas: multiCanvas)
-                            let label: String = {
-                                if let ct {
-                                    let name = !ct.type.isEmpty ? ct.type : (!ct.name.isEmpty ? ct.name : "Spool")
-                                    return "\(tag) · \(name)"
+                        // An inline picker: iOS checks the current slot itself, which leaves each
+                        // item's one image free for the spool's colour (Android: a dot per slot).
+                        Picker(
+                            "Spool for colour \(assignment.modelIndex + 1)",
+                            selection: Binding(
+                                get: { assignment.slot },
+                                set: { onSelectSlot(assignment.modelIndex, $0) }
+                            )
+                        ) {
+                            ForEach(slots, id: \.self) { candidate in
+                                let ct = trayBySlot[candidate]
+                                let tag = MultiColourMapping.formatSlotTag(candidate, multiCanvas: multiCanvas)
+                                let label: String = {
+                                    if let ct {
+                                        let name = !ct.type.isEmpty ? ct.type : (!ct.name.isEmpty ? ct.name : "Spool")
+                                        return "\(tag) · \(name)"
+                                    }
+                                    return "Slot \(candidate.trayId + 1)"
+                                }()
+                                Group {
+                                    if let color = filamentColor(ct?.colorHex) {
+                                        Label {
+                                            Text(label)
+                                        } icon: {
+                                            swatchMenuImage(color)
+                                        }
+                                    } else {
+                                        Text(label)
+                                    }
                                 }
-                                return "Slot \(candidate.trayId + 1)"
-                            }()
-                            Button {
-                                onSelectSlot(assignment.modelIndex, candidate)
-                            } label: {
-                                if candidate == assignment.slot {
-                                    Label(label, systemImage: "checkmark")
-                                } else {
-                                    Text(label)
-                                }
+                                .tag(candidate)
                             }
                         }
+                        .pickerStyle(.inline)
                     } label: {
                         HStack(spacing: 6) {
                             Circle()

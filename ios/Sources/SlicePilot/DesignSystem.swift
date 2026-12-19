@@ -24,6 +24,7 @@
 // once SwiftUI has no density-independent unit.
 
 import SwiftUI
+import UIKit
 
 // MARK: - Palette (ui/theme/Color.kt)
 
@@ -841,6 +842,24 @@ public struct SwatchDot: View {
     }
 }
 
+/// A swatch as a system menu can draw it. iOS `Menu` items render only their text and one image
+/// (a SwiftUI shape inside the label is dropped), and a template image is tinted to the menu's
+/// text colour, so the dot is drawn into a bitmap and marked `.alwaysOriginal` to keep its colour.
+/// Android's menus draw `SwatchDot` as each item's `leadingIcon`.
+public func swatchMenuImage(_ color: Color, diameter: CGFloat = 18) -> Image {
+    let fill = UIColor(color)
+    let bitmap = UIGraphicsImageRenderer(size: CGSize(width: diameter, height: diameter)).image { _ in
+        let dot = UIBezierPath(ovalIn: CGRect(x: 0.5, y: 0.5, width: diameter - 1, height: diameter - 1))
+        fill.setFill()
+        dot.fill()
+        // The thin ring SwatchDot draws, so white and near-background spools stay visible.
+        UIColor.systemGray3.setStroke()
+        dot.lineWidth = 1
+        dot.stroke()
+    }
+    return Image(uiImage: bitmap.withRenderingMode(.alwaysOriginal))
+}
+
 /// `Design.kt: DropdownRow` — a labelled setting whose value opens a menu (the third shape a
 /// setting comes in, after `SegmentedControl` and the AdvancedSettings steppers). Compose
 /// builds it from `ExposedDropdownMenuBox` + `OutlinedTextField`; SwiftUI's counterpart is a
@@ -871,11 +890,13 @@ public struct DropdownRow<Value: Hashable>: View {
                         onSelect(option.value)
                     } label: {
                         // Compose: `leadingIcon = option.swatch?.let { SwatchDot(it) }` — the
-                        // dot only appears for an option that actually has a colour.
+                        // dot only appears for an option that actually has a colour. A menu item
+                        // shows only text + one image, so the dot goes in as a bitmap icon.
                         if let swatch = option.swatch {
-                            HStack(spacing: Space.sm) {
-                                SwatchDot(color: swatch)
+                            Label {
                                 Text(option.label)
+                            } icon: {
+                                swatchMenuImage(swatch)
                             }
                         } else {
                             Text(option.label)
