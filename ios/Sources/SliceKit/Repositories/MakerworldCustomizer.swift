@@ -172,6 +172,8 @@ public final class MakerworldCustomizer: @unchecked Sendable {
            var parsed = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
             parsed["code"] = encodedCode
             parsed["params"] = encodedProtectedParams
+            // MakerWorld's mobile WebView can send the first template's uniqueKey for secondary files.
+            if !info.unikey.isEmpty { parsed["uniqueKey"] = info.unikey }
             payload = parsed
         } else if info.isProtected {
             payload = [
@@ -250,6 +252,65 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             throw MakerworldCustomizerError.message("MakerWorld returned no model link.")
         }
         return MakerworldRenderJob(id: jobId, objUrl: objUrl, stlUrl: stlUrl, mtlUrl: Self.httpString(last["mtlUrl"]))
+    }
+
+    /// Submits Fusion 360 (`.f3d`) parameter values to MakerWorld's `creation-service/fusion/stl`
+    /// endpoint and polls until the STL URL is ready (mirrors `MakerworldCustomizer.kt:renderFusion`).
+    public func renderFusion(
+        parametersJson: String,
+        info: ParametricInfo,
+        onStatus: @escaping @Sendable (String) -> Void
+    ) async throws -> MakerworldRenderJob {
+        let designIdValue: Any = Int64(info.designId) ?? info.designId
+        let body: [String: Any] = [
+            "designId": designIdValue,
+            "uniqueKey": info.unikey,
+            "parameters": parametersJson,
+        ]
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        onStatus("Submitting to MakerWorld…")
+        let submitText = try await authed(
+            method: "POST",
+            urlString: "\(Self.gateway)/creation-service/fusion/stl",
+            body: String(data: bodyData, encoding: .utf8) ?? "{}"
+        )
+        guard let first = Self.jsonObject(submitText) else {
+            throw MakerworldCustomizerError.message("Unexpected response from MakerWorld customizer.")
+        }
+        let jobId = ModelBrowserHTTP.stringValue(first["id"]) ?? ""
+        if let stl = Self.httpString(first["stlUrl"]) {
+            return MakerworldRenderJob(id: jobId.isEmpty ? "fusion" : jobId, objUrl: nil, stlUrl: stl, mtlUrl: nil)
+        }
+        guard !jobId.isEmpty else {
+            throw MakerworldCustomizerError.message("MakerWorld did not accept the model for rendering.")
+        }
+
+        let encodedId = ModelBrowserHTTP.urlEncode(jobId)
+        var tries = 0
+        while tries < 120 {
+            try await Task.sleep(for: .seconds(2))
+            let pollText = try await authed(
+                method: "GET",
+                urlString: "\(Self.gateway)/creation-service/fusion/stl?id=\(encodedId)",
+                body: nil
+            )
+            tries += 1
+            guard let j = Self.jsonObject(pollText) else { continue }
+            let status = ModelBrowserHTTP.stringValue(j["status"]) ?? ""
+            let stl = Self.httpString(j["stlUrl"])
+            if status == "success", let stl {
+                return MakerworldRenderJob(id: jobId, objUrl: nil, stlUrl: stl, mtlUrl: nil)
+            }
+            if ["failed", "error", "timeout"].contains(status) {
+                let why = ModelBrowserHTTP.stringValue(j["errMsg"]).flatMap { $0.isEmpty ? nil : $0 } ?? status
+                throw MakerworldCustomizerError.message(
+                    "MakerWorld could not generate this Fusion variant (\(why)). "
+                        + "Try adjusting values closer to the defaults or open the MakerWorld editor."
+                )
+            }
+            onStatus(tries < 4 ? "Generating model…" : "Generating model… (\(tries * 2)s)")
+        }
+        throw MakerworldCustomizerError.message("MakerWorld timed out while generating this Fusion model.")
     }
 
     // MARK: - Download + Unwrap + OBJ -> STL / multi-colour 3MF
@@ -489,11 +550,12 @@ public final class MakerworldCustomizer: @unchecked Sendable {
     }
 
     /// Newline-delimited OpenSCAD CLI args (`params` in `modelv2`) for closed-source designs:
-    /// every edited customizer value is passed via `-D name=value`.
+    /// every edited customizer value is passed as `-Dname=value` (MakerWorld rejects a newline
+    /// between `-D` and `name=value` with HTTP 400).
     static func buildProtectedOpenScadParams(baseFlags: String, scad: String) -> String {
         var out = baseFlags.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
         for p in ScadCustomizer.parse(scad) where p.isVisibleInForm {
-            out += "\n-D\n\(p.name)=\(p.value)"
+            out += "\n-D\(p.name)=\(p.value)"
         }
         return out
     }

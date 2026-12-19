@@ -167,6 +167,8 @@ public struct ParametricSourceFile: Hashable, Identifiable, Sendable {
     public let modelUrl: String
     public let isProtected: Bool
     public let dirName: String
+    public let fusionParameters: String
+    public let fusionId: String
 
     public init(
         modelName: String,
@@ -175,7 +177,9 @@ public struct ParametricSourceFile: Hashable, Identifiable, Sendable {
         modelType: String,
         modelUrl: String,
         isProtected: Bool,
-        dirName: String
+        dirName: String,
+        fusionParameters: String = "",
+        fusionId: String = ""
     ) {
         self.modelName = modelName
         self.modelFileName = modelFileName
@@ -184,6 +188,8 @@ public struct ParametricSourceFile: Hashable, Identifiable, Sendable {
         self.modelUrl = modelUrl
         self.isProtected = isProtected
         self.dirName = dirName
+        self.fusionParameters = fusionParameters
+        self.fusionId = fusionId
     }
 }
 
@@ -198,6 +204,8 @@ public struct ParametricInfo: Hashable, Sendable {
     public let isProtected: Bool
     public let dirName: String
     public let modelFileName: String
+    public let fusionParameters: String
+    public let fusionId: String
     public let sourceFiles: [ParametricSourceFile]
 
     public init(
@@ -211,6 +219,8 @@ public struct ParametricInfo: Hashable, Sendable {
         isProtected: Bool,
         dirName: String,
         modelFileName: String,
+        fusionParameters: String = "",
+        fusionId: String = "",
         sourceFiles: [ParametricSourceFile]
     ) {
         self.designId = designId
@@ -223,16 +233,28 @@ public struct ParametricInfo: Hashable, Sendable {
         self.isProtected = isProtected
         self.dirName = dirName
         self.modelFileName = modelFileName
+        self.fusionParameters = fusionParameters
+        self.fusionId = fusionId
         self.sourceFiles = sourceFiles
     }
 
     public func selecting(_ file: ParametricSourceFile) -> ParametricInfo {
         let site = "https://makerworld.com"
         let encName = ModelBrowserHTTP.urlEncode(file.modelName)
-        let protectedParam = file.isProtected ? "&protected=true" : ""
-        let custUrl = "\(site)/en/makerlab/parametricModelMaker?designId=\(designId)&modelName=\(encName)"
-            + (file.isProtected ? "&protected=true" : "&unikey=\(file.unikey)")
-        let mobUrl = "\(site)/en/makerlab-app/parametricModelMaker/edit?designId=\(designId)&unikey=\(file.unikey)&local=en&source=model_page\(protectedParam)"
+        let modeSuffix: String
+        let custSuffix: String
+        if file.modelType == "f3d" {
+            modeSuffix = "&isFusion=true"
+            custSuffix = "&unikey=\(file.unikey)&isFusion=true"
+        } else if file.isProtected {
+            modeSuffix = "&protected=true"
+            custSuffix = "&protected=true"
+        } else {
+            modeSuffix = ""
+            custSuffix = "&unikey=\(file.unikey)"
+        }
+        let custUrl = "\(site)/en/makerlab/parametricModelMaker?designId=\(designId)&modelName=\(encName)\(custSuffix)"
+        let mobUrl = "\(site)/en/makerlab-app/parametricModelMaker/edit?designId=\(designId)&unikey=\(file.unikey)&local=en&source=model_page\(modeSuffix)"
         return ParametricInfo(
             designId: designId,
             unikey: file.unikey,
@@ -244,6 +266,8 @@ public struct ParametricInfo: Hashable, Sendable {
             isProtected: file.isProtected,
             dirName: file.dirName,
             modelFileName: file.modelFileName,
+            fusionParameters: file.fusionParameters,
+            fusionId: file.fusionId,
             sourceFiles: sourceFiles
         )
     }

@@ -65,9 +65,19 @@ struct ParametricCustomizeView: View {
 
     @State private var activeInfo: ParametricInfo
     @State private var scadSource: String? = nil
+    @State private var fusionParams: [FusionCustomizer.Param] = []
+    @State private var fusionLabels: [String: String] = [:]
     @State private var params: [ScadCustomizer.Param] = []
     @State private var loadingSource = true
     @State private var loadError: String? = nil
+
+    private var isFusionNative: Bool {
+        activeInfo.modelType == "f3d" && !fusionParams.isEmpty
+    }
+
+    private var hasForm: Bool {
+        isFusionNative || scadSource != nil
+    }
 
     @State private var generating = false
     @State private var statusText = ""
@@ -246,7 +256,7 @@ struct ParametricCustomizeView: View {
                 .padding(.vertical, Space.md)
             }
 
-            if scadSource != nil && !params.filter(\.isVisibleInForm).isEmpty {
+            if hasForm && !params.filter(\.isVisibleInForm).isEmpty {
                 VStack(spacing: 0) {
                     Divider()
                     VStack(spacing: 6) {
@@ -327,7 +337,9 @@ struct ParametricCustomizeView: View {
 
     @ViewBuilder
     private func paramControl(for param: ScadCustomizer.Param) -> some View {
-        let label = scadSource.map { ScadCustomizer.label(in: $0, for: param.name) } ?? ScadCustomizer.humanizeName(param.name)
+        let label = fusionLabels[param.name]
+            ?? scadSource.map { ScadCustomizer.label(in: $0, for: param.name) }
+            ?? ScadCustomizer.humanizeName(param.name)
 
         switch param.kind {
         case .bool:
@@ -498,7 +510,22 @@ struct ParametricCustomizeView: View {
         loadingSource = true
         loadError = nil
         scadSource = nil
+        fusionParams = []
+        fusionLabels = [:]
         params = []
+        if activeInfo.modelType == "f3d" {
+            let parsed = FusionCustomizer.parse(activeInfo.fusionParameters)
+            if !parsed.isEmpty {
+                fusionParams = parsed
+                fusionLabels = Dictionary(uniqueKeysWithValues: parsed.map { ($0.name, Self.fusionLabel($0)) })
+                params = parsed.map(Self.fusionToScadParam)
+                loadingSource = false
+                return
+            }
+            loadingSource = false
+            loadError = "This parametric design uses MakerWorld's web customizer (\(activeInfo.modelType.uppercased()))."
+            return
+        }
         if activeInfo.modelType != "scad" {
             loadingSource = false
             loadError = "This parametric design uses MakerWorld's web customizer (\(activeInfo.modelType.uppercased()))."
@@ -516,18 +543,53 @@ struct ParametricCustomizeView: View {
         loadingSource = false
     }
 
+    private static func fusionToScadParam(_ fp: FusionCustomizer.Param) -> ScadCustomizer.Param {
+        let kind: ScadCustomizer.Param.Kind
+        if fp.hasSlider, let minV = fp.min, let maxV = fp.max {
+            kind = .slider(min: minV, max: maxV, step: fp.step ?? (fp.isInt ? 1.0 : 0.1), isInt: fp.isInt)
+        } else if fp.isString {
+            kind = .text(isQuoted: false, isFont: false, isColor: false)
+        } else {
+            kind = .number(isInt: fp.isInt)
+        }
+        return ScadCustomizer.Param(name: fp.name, value: fp.defaultValue, section: "Parameters", kind: kind)
+    }
+
+    private static func fusionLabel(_ fp: FusionCustomizer.Param) -> String {
+        let base = fp.comment.isEmpty ? ScadCustomizer.humanizeName(fp.name) : fp.comment
+        if !fp.unit.isEmpty, base.range(of: fp.unit, options: .caseInsensitive) == nil {
+            return "\(base) (\(fp.unit))"
+        }
+        return base
+    }
+
     private func generateAndLoad() {
-        guard let src = scadSource, !generating else { return }
+        guard !generating else { return }
+        let fusionMode = isFusionNative
+        if !fusionMode && scadSource == nil { return }
         generating = true
         renderError = nil
         statusText = "Submitting to MakerWorld…"
-        let updatedScad = ScadCustomizer.apply(src, params: params)
         let info = activeInfo
         let stem = activeInfo.modelName.isEmpty ? modelTitle : activeInfo.modelName
+        let fusionJSON = fusionMode
+            ? FusionCustomizer.toParametersJson(
+                params: fusionParams,
+                values: Dictionary(uniqueKeysWithValues: params.map { ($0.name, $0.value) })
+            )
+            : ""
+        let updatedScad = scadSource.map { ScadCustomizer.apply($0, params: params) } ?? ""
         Task {
             do {
-                let job = try await browser.customizer.render(scad: updatedScad, info: info) { msg in
-                    Task { @MainActor in statusText = msg }
+                let job: MakerworldRenderJob
+                if fusionMode {
+                    job = try await browser.customizer.renderFusion(parametersJson: fusionJSON, info: info) { msg in
+                        Task { @MainActor in statusText = msg }
+                    }
+                } else {
+                    job = try await browser.customizer.render(scad: updatedScad, info: info) { msg in
+                        Task { @MainActor in statusText = msg }
+                    }
                 }
                 await MainActor.run { statusText = "Downloading customized 3D mesh…" }
                 let localURL = try await browser.customizer.downloadResult(job: job, stem: stem)

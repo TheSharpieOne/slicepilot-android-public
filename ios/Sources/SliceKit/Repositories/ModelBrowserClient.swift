@@ -725,6 +725,7 @@ enum MakerworldAPI {
             let type = ModelBrowserHTTP.stringValue(f["modelType"]) ?? ""
             let unikey = ModelBrowserHTTP.stringValue(f["unikey"]) ?? ""
             if (type == "scad" || type == "f3d") && !unikey.isEmpty {
+                let fusion = f["fusionF3D"] as? [String: Any]
                 sourceFiles.append(ParametricSourceFile(
                     modelName: ModelBrowserHTTP.stringValue(f["modelName"]) ?? "",
                     modelFileName: ModelBrowserHTTP.stringValue(f["modelFileName"]) ?? "",
@@ -732,7 +733,9 @@ enum MakerworldAPI {
                     modelType: type,
                     modelUrl: ModelBrowserHTTP.stringValue(f["modelUrl"]) ?? "",
                     isProtected: (f["protected"] as? Bool) ?? false,
-                    dirName: ModelBrowserHTTP.stringValue(f["dirName"]) ?? ""
+                    dirName: ModelBrowserHTTP.stringValue(f["dirName"]) ?? "",
+                    fusionParameters: fusion.flatMap { ModelBrowserHTTP.stringValue($0["parameters"]) } ?? "",
+                    fusionId: fusion.flatMap { ModelBrowserHTTP.stringValue($0["fusionId"]) } ?? ""
                 ))
             }
         }
@@ -741,10 +744,20 @@ enum MakerworldAPI {
         let first = ordered[0]
         let site = "https://makerworld.com"
         let encName = ModelBrowserHTTP.urlEncode(first.modelName)
-        let protectedParam = first.isProtected ? "&protected=true" : ""
-        let customizerUrl = "\(site)/en/makerlab/parametricModelMaker?designId=\(designId)&modelName=\(encName)"
-            + (first.isProtected ? "&protected=true" : "&unikey=\(first.unikey)")
-        let mobileUrl = "\(site)/en/makerlab-app/parametricModelMaker/edit?designId=\(designId)&unikey=\(first.unikey)&local=en&source=model_page\(protectedParam)"
+        let modeSuffix: String
+        let custSuffix: String
+        if first.modelType == "f3d" {
+            modeSuffix = "&isFusion=true"
+            custSuffix = "&unikey=\(first.unikey)&isFusion=true"
+        } else if first.isProtected {
+            modeSuffix = "&protected=true"
+            custSuffix = "&protected=true"
+        } else {
+            modeSuffix = ""
+            custSuffix = "&unikey=\(first.unikey)"
+        }
+        let customizerUrl = "\(site)/en/makerlab/parametricModelMaker?designId=\(designId)&modelName=\(encName)\(custSuffix)"
+        let mobileUrl = "\(site)/en/makerlab-app/parametricModelMaker/edit?designId=\(designId)&unikey=\(first.unikey)&local=en&source=model_page\(modeSuffix)"
         return ParametricInfo(
             designId: designId,
             unikey: first.unikey,
@@ -756,6 +769,8 @@ enum MakerworldAPI {
             isProtected: first.isProtected,
             dirName: first.dirName,
             modelFileName: first.modelFileName,
+            fusionParameters: first.fusionParameters,
+            fusionId: first.fusionId,
             sourceFiles: ordered
         )
     }
