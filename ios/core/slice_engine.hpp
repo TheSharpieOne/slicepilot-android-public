@@ -130,6 +130,9 @@ void setModelTransform(float rotX,
 
 void setPartPoses(const float *poses, int rowCount);
 void setPartPosesWithScale(const float *poses, int rowCount);
+/// Whether the next slice may slide the whole model aside for the prime tower
+/// (`nativeSetAllowModelShift`): true only for a layout nobody placed by hand.
+void setAllowModelShift(bool allow);
 void setModelTransformWithScale(float rotX,
                                 float rotY,
                                 float rotZ,

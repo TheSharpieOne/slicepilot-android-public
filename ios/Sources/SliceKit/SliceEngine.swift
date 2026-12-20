@@ -343,6 +343,11 @@ public enum SliceEngine {
         }
     }
 
+    /// `NativeLib.nativeSetAllowModelShift`: true only for a layout nobody placed by hand.
+    public static func setAllowModelShift(_ allow: Bool) {
+        slicepilot.setAllowModelShift(allow)
+    }
+
     // MARK: - Text engraving / embossing (`NativeLib.kt` text externs)
 
     /// `NativeLib.fontPathFor`: absolute path of a bundled font (`Resources/fonts`), or "" when the

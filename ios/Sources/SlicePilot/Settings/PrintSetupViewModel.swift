@@ -112,6 +112,16 @@ final class PrintSetupViewModel: ObservableObject {
     @Published var mesh: MeshData?
     /// `partPoses` - one pose per part, or nil on a mesh too old to have a part table.
     @Published var partPoses: [ModelTransform]?
+    /// True once the user moved a piece themselves. An auto-arranged layout (load, Arrange, plate
+    /// switch) is ours to slide aside for the prime tower; a hand-placed one is not.
+    private var partsUserPlaced = false
+
+    /// Whether the slicer may slide the whole model to make room for the prime tower: only when
+    /// nobody placed it by hand - an auto-arranged piece layout, or one centred model.
+    var allowModelShift: Bool {
+        if let poses = partPoses, !poses.isEmpty { return !partsUserPlaced }
+        return abs(modelTransform.offsetX) < 1e-3 && abs(modelTransform.offsetY) < 1e-3
+    }
     /// `selectedPart` - the part the full-screen pose sheet edits.
     @Published var selectedPart: Int = 0
     /// `partsSkipped` - parts the model contains but this print leaves off.
@@ -266,6 +276,7 @@ final class PrintSetupViewModel: ObservableObject {
                 self.selectedPlateIndex = nil
                 let vol = Self.printVolume(for: self.config.printer ?? "")
                     ?? PrintVolume(width: 256, depth: 256, height: 256)
+                self.partsUserPlaced = false
                 if let nextMesh, nextMesh.partsForRendering.count > 1 {
                     self.partPoses = PartPlacement.defaultPoses(nextMesh, plateW: vol.width, plateH: vol.depth)
                 } else {
@@ -770,7 +781,7 @@ final class PrintSetupViewModel: ObservableObject {
             guard let poses = partPoses, poses.count == parts.count, parts.count > 1 else { return nil }
             return poses
         }()
-        let allowModelShift = placedPoses == nil && abs(t.offsetX) < 1e-3 && abs(t.offsetY) < 1e-3
+        let allowModelShift = self.allowModelShift
         let modelW: Float
         let modelD: Float
         let modelH: Float
@@ -778,12 +789,13 @@ final class PrintSetupViewModel: ObservableObject {
         let offsetY: Float
         if let placedPoses {
             let included = parts.indices.map { !partsSkipped.contains($0) }
-            let fp = PartPlacement.unionFootprint(parts, placedPoses, included: included)
-            modelW = fp.width
-            modelD = fp.depth
+            guard let b = PartPlacement.unionBounds(parts, placedPoses, included: included) else { return nil }
+            modelW = b.maxX - b.minX
+            modelD = b.maxY - b.minY
             modelH = PartPlacement.printedHeightMm(parts, placedPoses, skipped: partsSkipped)
-            offsetX = 0
-            offsetY = 0
+            // The layout is not centred on the plate in general; the check needs where it sits.
+            offsetX = (b.minX + b.maxX) / 2
+            offsetY = (b.minY + b.maxY) / 2
         } else {
             let ext = t.extents((mesh.maxX - mesh.minX) / 2, (mesh.maxY - mesh.minY) / 2, (mesh.maxZ - mesh.minZ) / 2)
             modelW = ext[0] * 2
@@ -918,6 +930,7 @@ final class PrintSetupViewModel: ObservableObject {
         guard let mesh, mesh.parts.count >= 2 else { return }
         let existing = partPoses.flatMap { $0.count == mesh.parts.count ? $0 : nil }
         let active = Set(mesh.parts.indices.filter { !partsSkipped.contains($0) })
+        partsUserPlaced = false
         if !active.isEmpty && active.count < mesh.parts.count {
             partPoses = PartPlacement.packedSubsetPoses(mesh.parts, includedIndices: active, plateW: plateW, plateH: plateH, currentPoses: existing)
                 ?? PartPlacement.centerPartsOnPlate(mesh.parts, includedIndices: active, plateW: plateW, plateH: plateH, currentPoses: existing)
@@ -942,6 +955,7 @@ final class PrintSetupViewModel: ObservableObject {
         partsSkipped = Set(mesh.parts.indices.filter { !plate.partIndices.contains($0) })
         selectedPart = plate.partIndices.min() ?? 0
         let existing = partPoses.flatMap { $0.count == mesh.parts.count ? $0 : nil }
+        partsUserPlaced = false
         partPoses = PartPlacement.centerPartsOnPlate(
             mesh.parts,
             includedIndices: plate.partIndices,
@@ -1023,6 +1037,9 @@ final class PrintSetupViewModel: ObservableObject {
         guard var poses = partPoses ?? mesh.map({ Self.defaultPoses(for: $0, plateW: 256, plateH: 256) }),
               poses.indices.contains(index)
         else { return }
+        if poses[index].offsetX != pose.offsetX || poses[index].offsetY != pose.offsetY {
+            partsUserPlaced = true
+        }
         poses[index] = pose
         partPoses = poses
     }
@@ -1052,6 +1069,7 @@ final class PrintSetupViewModel: ObservableObject {
     /// `clearPartPoses()` (AppViewModel.kt:463)
     func clearPartPoses() {
         partPoses = nil
+        partsUserPlaced = false
         partsSkipped = []
         selectedPart = 0
     }

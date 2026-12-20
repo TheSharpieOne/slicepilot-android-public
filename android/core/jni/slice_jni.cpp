@@ -142,6 +142,9 @@ constexpr int kPartPoseRowSize = 12;
 // the parser named, so the list is either complete or absent - see nativeSetPartPoses.
 constexpr size_t kMaxPartPoses = 512;
 std::vector<PartPose> g_part_poses;
+// Set by nativeSetAllowModelShift: the app allows the slicer to slide the whole model aside
+// for the prime tower only when nobody placed it by hand.
+bool g_allow_model_shift = false;
 
 constexpr size_t kMaxTextModifiers = 64;
 std::vector<slicepilot::TextModifierSpec> g_text_modifiers;
@@ -1475,6 +1478,7 @@ void run_slice(std::string model_path, DynamicPrintConfig config, std::string ov
             std::lock_guard<std::mutex> lock(g_state.mutex);
             text_modifiers = g_text_modifiers;
         }
+        const size_t n_objects_before_poses = model.objects.size();
         apply_model_transform(model, bedCenter, text_modifiers);
         {
             const auto *pip = config.option<ConfigOptionBool>("purge_in_prime_tower", false);
@@ -1492,10 +1496,14 @@ void run_slice(std::string model_path, DynamicPrintConfig config, std::string ov
                  ef ? ef->value : -1.0, es ? es->value : -1.0, lh ? lh->value : -1.0,
                  (fm && !fm->values.empty()) ? fm->values.front() : -1.0);
         }
+        // Poses that do not match the model fall back to the single transform, so a dragged
+        // transform still pins the model in that case.
+        const bool poses_applied = !g_part_poses.empty() && g_part_poses.size() == n_objects_before_poses;
         const bool allow_model_shift =
-            g_part_poses.empty() &&
-            std::abs(g_model_transform.offsetX) < 1e-3 &&
-            std::abs(g_model_transform.offsetY) < 1e-3;
+            g_allow_model_shift &&
+            (poses_applied ||
+             (std::abs(g_model_transform.offsetX) < 1e-3 &&
+              std::abs(g_model_transform.offsetY) < 1e-3));
         place_wipe_tower_on_bed(config, model, allow_model_shift);
 
         {
@@ -2180,6 +2188,15 @@ Java_world_yemyat_slicepilot_NativeLib_nativeSetPartPoses(JNIEnv *env, jclass, j
         g_part_poses.swap(parsed);
     }
     LOGI("Part poses set: %zu pieces", g_part_poses.size());
+}
+
+JNIEXPORT void JNICALL
+Java_world_yemyat_slicepilot_NativeLib_nativeSetAllowModelShift(JNIEnv *, jclass, jboolean allow) {
+    {
+        std::lock_guard<std::mutex> lock(g_state.mutex);
+        g_allow_model_shift = allow == JNI_TRUE;
+    }
+    LOGI("Allow model shift for prime tower: %d", g_allow_model_shift ? 1 : 0);
 }
 
 // Configure text engraving/embossing modifiers applied during the next slice.

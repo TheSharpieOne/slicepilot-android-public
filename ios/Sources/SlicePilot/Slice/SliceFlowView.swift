@@ -123,6 +123,7 @@ final class SliceFlowViewModel: ObservableObject {
         modelTransform: ModelTransform,
         partPoseRows: [Float]?,
         partCount: Int,
+        allowModelShift: Bool = false,
         gcodeHistory: GcodeHistoryStore? = nil
     ) {
         savedToHistory = false
@@ -135,6 +136,7 @@ final class SliceFlowViewModel: ObservableObject {
         } else {
             SliceEngine.setPartPoses([], rowCount: 0)
         }
+        SliceEngine.setAllowModelShift(allowModelShift)
 
         let modelStem = URL(fileURLWithPath: modelPath).deletingPathExtension().lastPathComponent
         let outURL = FileManager.default.temporaryDirectory

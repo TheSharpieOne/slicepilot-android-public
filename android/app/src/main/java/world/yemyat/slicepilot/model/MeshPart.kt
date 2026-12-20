@@ -382,7 +382,20 @@ object PartPlacement {
         poses: List<ModelTransform>,
         included: List<Boolean> = emptyList(),
     ): Pair<Float, Float> {
-        if (parts.isEmpty()) return 0f to 0f
+        val b = unionBounds(parts, poses, included) ?: return 0f to 0f
+        return (b[2] - b[0]) to (b[3] - b[1])
+    }
+
+    /**
+     * `[minX, minY, maxX, maxY]` (mm, relative to the plate centre) the included pieces cover
+     * in [poses], or null when no piece is included.
+     */
+    fun unionBounds(
+        parts: List<MeshPart>,
+        poses: List<ModelTransform>,
+        included: List<Boolean> = emptyList(),
+    ): FloatArray? {
+        if (parts.isEmpty()) return null
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE
@@ -402,8 +415,8 @@ object PartPlacement {
             maxY = max(maxY, y + ext[1])
             seen = true
         }
-        if (!seen) return 0f to 0f
-        return (maxX - minX) to (maxY - minY)
+        if (!seen) return null
+        return floatArrayOf(minX, minY, maxX, maxY)
     }
 
     /**

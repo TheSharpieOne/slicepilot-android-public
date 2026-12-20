@@ -196,6 +196,18 @@ class MeshPartTest {
     }
 
     @Test
+    fun unionBoundsReportsWhereAnOffCentreLayoutSits() {
+        // Two 10 mm cubes centred at x=0 and x=50: the layout spans -5..55, centred at 25,
+        // which is what the prime-tower check needs instead of assuming the plate centre.
+        val two = meshOf("a", "b")
+        val poses = listOf(ModelTransform(), ModelTransform(offsetX = 50f))
+        val b = PartPlacement.unionBounds(two.parts, poses)
+        assertNotNull(b)
+        assertArrayEquals(floatArrayOf(-5f, -5f, 55f, 5f), b, 0.01f)
+        assertNull(PartPlacement.unionBounds(two.parts, poses, listOf(false, false)))
+    }
+
+    @Test
     fun fitsChecksPlateWidthDepthAndHeight() {
         val two = meshOf("a", "b")
         val poses = listOf(ModelTransform(), ModelTransform())

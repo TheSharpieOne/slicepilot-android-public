@@ -435,7 +435,18 @@ public enum PartPlacement {
         _ poses: [ModelTransform],
         included: [Bool] = []
     ) -> (width: Float, depth: Float) {
-        guard !parts.isEmpty else { return (0, 0) }
+        guard let b = unionBounds(parts, poses, included: included) else { return (0, 0) }
+        return (b.maxX - b.minX, b.maxY - b.minY)
+    }
+
+    /// The box (mm, relative to the plate centre) the included pieces cover in `poses`, or nil
+    /// when no piece is included. `PartPlacement.unionBounds` in `MeshPart.kt`.
+    public static func unionBounds(
+        _ parts: [MeshPart],
+        _ poses: [ModelTransform],
+        included: [Bool] = []
+    ) -> (minX: Float, minY: Float, maxX: Float, maxY: Float)? {
+        guard !parts.isEmpty else { return nil }
         var minX = Float.greatestFiniteMagnitude
         var minY = Float.greatestFiniteMagnitude
         var maxX = -Float.greatestFiniteMagnitude
@@ -453,8 +464,8 @@ public enum PartPlacement {
             maxY = max(maxY, y + ext[1])
             seen = true
         }
-        guard seen else { return (0, 0) }
-        return (maxX - minX, maxY - minY)
+        guard seen else { return nil }
+        return (minX, minY, maxX, maxY)
     }
 
     /// Full height (mm) the printed pieces reach in `poses`. `MeshPart.kt:239`.

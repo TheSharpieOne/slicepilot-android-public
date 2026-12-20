@@ -133,6 +133,9 @@ struct PartPose {
 constexpr int kPartPoseRowSize = 9;  // [rotX, rotY, rotZ, mirrorX, mirrorY, mirrorZ, offsetX, offsetY, print]
 constexpr size_t kMaxPartPoses = 512;
 std::vector<PartPose> g_part_poses;
+// Set by setAllowModelShift: the app allows the slicer to slide the whole model aside for the
+// prime tower only when nobody placed it by hand.
+bool g_allow_model_shift = false;
 
 // Text stamps attached to the model on the next slice (`g_text_modifiers` in slice_jni.cpp),
 // guarded by g_state.mutex.
@@ -1262,6 +1265,7 @@ void run_slice_worker(std::string model_path, DynamicPrintConfig config, std::st
             std::lock_guard<std::mutex> lock(g_state.mutex);
             text_modifiers = g_text_modifiers;
         }
+        const size_t n_objects_before_poses = model.objects.size();
         apply_model_transform(model, bedCenter, text_modifiers);
         {
             const auto *pip = config.option<ConfigOptionBool>("purge_in_prime_tower", false);
@@ -1282,10 +1286,15 @@ void run_slice_worker(std::string model_path, DynamicPrintConfig config, std::st
         bool allow_model_shift = false;
         {
             std::lock_guard<std::mutex> lock(g_state.mutex);
+            // Poses that do not match the model fall back to the single transform, so a
+            // dragged transform still pins the model in that case.
+            const bool poses_applied =
+                !g_part_poses.empty() && g_part_poses.size() == n_objects_before_poses;
             allow_model_shift =
-                g_part_poses.empty() &&
-                std::abs(g_model_transform.offsetX) < 1e-3 &&
-                std::abs(g_model_transform.offsetY) < 1e-3;
+                g_allow_model_shift &&
+                (poses_applied ||
+                 (std::abs(g_model_transform.offsetX) < 1e-3 &&
+                  std::abs(g_model_transform.offsetY) < 1e-3));
         }
         place_wipe_tower_on_bed(config, model, allow_model_shift);
 
@@ -1967,6 +1976,11 @@ void setPartPosesWithScale(const float *poses, int rowCount) {
     }
     std::lock_guard<std::mutex> lock(g_state.mutex);
     g_part_poses.swap(parsed);
+}
+
+void setAllowModelShift(bool allow) {
+    std::lock_guard<std::mutex> lock(g_state.mutex);
+    g_allow_model_shift = allow;
 }
 
 void clearTextModifiers() {

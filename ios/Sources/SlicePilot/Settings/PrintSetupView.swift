@@ -929,6 +929,7 @@ struct PrintSetupView: View {
             modelTransform: vm.modelTransform,
             partPoseRows: partRows,
             partCount: vm.mesh?.partsForRendering.count ?? 0,
+            allowModelShift: vm.allowModelShift,
             gcodeHistory: gcodeHistory
         )
         showSliceFlow = true

@@ -342,6 +342,20 @@ class AppViewModel(
     val partPoses: StateFlow<List<world.yemyat.slicepilot.preview.ModelTransform>?> =
         _partPoses.asStateFlow()
 
+    // True once the user moved a piece themselves. An auto-arranged layout (load, Arrange,
+    // plate switch) is ours to slide aside for the prime tower; a hand-placed one is not.
+    private var partsUserPlaced = false
+
+    /**
+     * Whether the slicer may slide the whole model to make room for the prime tower: only when
+     * nobody placed it by hand - an auto-arranged piece layout, or one centred model.
+     */
+    private fun allowModelShift(): Boolean {
+        if (!_partPoses.value.isNullOrEmpty()) return !partsUserPlaced
+        val t = _modelTransform.value
+        return kotlin.math.abs(t.offsetX) < 1e-3f && kotlin.math.abs(t.offsetY) < 1e-3f
+    }
+
     /** Pieces left off the plate. Empty means every piece prints (the pre-parts behaviour). */
     private val _partsSkipped = MutableStateFlow<Set<Int>>(emptySet())
     val partsSkipped: StateFlow<Set<Int>> = _partsSkipped.asStateFlow()
@@ -608,6 +622,7 @@ class AppViewModel(
         _selectedPlateIndex.value = plateIndex
         _partsSkipped.value = mesh.parts.indices.filterTo(HashSet()) { it !in plate.partIndices }
         _selectedPart.value = plate.partIndices.minOrNull() ?: 0
+        partsUserPlaced = false
         _partPoses.value =
             world.yemyat.slicepilot.model.PartPlacement.centerPartsOnPlate(
                 parts = mesh.parts,
@@ -633,6 +648,7 @@ class AppViewModel(
     ) {
         val mesh = _mesh.value ?: return
         if (mesh.parts.size < 2) return
+        partsUserPlaced = false
         val existing = _partPoses.value?.takeIf { it.size == mesh.parts.size }
         val active = mesh.parts.indices.filterTo(HashSet()) { it !in _partsSkipped.value }
         _partPoses.value =
@@ -659,6 +675,8 @@ class AppViewModel(
     ) {
         val current = _partPoses.value ?: return
         if (index !in current.indices) return
+        val was = current[index]
+        if (was.offsetX != pose.offsetX || was.offsetY != pose.offsetY) partsUserPlaced = true
         _partPoses.value = current.toMutableList().also { it[index] = pose }
     }
 
@@ -691,6 +709,7 @@ class AppViewModel(
     /** Drop the per-piece layout while preserving any multi-plate definitions for the current file. */
     fun clearPartPoses() {
         _partPoses.value = null
+        partsUserPlaced = false
         _partsSkipped.value = emptySet()
         _selectedPart.value = 0
         _selectedPlateIndex.value = null
@@ -3547,6 +3566,7 @@ class AppViewModel(
             _partsSkipped.value = currentMesh.parts.indices.filterTo(HashSet()) { it !in targetPlate.partIndices }
             _selectedPart.value = targetPlate.partIndices.minOrNull() ?: 0
             _partPoses.value = null
+            partsUserPlaced = false
             _gcodePreview.value = null
             _gcodeStats.value = null
             gcodePath = null
@@ -4844,11 +4864,7 @@ class AppViewModel(
             val set = flushSwapSet() ?: return@withContext PrimeTowerFit(PrimeTowerFitStatus.Ok)
             val cfg = _config.value
             val t = _modelTransform.value
-            val hasCustomPoses = !_partPoses.value.isNullOrEmpty()
-            val allowModelShift =
-                !hasCustomPoses &&
-                    kotlin.math.abs(t.offsetX) < 1e-3f &&
-                    kotlin.math.abs(t.offsetY) < 1e-3f
+            val allowModelShift = allowModelShift()
 
             // Compute rotated + scaled AABB of the 8 mesh corners (matches slice_jni transform order).
             val hx = (meshData.maxX - meshData.minX) * 0.5f * t.scaleX
@@ -4874,9 +4890,28 @@ class AppViewModel(
                 if (y < minY) minY = y; if (y > maxY) maxY = y
                 if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
             }
-            val modelW = (maxX - minX).toFloat()
-            val modelD = (maxY - minY).toFloat()
-            val modelH = (maxZ - minZ).toFloat()
+            var modelW = (maxX - minX).toFloat()
+            var modelD = (maxY - minY).toFloat()
+            var modelH = (maxZ - minZ).toFloat()
+            var modelOffsetX = t.offsetX
+            var modelOffsetY = t.offsetY
+            // A piece layout replaces the single transform in the slicer, so measure that layout.
+            val poses = _partPoses.value?.takeIf { it.size == meshData.parts.size && it.size > 1 }
+            if (poses != null) {
+                val included = List(meshData.parts.size) { it !in _partsSkipped.value }
+                val b =
+                    world.yemyat.slicepilot.model.PartPlacement.unionBounds(meshData.parts, poses, included)
+                        ?: return@withContext null
+                modelW = b[2] - b[0]
+                modelD = b[3] - b[1]
+                modelOffsetX = (b[0] + b[2]) * 0.5f
+                modelOffsetY = (b[1] + b[3]) * 0.5f
+                modelH = world.yemyat.slicepilot.model.PartPlacement.printedHeightMm(
+                    meshData.parts,
+                    poses,
+                    _partsSkipped.value,
+                )
+            }
 
             val process = _setupProcess.value ?: printSetupProcess(tier = _setupQuality.value).orEmpty()
             val overrides =
@@ -4908,8 +4943,8 @@ class AppViewModel(
                         modelW = modelW,
                         modelD = modelD,
                         modelH = modelH,
-                        modelOffsetX = t.offsetX,
-                        modelOffsetY = t.offsetY,
+                        modelOffsetX = modelOffsetX,
+                        modelOffsetY = modelOffsetY,
                         allowModelShift = allowModelShift,
                     )
                 }.getOrNull() ?: return@withContext null
@@ -5621,6 +5656,7 @@ class AppViewModel(
                     ),
                 partPoseRows = partPoseRows(),
                 partPoseCount = _partPoses.value?.size ?: 0,
+                allowModelShift = allowModelShift(),
                 textModifiers =
                     PackedTextModifiers.from(_textStamps.value) { fontId ->
                         NativeLib.fontPathFor(fontId)

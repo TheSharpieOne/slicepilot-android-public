@@ -92,6 +92,7 @@ class SliceForegroundService : Service() {
         // transform above places the whole model, as before pieces existed.
         const val EXTRA_PART_POSE_ROWS = "part_pose_rows"
         const val EXTRA_PART_POSE_COUNT = "part_pose_count"
+        const val EXTRA_ALLOW_MODEL_SHIFT = "allow_model_shift"
 
         // Text engraving/embossing modifiers applied during slicing.
         const val EXTRA_TEXT_PART_INDICES = "text_part_indices"
@@ -128,6 +129,7 @@ class SliceForegroundService : Service() {
             transform: SliceTransform,
             partPoseRows: FloatArray? = null,
             partPoseCount: Int = 0,
+            allowModelShift: Boolean = false,
             textModifiers: world.yemyat.slicepilot.model.PackedTextModifiers? = null,
         ) {
             val resolvedFilaments =
@@ -160,6 +162,7 @@ class SliceForegroundService : Service() {
                     putExtra(EXTRA_SCALE_Z, transform.scaleZ)
                     putExtra(EXTRA_PART_POSE_ROWS, partPoseRows)
                     putExtra(EXTRA_PART_POSE_COUNT, partPoseCount)
+                    putExtra(EXTRA_ALLOW_MODEL_SHIFT, allowModelShift)
                     if (textModifiers != null && textModifiers.count > 0) {
                         putExtra(EXTRA_TEXT_PART_INDICES, textModifiers.partIndices)
                         putExtra(EXTRA_TEXT_STRINGS, textModifiers.texts)
@@ -378,6 +381,7 @@ class SliceForegroundService : Service() {
         // single-transform placement of every file the app has no per-piece data for.
         val partPoseRows = intent.getFloatArrayExtra(EXTRA_PART_POSE_ROWS)
         val partPoseCount = intent.getIntExtra(EXTRA_PART_POSE_COUNT, 0)
+        val allowModelShift = intent.getBooleanExtra(EXTRA_ALLOW_MODEL_SHIFT, false)
         val textPartIndices = intent.getIntArrayExtra(EXTRA_TEXT_PART_INDICES)
         val textStrings = intent.getStringArrayExtra(EXTRA_TEXT_STRINGS)
         val textFontPaths = intent.getStringArrayExtra(EXTRA_TEXT_FONT_PATHS)
@@ -441,6 +445,7 @@ class SliceForegroundService : Service() {
                     transform.scaleZ,
                 )
                 NativeLib.nativeSetPartPoses(partPoseRows, partPoseCount)
+                NativeLib.nativeSetAllowModelShift(allowModelShift)
                 NativeLib.nativeSetTextModifiers(
                     textPartIndices,
                     textStrings,

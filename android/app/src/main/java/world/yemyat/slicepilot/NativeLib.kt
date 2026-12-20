@@ -258,6 +258,13 @@ object NativeLib {
         rowCount: Int,
     )
 
+    /**
+     * Whether the next slice may slide the whole model aside to make room for the prime tower.
+     * The app passes true only for a layout nobody placed by hand (auto-arranged pieces, or a
+     * centred model); otherwise the tower has to fit around the model where it is.
+     */
+    external fun nativeSetAllowModelShift(allow: Boolean)
+
     external fun nativeSetTextModifiers(
         partIndices: IntArray?,
         texts: Array<String>?,
