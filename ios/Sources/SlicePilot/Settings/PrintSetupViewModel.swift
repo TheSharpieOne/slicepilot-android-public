@@ -759,6 +759,59 @@ final class PrintSetupViewModel: ObservableObject {
         }.value
     }
 
+    /// Lightweight pre-slice estimate of whether the prime tower fits beside the placed model
+    /// (runs in < 1 ms without re-parsing the 3MF). Returns nil when presets or mesh are unavailable.
+    func checkPrimeTowerFit() async -> SliceEngine.PrimeTowerFit? {
+        guard let mesh else { return nil }
+        guard let set = flushSwapSet() else { return SliceEngine.PrimeTowerFit(status: .ok) }
+        let t = modelTransform
+        let parts = mesh.partsForRendering
+        let placedPoses: [ModelTransform]? = {
+            guard let poses = partPoses, poses.count == parts.count, parts.count > 1 else { return nil }
+            return poses
+        }()
+        let allowModelShift = placedPoses == nil && abs(t.offsetX) < 1e-3 && abs(t.offsetY) < 1e-3
+        let modelW: Float
+        let modelD: Float
+        let modelH: Float
+        let offsetX: Float
+        let offsetY: Float
+        if let placedPoses {
+            let included = parts.indices.map { !partsSkipped.contains($0) }
+            let fp = PartPlacement.unionFootprint(parts, placedPoses, included: included)
+            modelW = fp.width
+            modelD = fp.depth
+            modelH = PartPlacement.printedHeightMm(parts, placedPoses, skipped: partsSkipped)
+            offsetX = 0
+            offsetY = 0
+        } else {
+            let ext = t.extents((mesh.maxX - mesh.minX) / 2, (mesh.maxY - mesh.minY) / 2, (mesh.maxZ - mesh.minZ) / 2)
+            modelW = ext[0] * 2
+            modelD = ext[1] * 2
+            modelH = ext[2] * 2
+            offsetX = t.offsetX
+            offsetY = t.offsetY
+        }
+        let process = setupProcess ?? printSetupProcess(tier: setupQuality) ?? ""
+        let overrides = buildSliceOverridesIni(printerName: set.printer)
+
+        return await Task.detached(priority: .userInitiated) {
+            SliceEngine.checkPrimeTowerFit(
+                printerName: set.printer,
+                filamentNames: set.presets,
+                processName: process,
+                overridesIni: overrides,
+                multiColour: true,
+                modelW: modelW,
+                modelD: modelD,
+                modelH: modelH,
+                modelOffsetX: offsetX,
+                modelOffsetY: offsetY,
+                allowModelShift: allowModelShift
+            )
+        }.value
+    }
+
     /// The `filament_colour` entries `buildSliceOverridesIni` writes for a swapping slice, in tool
     /// order: the flush editor keys its pairs by these. Nil for a one-filament slice, or a support
     /// slice with no colour for either spool (the slice writes none and the presets' colours apply).

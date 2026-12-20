@@ -114,6 +114,67 @@ public enum SliceEngine {
         return (0..<n).map { r in (0..<n).map { c in Int(flat[r * n + c].rounded()) } }
     }
 
+    public enum PrimeTowerFitStatus: Int, Sendable, Equatable {
+        case ok = 0
+        case willShift = 1
+        case noRoom = 2
+    }
+
+    public struct PrimeTowerFit: Sendable, Equatable {
+        public let status: PrimeTowerFitStatus
+        public let shiftDx: Float
+        public let shiftDy: Float
+        public let towerW: Float
+        public let towerD: Float
+
+        public init(status: PrimeTowerFitStatus, shiftDx: Float = 0, shiftDy: Float = 0, towerW: Float = 0, towerD: Float = 0) {
+            self.status = status
+            self.shiftDx = shiftDx
+            self.shiftDy = shiftDy
+            self.towerW = towerW
+            self.towerD = towerD
+        }
+    }
+
+    /// Lightweight pre-slice estimate of whether the prime tower fits beside the placed model
+    /// (no 3MF reload). Returns nil if presets cannot be resolved.
+    public static func checkPrimeTowerFit(
+        printerName: String,
+        filamentNames: [String],
+        processName: String,
+        overridesIni: String,
+        multiColour: Bool,
+        modelW: Float,
+        modelD: Float,
+        modelH: Float,
+        modelOffsetX: Float,
+        modelOffsetY: Float,
+        allowModelShift: Bool
+    ) -> PrimeTowerFit? {
+        let names = filamentNames.joined(separator: "\n")
+        let raw: [Float] = printerName.withCString { pn in
+            names.withCString { fnStr in
+                processName.withCString { proc in
+                    overridesIni.withCString { ov in
+                        Array(slicepilot.checkPrimeTowerFit(
+                            std.string(pn),
+                            std.string(fnStr),
+                            std.string(proc),
+                            std.string(ov),
+                            multiColour,
+                            modelW, modelD, modelH,
+                            modelOffsetX, modelOffsetY,
+                            allowModelShift
+                        ))
+                    }
+                }
+            }
+        }
+        guard raw.count >= 5 else { return nil }
+        let status = PrimeTowerFitStatus(rawValue: Int(raw[0])) ?? .ok
+        return PrimeTowerFit(status: status, shiftDx: raw[1], shiftDy: raw[2], towerW: raw[3], towerD: raw[4])
+    }
+
     /// Parse a local STL or 3MF file via the native streaming preview parser (`preview_parse.cpp`).
     public static func parsePreview(path: String, targetTriangles: Int = 150_000) -> MeshData? {
         let result = path.withCString {

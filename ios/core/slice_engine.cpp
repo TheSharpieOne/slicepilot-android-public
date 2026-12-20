@@ -1795,6 +1795,86 @@ std::vector<float> computeFlushMatrix(const std::string &printerName,
     return block;
 }
 
+std::vector<float> checkPrimeTowerFit(const std::string &printerName,
+                                      const std::string &filamentNamesNl,
+                                      const std::string &processName,
+                                      const std::string &overridesIni,
+                                      bool multiColour,
+                                      float modelW,
+                                      float modelD,
+                                      float modelH,
+                                      float modelOffsetX,
+                                      float modelOffsetY,
+                                      bool allowModelShift) {
+    std::vector<std::string> requested;
+    size_t pos = 0;
+    while (pos <= filamentNamesNl.size()) {
+        const size_t nl = filamentNamesNl.find('\n', pos);
+        const size_t stop = nl == std::string::npos ? filamentNamesNl.size() : nl;
+        if (stop > pos) requested.push_back(filamentNamesNl.substr(pos, stop - pos));
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    if (!multiColour || requested.size() < 2 || modelW <= 0.0f || modelD <= 0.0f) {
+        return {0.f, 0.f, 0.f, 0.f, 0.f};
+    }
+
+    DynamicPrintConfig config;
+    size_t heads = 1;
+    size_t n_active = requested.size();
+    {
+        std::lock_guard<std::mutex> lock(g_preset_mutex);
+        if (!g_preset_bundle) return {};
+        try {
+            if (!g_preset_bundle->printers.select_preset_by_name(printerName, true)) return {};
+            if (!processName.empty()) g_preset_bundle->prints.select_preset_by_name(processName, true);
+            if (!g_preset_bundle->filaments.select_preset_by_name(requested[0], true)) return {};
+            const std::string primary = g_preset_bundle->filaments.get_selected_preset_name();
+            std::vector<std::string> resolved;
+            for (const std::string &req : requested) {
+                resolved.push_back(req != primary && g_preset_bundle->filaments.select_preset_by_name(req, true)
+                                       ? g_preset_bundle->filaments.get_selected_preset_name()
+                                       : primary);
+            }
+            g_preset_bundle->filaments.select_preset_by_name(primary, true);
+            const auto *nozzles = g_preset_bundle->printers.get_edited_preset().config
+                .option<ConfigOptionFloats>("nozzle_diameter", false);
+            heads = nozzles ? std::max<size_t>(1, nozzles->values.size()) : 1;
+            while (resolved.size() < heads) resolved.push_back(primary);
+            n_active = resolved.size();
+            g_preset_bundle->filament_presets = std::move(resolved);
+            config = g_preset_bundle->full_config();
+        } catch (const std::exception &e) {
+            SLICE_LOGE("checkPrimeTowerFit presets failed: %s", e.what());
+            return {};
+        }
+    }
+
+    if (!overridesIni.empty()) {
+        try {
+            config.load_from_ini_string(overridesIni, ForwardCompatibilitySubstitutionRule::EnableSilent);
+        } catch (const std::exception &e) {
+            SLICE_LOGE("checkPrimeTowerFit overrides failed: %s", e.what());
+        }
+    }
+    bool complete = true;
+    std::vector<double> flush = compute_flush_matrix(config, n_active, heads, complete);
+    if (!flush.empty()) {
+        apply_user_flush_cells(overridesIni, n_active, heads, flush);
+        config.set_key_value("flush_volumes_matrix", new ConfigOptionFloats(flush));
+    }
+
+    const SlicePilotTowerFitResult res = slicepilot_check_prime_tower_fit(
+        config, requested.size(), modelW, modelD, modelH, modelOffsetX, modelOffsetY, allowModelShift);
+    return {
+        static_cast<float>(static_cast<int>(res.status)),
+        static_cast<float>(res.shift_dx),
+        static_cast<float>(res.shift_dy),
+        static_cast<float>(res.tower_w),
+        static_cast<float>(res.tower_d),
+    };
+}
+
 void cancel() {
     g_state.cancel_requested.store(true, std::memory_order_release);
     std::lock_guard<std::mutex> lock(g_state.mutex);

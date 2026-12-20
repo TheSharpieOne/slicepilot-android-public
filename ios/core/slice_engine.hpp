@@ -101,6 +101,21 @@ std::vector<float> computeFlushMatrix(const std::string &printerName,
                                       const std::string &filamentNamesNl,
                                       const std::string &coloursNl);
 
+/// Lightweight pre-slice estimate of whether the prime tower fits beside the placed model
+/// (no 3MF reload). Returns 5 floats: `[status (0=ok, 1=will_shift, 2=no_room), shiftDx,
+/// shiftDy, towerW, towerD]`; empty on preset failure.
+std::vector<float> checkPrimeTowerFit(const std::string &printerName,
+                                      const std::string &filamentNamesNl,
+                                      const std::string &processName,
+                                      const std::string &overridesIni,
+                                      bool multiColour,
+                                      float modelW,
+                                      float modelD,
+                                      float modelH,
+                                      float modelOffsetX,
+                                      float modelOffsetY,
+                                      bool allowModelShift);
+
 void cancel();
 bool isRunning();
 

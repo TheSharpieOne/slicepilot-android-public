@@ -4834,6 +4834,102 @@ class AppViewModel(
         }
 
     /**
+     * Lightweight pre-slice estimate of whether the prime tower fits beside the placed model
+     * (runs in < 1 ms without re-parsing the 3MF). Returns null when presets or mesh are unavailable.
+     */
+    suspend fun checkPrimeTowerFit(): PrimeTowerFit? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val meshData = _mesh.value ?: return@withContext null
+            if (!meshData.hasFiniteBounds) return@withContext null
+            val set = flushSwapSet() ?: return@withContext PrimeTowerFit(PrimeTowerFitStatus.Ok)
+            val cfg = _config.value
+            val t = _modelTransform.value
+            val hasCustomPoses = !_partPoses.value.isNullOrEmpty()
+            val allowModelShift =
+                !hasCustomPoses &&
+                    kotlin.math.abs(t.offsetX) < 1e-3f &&
+                    kotlin.math.abs(t.offsetY) < 1e-3f
+
+            // Compute rotated + scaled AABB of the 8 mesh corners (matches slice_jni transform order).
+            val hx = (meshData.maxX - meshData.minX) * 0.5f * t.scaleX
+            val hy = (meshData.maxY - meshData.minY) * 0.5f * t.scaleY
+            val hz = (meshData.maxZ - meshData.minZ) * 0.5f * t.scaleZ
+            val rx = Math.toRadians(t.rotX.toDouble())
+            val ry = Math.toRadians(t.rotY.toDouble())
+            val rz = Math.toRadians(t.rotZ.toDouble())
+            val cx = kotlin.math.cos(rx); val sx = kotlin.math.sin(rx)
+            val cy = kotlin.math.cos(ry); val sy = kotlin.math.sin(ry)
+            val cz = kotlin.math.cos(rz); val sz = kotlin.math.sin(rz)
+            var minX = Double.POSITIVE_INFINITY; var maxX = Double.NEGATIVE_INFINITY
+            var minY = Double.POSITIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
+            var minZ = Double.POSITIVE_INFINITY; var maxZ = Double.NEGATIVE_INFINITY
+            for (ix in intArrayOf(-1, 1)) for (iy in intArrayOf(-1, 1)) for (iz in intArrayOf(-1, 1)) {
+                var x = ix * hx.toDouble()
+                var y = iy * hy.toDouble()
+                var z = iz * hz.toDouble()
+                val y1 = y * cx - z * sx; val z1 = y * sx + z * cx; y = y1; z = z1
+                val x2 = x * cy + z * sy; val z2 = -x * sy + z * cy; x = x2; z = z2
+                val x3 = x * cz - y * sz; val y3 = x * sz + y * cz; x = x3; y = y3
+                if (x < minX) minX = x; if (x > maxX) maxX = x
+                if (y < minY) minY = y; if (y > maxY) maxY = y
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+            }
+            val modelW = (maxX - minX).toFloat()
+            val modelD = (maxY - minY).toFloat()
+            val modelH = (maxZ - minZ).toFloat()
+
+            val process = _setupProcess.value ?: printSetupProcess(tier = _setupQuality.value).orEmpty()
+            val overrides =
+                buildString {
+                    appendLine("enable_prime_tower=1")
+                    cfg.layerHeight?.let { appendLine("layer_height=$it") }
+                    append(buildFlushOverrides(cfg.flushMultiplier, swapsFilament = true))
+                    append(buildFlushMatrixOverride(set.colours, cfg.flushPairs))
+                    if (selectedPrinter?.lanPrinter?.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
+                        val sp = selectedPrinter
+                        if (world.yemyat.slicepilot.cloud.CosmosGcodeOverrides.isCosmosTarget(
+                                protocol = sp?.lanPrinter?.protocol,
+                                printerModel = sp?.model.orEmpty(),
+                                machineProfile = set.printer,
+                            )
+                        ) {
+                            appendLine("purge_in_prime_tower=0")
+                        }
+                    }
+                }
+            val raw =
+                runCatching {
+                    NativeLib.nativeCheckPrimeTowerFit(
+                        printerName = set.printer,
+                        filamentNames = set.presets.toTypedArray(),
+                        processName = process,
+                        overridesIni = overrides,
+                        multiColour = true,
+                        modelW = modelW,
+                        modelD = modelD,
+                        modelH = modelH,
+                        modelOffsetX = t.offsetX,
+                        modelOffsetY = t.offsetY,
+                        allowModelShift = allowModelShift,
+                    )
+                }.getOrNull() ?: return@withContext null
+            if (raw.size < 5) return@withContext null
+            val status =
+                when (raw[0].toInt()) {
+                    1 -> PrimeTowerFitStatus.WillShift
+                    2 -> PrimeTowerFitStatus.NoRoom
+                    else -> PrimeTowerFitStatus.Ok
+                }
+            PrimeTowerFit(
+                status = status,
+                shiftDx = raw[1],
+                shiftDy = raw[2],
+                towerW = raw[3],
+                towerD = raw[4],
+            )
+        }
+
+    /**
      * The `filament_colour` entries [startSlice] writes for a swapping slice, in tool order: the
      * flush editor keys its pairs by these. Null when a support-material slice has no colour for
      * either spool, because then the slice writes none and the engine keeps the preset colours.

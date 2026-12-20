@@ -2029,6 +2029,95 @@ Java_world_yemyat_slicepilot_NativeLib_nativeComputeFlushMatrix(JNIEnv *env, jcl
     return out;
 }
 
+// Lightweight pre-slice check (< 1 ms, no 3MF reload): returns 5 floats
+// [status (0=ok, 1=will_shift, 2=no_room), shift_dx, shift_dy, tower_w, tower_d].
+JNIEXPORT jfloatArray JNICALL
+Java_world_yemyat_slicepilot_NativeLib_nativeCheckPrimeTowerFit(
+        JNIEnv *env, jclass, jstring printerName, jobjectArray filamentNames,
+        jstring processName, jstring overridesIni, jboolean multiColour,
+        jfloat modelW, jfloat modelD, jfloat modelH,
+        jfloat modelOffsetX, jfloat modelOffsetY, jboolean allowModelShift) {
+    const std::string printer = jstring_to_string(env, printerName);
+    const std::string process = jstring_to_string(env, processName);
+    const std::string overrides = jstring_to_string(env, overridesIni);
+    std::vector<std::string> requested;
+    if (filamentNames) {
+        const jsize len = env->GetArrayLength(filamentNames);
+        for (jsize i = 0; i < len; ++i) {
+            jstring js = static_cast<jstring>(env->GetObjectArrayElement(filamentNames, i));
+            std::string s = jstring_to_string(env, js);
+            if (!s.empty()) requested.push_back(std::move(s));
+            if (js) env->DeleteLocalRef(js);
+        }
+    }
+    if (multiColour != JNI_TRUE || requested.size() < 2 || modelW <= 0.0f || modelD <= 0.0f) {
+        const jfloat ok_vals[5] = {0.f, 0.f, 0.f, 0.f, 0.f};
+        jfloatArray out = env->NewFloatArray(5);
+        if (out) env->SetFloatArrayRegion(out, 0, 5, ok_vals);
+        return out;
+    }
+
+    DynamicPrintConfig config;
+    size_t heads = 1;
+    size_t n_active = requested.size();
+    {
+        std::lock_guard<std::mutex> lock(g_preset_mutex);
+        if (!g_preset_bundle) return nullptr;
+        try {
+            if (!g_preset_bundle->printers.select_preset_by_name(printer, true)) return nullptr;
+            if (!process.empty()) g_preset_bundle->prints.select_preset_by_name(process, true);
+            if (!g_preset_bundle->filaments.select_preset_by_name(requested[0], true)) return nullptr;
+            const std::string primary = g_preset_bundle->filaments.get_selected_preset_name();
+            std::vector<std::string> resolved;
+            for (const std::string &req : requested) {
+                resolved.push_back(req != primary && g_preset_bundle->filaments.select_preset_by_name(req, true)
+                                       ? g_preset_bundle->filaments.get_selected_preset_name()
+                                       : primary);
+            }
+            g_preset_bundle->filaments.select_preset_by_name(primary, true);
+            const auto *nozzles = g_preset_bundle->printers.get_edited_preset().config
+                .option<ConfigOptionFloats>("nozzle_diameter", false);
+            heads = nozzles ? std::max<size_t>(1, nozzles->values.size()) : 1;
+            while (resolved.size() < heads) resolved.push_back(primary);
+            n_active = resolved.size();
+            g_preset_bundle->filament_presets = std::move(resolved);
+            config = g_preset_bundle->full_config();
+        } catch (const std::exception &e) {
+            LOGE("nativeCheckPrimeTowerFit presets failed: %s", e.what());
+            return nullptr;
+        }
+    }
+
+    if (!overrides.empty()) {
+        try {
+            config.load_from_ini_string(overrides, ForwardCompatibilitySubstitutionRule::EnableSilent);
+        } catch (const std::exception &e) {
+            LOGE("nativeCheckPrimeTowerFit overrides failed: %s", e.what());
+        }
+    }
+    bool complete = true;
+    std::vector<double> flush = compute_flush_matrix(config, n_active, heads, complete);
+    if (!flush.empty()) {
+        apply_user_flush_cells(overrides, n_active, heads, flush);
+        config.set_key_value("flush_volumes_matrix", new ConfigOptionFloats(flush));
+    }
+
+    const SlicePilotTowerFitResult res = slicepilot_check_prime_tower_fit(
+        config, requested.size(), modelW, modelD, modelH, modelOffsetX, modelOffsetY,
+        allowModelShift == JNI_TRUE);
+
+    const jfloat vals[5] = {
+        static_cast<jfloat>(static_cast<int>(res.status)),
+        static_cast<jfloat>(res.shift_dx),
+        static_cast<jfloat>(res.shift_dy),
+        static_cast<jfloat>(res.tower_w),
+        static_cast<jfloat>(res.tower_d),
+    };
+    jfloatArray out = env->NewFloatArray(5);
+    if (out) env->SetFloatArrayRegion(out, 0, 5, vals);
+    return out;
+}
+
 JNIEXPORT void JNICALL
 Java_world_yemyat_slicepilot_NativeLib_nativeSetModelTransform(JNIEnv *, jclass,
                                                        jfloat rotX, jfloat rotY, jfloat rotZ,

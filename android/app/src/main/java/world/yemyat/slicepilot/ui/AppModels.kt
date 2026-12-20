@@ -175,6 +175,20 @@ data class FlushSwapSet(
     val colours: List<String>,
 )
 
+enum class PrimeTowerFitStatus {
+    Ok,
+    WillShift,
+    NoRoom,
+}
+
+data class PrimeTowerFit(
+    val status: PrimeTowerFitStatus,
+    val shiftDx: Float = 0f,
+    val shiftDy: Float = 0f,
+    val towerW: Float = 0f,
+    val towerD: Float = 0f,
+)
+
 /**
  * `flush_volumes_matrix` override carrying only the user's edited pairs: one row-major n x n block
  * for [colours] with -1 for every cell the engine should compute itself (the native side fills

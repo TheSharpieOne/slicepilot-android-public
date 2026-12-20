@@ -192,6 +192,25 @@ object NativeLib {
         colours: Array<String>,
     ): FloatArray?
 
+    /**
+     * Lightweight pre-slice estimate of whether the prime tower fits beside the placed model
+     * (no 3MF reload). Returns 5 floats: `[status (0=ok, 1=will_shift, 2=no_room), shiftDx,
+     * shiftDy, towerW, towerD]`, or null if presets cannot be resolved.
+     */
+    external fun nativeCheckPrimeTowerFit(
+        printerName: String,
+        filamentNames: Array<String>,
+        processName: String,
+        overridesIni: String,
+        multiColour: Boolean,
+        modelW: Float,
+        modelD: Float,
+        modelH: Float,
+        modelOffsetX: Float,
+        modelOffsetY: Float,
+        allowModelShift: Boolean,
+    ): FloatArray?
+
     external fun nativeSliceWithOverrides(
         modelPath: String,
         printerName: String,

@@ -49,6 +49,7 @@ struct PrintSetupView: View {
     @State private var resliceNotice: String?
     /// Blocking text-fit problems found when Slice was tapped (`textFitGateOpen` on Android).
     @State private var textFitGateMessages: [String]?
+    @State private var towerFit: SliceEngine.PrimeTowerFit?
 
     private let plates = ["Textured", "Smooth"]
     private let qualities = ["Draft", "Standard", "Quality"]
@@ -386,7 +387,51 @@ struct PrintSetupView: View {
     // MARK: - Bottom pinned Slice bar (`PrintSetupScreen.kt:272`)
 
     private func bottomSliceBar(blockReason: String?, constrainWidth: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        let fitKey = [
+            vm.mesh.map { "\($0.minX),\($0.minY),\($0.minZ),\($0.maxX),\($0.maxY),\($0.maxZ)" } ?? "",
+            "\(vm.modelTransform.rotX),\(vm.modelTransform.rotY),\(vm.modelTransform.rotZ),\(vm.modelTransform.scaleX),\(vm.modelTransform.scaleY),\(vm.modelTransform.scaleZ),\(vm.modelTransform.offsetX),\(vm.modelTransform.offsetY)",
+            "\(vm.partPoses?.count ?? 0)",
+            vm.config.printer ?? "",
+            vm.setupProcess ?? "",
+            vm.setupQuality,
+            vm.setupMaterial?.key ?? "",
+            "\(vm.multiColourEnabled)",
+            "\(vm.config.layerHeight ?? -1)",
+            "\(vm.config.flushMultiplier ?? -1)",
+            "\(vm.config.flushPairs.hashValue)",
+            "\(vm.activeMultiColourAssignments().count)",
+        ].joined(separator: "|")
+
+        return VStack(alignment: .leading, spacing: Space.xs) {
+            if let fit = towerFit {
+                if fit.status == .noRoom {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.orange)
+                        Text("Prime tower (~\(Int(fit.towerW.rounded()))×\(Int(fit.towerD.rounded())) mm) may not fit next to this model. Scale or move it, or turn off the prime tower.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(colors.onSurface)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.45), lineWidth: 1))
+                } else if fit.status == .willShift {
+                    let shiftMm = Int(hypot(Double(fit.shiftDx), Double(fit.shiftDy)).rounded())
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(colors.onSurfaceVariant)
+                        Text("Model will auto-shift ~\(shiftMm) mm to fit the prime tower.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(colors.onSurfaceVariant)
+                    }
+                    .padding(.leading, 2)
+                }
+            }
             if let blockReason {
                 Text(blockReason)
                     .font(.system(size: 12))
@@ -411,6 +456,9 @@ struct PrintSetupView: View {
                 height: ButtonSize.Large,
                 fullWidth: true
             )
+        }
+        .task(id: fitKey) {
+            towerFit = await vm.checkPrimeTowerFit()
         }
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.sm)

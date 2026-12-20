@@ -38,7 +38,9 @@ import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.OpenWith
@@ -702,10 +704,73 @@ fun PrintSetupScreen(vm: AppViewModel) {
     }
 
     val sliceActionBar: @Composable (Modifier) -> Unit = { barModifier ->
+        var towerFit by remember { mutableStateOf<PrimeTowerFit?>(null) }
+        LaunchedEffect(
+            mesh,
+            modelTransform,
+            poses,
+            config,
+            printer,
+            setupProcess,
+            quality,
+            multiColourEnabled,
+            amsSlotOverrides,
+            spoolProfileOverrides,
+            modelFilamentInfo,
+        ) {
+            towerFit = vm.checkPrimeTowerFit()
+        }
         Column(
             modifier = barModifier,
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
+            val fit = towerFit
+            if (fit != null && fit.status == PrimeTowerFitStatus.NoRoom) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFFF3E0),
+                    border = BorderStroke(1.dp, Color(0xFFFFB74D)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.WarningAmber,
+                            contentDescription = null,
+                            tint = Color(0xFFE65100),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            "Prime tower (~${Math.round(fit.towerW)}×${Math.round(fit.towerD)} mm) may not fit next to this model. Scale or move it, or turn off the prime tower.",
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = Color(0xFF4E342E),
+                        )
+                    }
+                }
+            } else if (fit != null && fit.status == PrimeTowerFitStatus.WillShift) {
+                val shiftMm = kotlin.math.hypot(fit.shiftDx.toDouble(), fit.shiftDy.toDouble())
+                Row(
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "Model will auto-shift ~${Math.round(shiftMm)} mm to fit the prime tower.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             val reason = blockReason
             if (reason != null) {
                 Text(

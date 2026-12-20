@@ -70,42 +70,15 @@ struct SlicePilotTowerExtents {
     double brim  = 5.0;
 };
 
-// Pre-slice wipe-tower footprint in tower-local mm using Orca's real estimator
-// (active filament count, SEMM flush matrix, rib walls/diagonal extension, Type 2 cone base,
-// and height-based auto brim) instead of a fixed single-colour depth cap.
-inline SlicePilotTowerExtents slicepilot_estimate_wipe_tower_extents(const DynamicPrintConfig &config,
-                                                                      const Model              &model,
-                                                                      double                    max_object_height,
-                                                                      double                    fallback_width)
+// Core estimator taking explicit active filament indices (shared by pre-slice fit warning
+// and post-load placement).
+inline SlicePilotTowerExtents slicepilot_estimate_wipe_tower_extents(const DynamicPrintConfig        &config,
+                                                                      const std::vector<unsigned int> &filament_ids,
+                                                                      double                           max_object_height,
+                                                                      double                           fallback_width)
 {
     SlicePilotTowerExtents ext;
     ext.max_x = fallback_width;
-
-    const auto *diam = config.option<ConfigOptionFloats>("filament_diameter");
-    const size_t n_slots = (diam && !diam->values.empty()) ? diam->values.size() : 1;
-
-    std::set<unsigned int> slot_set;
-    bool has_painted = false;
-    for (const ModelObject *obj : model.objects) {
-        for (const ModelVolume *vol : obj->volumes) {
-            if (!vol->is_model_part())
-                continue;
-            if (vol->is_mm_painted())
-                has_painted = true;
-            const int eid = vol->extruder_id();
-            if (eid > 0 && static_cast<size_t>(eid - 1) < n_slots)
-                slot_set.insert(static_cast<unsigned int>(eid - 1));
-        }
-    }
-    // Painted 3MFs can assign colours on triangles while keeping one volume extruder id.
-    std::vector<unsigned int> filament_ids;
-    if (has_painted || slot_set.size() < 2) {
-        filament_ids.reserve(n_slots);
-        for (unsigned int i = 0; i < static_cast<unsigned int>(n_slots); ++i)
-            filament_ids.push_back(i);
-    } else {
-        filament_ids.assign(slot_set.begin(), slot_set.end());
-    }
 
     double layer_height = 0.2;
     if (const auto *lh = config.option<ConfigOptionFloat>("layer_height"); lh && lh->value > EPSILON)
@@ -132,6 +105,43 @@ inline SlicePilotTowerExtents slicepilot_estimate_wipe_tower_extents(const Dynam
         ext.max_y = body_d;
     }
     return ext;
+}
+
+// Pre-slice wipe-tower footprint in tower-local mm using Orca's real estimator
+// (active filament count, SEMM flush matrix, rib walls/diagonal extension, Type 2 cone base,
+// and height-based auto brim) instead of a fixed single-colour depth cap.
+inline SlicePilotTowerExtents slicepilot_estimate_wipe_tower_extents(const DynamicPrintConfig &config,
+                                                                      const Model              &model,
+                                                                      double                    max_object_height,
+                                                                      double                    fallback_width)
+{
+    const auto *diam = config.option<ConfigOptionFloats>("filament_diameter");
+    const size_t n_slots = (diam && !diam->values.empty()) ? diam->values.size() : 1;
+
+    std::set<unsigned int> slot_set;
+    bool has_painted = false;
+    for (const ModelObject *obj : model.objects) {
+        for (const ModelVolume *vol : obj->volumes) {
+            if (!vol->is_model_part())
+                continue;
+            if (vol->is_mm_painted())
+                has_painted = true;
+            const int eid = vol->extruder_id();
+            if (eid > 0 && static_cast<size_t>(eid - 1) < n_slots)
+                slot_set.insert(static_cast<unsigned int>(eid - 1));
+        }
+    }
+    // Painted 3MFs can assign colours on triangles while keeping one volume extruder id.
+    std::vector<unsigned int> filament_ids;
+    if (has_painted || slot_set.size() < 2) {
+        filament_ids.reserve(n_slots);
+        for (unsigned int i = 0; i < static_cast<unsigned int>(n_slots); ++i)
+            filament_ids.push_back(i);
+    } else {
+        filament_ids.assign(slot_set.begin(), slot_set.end());
+    }
+
+    return slicepilot_estimate_wipe_tower_extents(config, filament_ids, max_object_height, fallback_width);
 }
 
 struct SlicePilotRect2 {
@@ -263,6 +273,130 @@ inline SlicePilotTowerShiftPlan slicepilot_find_shift_for_prime_tower(
     }
 
     return best;
+}
+
+enum class SlicePilotTowerFitStatus : int {
+    Ok        = 0,  // fits as-is (or tower disabled / single filament)
+    WillShift = 1,  // fits after auto-shifting model by (shift_dx, shift_dy)
+    NoRoom    = 2,  // estimated tower overlaps model or exclusion zone even after auto-shift
+};
+
+struct SlicePilotTowerFitResult {
+    SlicePilotTowerFitStatus status   = SlicePilotTowerFitStatus::Ok;
+    double                   shift_dx = 0.0;
+    double                   shift_dy = 0.0;
+    double                   tower_w  = 0.0;
+    double                   tower_d  = 0.0;
+};
+
+// Lightweight pre-slice check (< 1 ms, no 3MF reload) mirroring place_wipe_tower_on_bed().
+inline SlicePilotTowerFitResult slicepilot_check_prime_tower_fit(
+    const DynamicPrintConfig &config,
+    size_t                    active_filaments,
+    double                    model_w,
+    double                    model_d,
+    double                    model_h,
+    double                    model_offset_x,
+    double                    model_offset_y,
+    bool                      allow_model_shift)
+{
+    SlicePilotTowerFitResult res;
+    if (active_filaments < 2 || model_w <= 0.0 || model_d <= 0.0)
+        return res;
+    const auto *enabled = config.option<ConfigOptionBool>("enable_prime_tower");
+    if (!enabled || !enabled->value)
+        return res;
+
+    double full_min_x = 0.0, full_min_y = 0.0, full_max_x = 256.0, full_max_y = 256.0;
+    if (const auto *pa = config.option<ConfigOptionPoints>("printable_area"); pa && pa->values.size() >= 3) {
+        full_min_x = full_min_y = DBL_MAX;
+        full_max_x = full_max_y = -DBL_MAX;
+        for (const Vec2d &pt : pa->values) {
+            full_min_x = std::min(full_min_x, pt.x());
+            full_min_y = std::min(full_min_y, pt.y());
+            full_max_x = std::max(full_max_x, pt.x());
+            full_max_y = std::max(full_max_y, pt.y());
+        }
+    }
+    double bed_min_x = full_min_x, bed_min_y = full_min_y;
+    double bed_max_x = full_max_x, bed_max_y = full_max_y;
+    slicepilot_clamp_to_shared_printable_area(config, bed_min_x, bed_min_y, bed_max_x, bed_max_y);
+    const double bed_w = bed_max_x - bed_min_x;
+    const double bed_h = bed_max_y - bed_min_y;
+    if (bed_w < 60.0 || bed_h < 60.0)
+        return res;
+
+    std::vector<SlicePilotRect2> exclude_rects;
+    if (const auto *excl = config.option<ConfigOptionPoints>("bed_exclude_area"); excl && excl->values.size() >= 3) {
+        double ex0 = DBL_MAX, ey0 = DBL_MAX, ex1 = -DBL_MAX, ey1 = -DBL_MAX;
+        for (const Vec2d &pt : excl->values) {
+            ex0 = std::min(ex0, pt.x());
+            ey0 = std::min(ey0, pt.y());
+            ex1 = std::max(ex1, pt.x());
+            ey1 = std::max(ey1, pt.y());
+        }
+        if (ex1 > ex0 && ey1 > ey0)
+            exclude_rects.push_back(SlicePilotRect2{ex0 - 4.0, ey0 - 4.0, ex1 + 4.0, ey1 + 4.0});
+    }
+
+    const auto *w_opt = config.option<ConfigOptionFloat>("prime_tower_width");
+    double width = (w_opt && w_opt->value > 2.0) ? w_opt->value : 35.0;
+    width = std::min(width, std::max(25.0, bed_w * 0.35));
+
+    std::vector<unsigned int> filament_ids;
+    filament_ids.reserve(active_filaments);
+    for (unsigned int i = 0; i < static_cast<unsigned int>(active_filaments); ++i)
+        filament_ids.push_back(i);
+
+    const SlicePilotTowerExtents ext = slicepilot_estimate_wipe_tower_extents(config, filament_ids, model_h, width);
+    const double brim = ext.brim;
+    res.tower_w = (ext.max_x - ext.min_x) + 2.0 * brim;
+    res.tower_d = (ext.max_y - ext.min_y) + 2.0 * brim;
+
+    const double pad = brim + 8.0;
+    const double min_x = bed_min_x + pad - ext.min_x;
+    const double max_x = std::max(min_x, bed_max_x - ext.max_x - pad);
+    const double min_y = bed_min_y + pad - ext.min_y;
+    const double max_y = std::max(min_y, bed_max_y - ext.max_y - pad);
+    const double mid_x = std::clamp((bed_min_x + bed_max_x - ext.min_x - ext.max_x) * 0.5, min_x, max_x);
+    const double mid_y = std::clamp((bed_min_y + bed_max_y - ext.min_y - ext.max_y) * 0.5, min_y, max_y);
+
+    const double cx = (full_min_x + full_max_x) * 0.5 + model_offset_x;
+    const double cy = (full_min_y + full_max_y) * 0.5 + model_offset_y;
+    const SlicePilotRect2 model_union{cx - model_w * 0.5, cy - model_d * 0.5, cx + model_w * 0.5, cy + model_d * 0.5};
+    const SlicePilotRect2 model_pad{model_union.min_x - 6.0, model_union.min_y - 6.0, model_union.max_x + 6.0, model_union.max_y + 6.0};
+
+    auto tower_rect = [&](double x, double y) -> SlicePilotRect2 {
+        return SlicePilotRect2{x + ext.min_x - brim, y + ext.min_y - brim, x + ext.max_x + brim, y + ext.max_y + brim};
+    };
+    const std::vector<std::pair<double, double>> candidates = {
+        {max_x, max_y}, {min_x, max_y}, {max_x, min_y}, {min_x, min_y},
+        {mid_x, max_y}, {max_x, mid_y}, {min_x, mid_y}, {mid_x, min_y},
+    };
+    for (const auto &[tx, ty] : candidates) {
+        const SlicePilotRect2 tr = tower_rect(tx, ty);
+        bool excl_hit = false;
+        for (const SlicePilotRect2 &e : exclude_rects)
+            if (tr.overlap_area(e) > 0.0) { excl_hit = true; break; }
+        if (!excl_hit && tr.overlap_area(model_pad) == 0.0) {
+            res.status = SlicePilotTowerFitStatus::Ok;
+            return res;
+        }
+    }
+
+    if (allow_model_shift) {
+        const SlicePilotTowerShiftPlan plan = slicepilot_find_shift_for_prime_tower(
+            bed_min_x, bed_min_y, bed_max_x, bed_max_y, ext, model_union, exclude_rects, 6.0);
+        if (plan.found) {
+            res.status = SlicePilotTowerFitStatus::WillShift;
+            res.shift_dx = plan.model_dx;
+            res.shift_dy = plan.model_dy;
+            return res;
+        }
+    }
+
+    res.status = SlicePilotTowerFitStatus::NoRoom;
+    return res;
 }
 
 } // namespace Slic3r
