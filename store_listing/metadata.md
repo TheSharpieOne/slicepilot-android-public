@@ -95,7 +95,7 @@ SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by
 
 ## What's new (1.22.1)
 • Live progress updates while slicing meshes and segmenting multi-colour models instead of pausing at 5%
-• Improved prime tower placement: auto-shifts centered models, stops towers overlapping models, and fails clearly when no room fits
+• Improved prime tower placement: auto-shifts centered and multi-part models, stops towers overlapping models, and fails clearly when no room fits
 • Added a pre-slice warning above Slice when the prime tower may not fit or will auto-shift
 • Fixed oversized prime towers on Elegoo Centauri Carbon / Carbon 2 profiles (disabled double purging)
 • Scrollable filament chips
