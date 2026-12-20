@@ -116,6 +116,10 @@ object CameraStream {
                 val u = URI(rawUrl)
                 val portPart = if (u.port > 0) ":${u.port}" else ":6000"
                 "bambu6000://<host>$portPart"
+            } else if (rawUrl.startsWith("flv+", ignoreCase = true)) {
+                // Anycubic: the path is `/live/<LAN token>` - keep the token out of telemetry.
+                val u = URL(rawUrl.substring(4))
+                "flv+${u.protocol}://<host>:${if (u.port > 0) u.port else 80}/live/<token>"
             } else {
                 val u = URL(rawUrl)
                 val portPart = if (u.port > 0) ":${u.port}" else ""
@@ -237,6 +241,11 @@ object CameraStream {
     ): Flow<Bitmap> = flow {
         if (url.startsWith("bambu6000://", ignoreCase = true)) {
             bambu6000Frames(url, apiKey, onFinished).collect { emit(it) }
+            return@flow
+        }
+        if (url.startsWith("flv+", ignoreCase = true)) {
+            // Anycubic LAN Mode: HTTP-FLV (H.264) on :18088, decoded by MediaCodec.
+            HttpFlvCamera.frames(url.substring(4), onFinished = onFinished).collect { emit(it) }
             return@flow
         }
         val startedAt = System.currentTimeMillis()

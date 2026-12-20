@@ -138,6 +138,10 @@ public enum CameraStreamClient {
         if urlString.lowercased().hasPrefix("bambu6000://") {
             return bambu6000Frames(from: urlString, accessCode: apiKey)
         }
+        // `flv+http://...`: HTTP-FLV H.264 (Anycubic LAN camera), decoded to JPEG.
+        if urlString.lowercased().hasPrefix("flv+") {
+            return HttpFlvCamera.jpegFrames(from: String(urlString.dropFirst(4)))
+        }
         if urlString.lowercased().hasPrefix("http://"), digestCredentials == nil {
             return rawHttpMjpegFrames(from: urlString, apiKey: apiKey)
         }

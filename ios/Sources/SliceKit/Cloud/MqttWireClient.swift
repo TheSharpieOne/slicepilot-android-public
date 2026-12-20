@@ -321,10 +321,18 @@ public enum MqttTransportEndpoint: Sendable {
     case tcp(host: String, port: UInt16)
     /// TLSv1.2 MQTT accepting LAN self-signed certs (Bambu Lab :8883, Anycubic LAN :9883).
     case tls(host: String, port: UInt16)
+    /// Same as `.tls`, presenting a client certificate (Anycubic LAN :9883 mutual TLS).
+    case tlsClientIdentity(host: String, port: UInt16, identity: MqttClientIdentity)
     /// System-CA verified TLS MQTT (Bambu Lab Cloud `us.mqtt.bambulab.com:8883` / `cn.mqtt.bambulab.com:8883`).
     case tlsVerified(host: String, port: UInt16)
     /// WebSocket MQTT (`wss://` or `ws://`, used by Elegoo Cloud MQTT).
     case webSocket(url: URL)
+}
+
+/// A TLS client identity carried through the `Sendable` endpoint enum (SecIdentity is an immutable CF type).
+public struct MqttClientIdentity: @unchecked Sendable {
+    public let identity: SecIdentity
+    public init(_ identity: SecIdentity) { self.identity = identity }
 }
 
 /// Async MQTT 3.1.1 / 5.0 client supporting raw TCP (`NWConnection`) and WebSocket (`URLSessionWebSocketTask`).
@@ -375,6 +383,8 @@ public final class MqttWireClient: @unchecked Sendable {
             try await openTCP(host: host, port: port, useTLS: false, verifyTLS: false, timeoutSeconds: timeoutSeconds)
         case .tls(let host, let port):
             try await openTCP(host: host, port: port, useTLS: true, verifyTLS: false, timeoutSeconds: timeoutSeconds)
+        case .tlsClientIdentity(let host, let port, let identity):
+            try await openTCP(host: host, port: port, useTLS: true, verifyTLS: false, clientIdentity: identity.identity, timeoutSeconds: timeoutSeconds)
         case .tlsVerified(let host, let port):
             try await openTCP(host: host, port: port, useTLS: true, verifyTLS: true, timeoutSeconds: timeoutSeconds)
         case .webSocket(let url):
@@ -485,7 +495,7 @@ public final class MqttWireClient: @unchecked Sendable {
 
     // MARK: - Transport open & send
 
-    private func openTCP(host: String, port: UInt16, useTLS: Bool = false, verifyTLS: Bool = false, timeoutSeconds: TimeInterval) async throws {
+    private func openTCP(host: String, port: UInt16, useTLS: Bool = false, verifyTLS: Bool = false, clientIdentity: SecIdentity? = nil, timeoutSeconds: TimeInterval) async throws {
         guard !host.isEmpty, let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw MqttClientError.invalidEndpoint("\(host):\(port)")
         }
@@ -498,6 +508,9 @@ public final class MqttWireClient: @unchecked Sendable {
             let tls = NWProtocolTLS.Options()
             let so = tls.securityProtocolOptions
             sec_protocol_options_set_min_tls_protocol_version(so, .TLSv12)
+            if let clientIdentity, let secIdentity = sec_identity_create(clientIdentity) {
+                sec_protocol_options_set_local_identity(so, secIdentity)
+            }
             if !verifyTLS {
                 sec_protocol_options_set_max_tls_protocol_version(so, .TLSv12)
                 sec_protocol_options_set_verify_block(so, { _, trust, done in

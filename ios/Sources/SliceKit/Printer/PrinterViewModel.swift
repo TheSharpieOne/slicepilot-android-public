@@ -618,7 +618,9 @@ public final class PrinterViewModel: ObservableObject {
         guard !scanningLan else { return }
         scanningLan = true
         defer { scanningLan = false }
-        let found = await LanPrinterClient.discoverAll(timeoutSeconds: 2.5)
+        async let elegoo = LanPrinterClient.discoverAll(timeoutSeconds: 2.5)
+        async let anycubic = AnycubicLan.discover(timeoutSeconds: 2.5)
+        let found = await elegoo + anycubic
         lanPrinters = found
         for dp in found {
             let connected = dp.toConnectedPrinter()
@@ -911,7 +913,15 @@ public final class PrinterViewModel: ObservableObject {
 
             case .anycubicLan:
                 onStatus?("Uploading G-code to Anycubic LAN…")
-                try await AnycubicLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling)
+                var sentOverLiveSession = false
+                if let monitor = activeLanMonitor as? AnycubicLanMonitor {
+                    sentOverLiveSession = try await monitor.uploadAndPrint(
+                        gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling, onStatus: onStatus
+                    )
+                }
+                if !sentOverLiveSession {
+                    try await AnycubicLan.uploadAndPrint(printer: printer, gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling, onStatus: onStatus)
+                }
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
                 activeLanMonitor?.resetForNewPrint(filename: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
@@ -1467,7 +1477,23 @@ public final class PrinterViewModel: ObservableObject {
                         gen: gen
                     )
                     return
-                case .octoprint, .flashforge, .crealityWs, .bambuLan, .anycubicLan:
+                case .anycubicLan:
+                    guard let anycubic = monitor as? AnycubicLanMonitor else {
+                        self.cameraOn = false
+                        self.cameraError = "Printer is not connected yet."
+                        return
+                    }
+                    anycubic.setCamera(enable: true)
+                    guard let streamURL = await anycubic.awaitCameraURL(timeout: 8) else {
+                        if !Task.isCancelled && self.cameraGen == gen {
+                            self.cameraOn = false
+                            self.cameraError = anycubic.lastError ?? "The printer did not announce a camera stream."
+                        }
+                        return
+                    }
+                    await self.runSingleLanStream(url: streamURL, apiKey: "", gen: gen)
+                    return
+                case .octoprint, .flashforge, .crealityWs, .bambuLan:
                     let streamURL = monitor?.cameraStreamURL ?? (printer.lanProtocol == .bambuLan ? "bambu6000://\(ip):6000" : "http://\(ip):8080/?action=stream")
                     let key = monitor?.cameraApiKey ?? printer.apiKey
                     await self.runSingleLanStream(url: streamURL, apiKey: key, gen: gen)

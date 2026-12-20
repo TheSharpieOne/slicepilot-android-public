@@ -600,6 +600,8 @@ class LanPrintManager {
             try {
                 coroutineScope {
                     val moonrakerJob = async { discoverMoonrakerNsd(context, timeoutMs) }
+                    // Anycubic LAN Mode answers neither CC2 UDP nor mDNS: SSDP `ac:3dprinter` + /24 sweep of :18910.
+                    val anycubicJob = async { LanPrintMonitorAnycubic.discover(minOf(timeoutMs, 2500L)) }
                     val socket = DatagramSocket()
                     try {
                         socket.broadcast = true
@@ -666,6 +668,9 @@ class LanPrintManager {
 
                     for (mp in moonrakerJob.await()) {
                         found.putIfAbsent("moonraker-${mp.ip}:${mp.port}", mp)
+                    }
+                    for (ap in anycubicJob.await()) {
+                        found.putIfAbsent("anycubic-${ap.serial}", ap)
                     }
                 }
             } finally {
