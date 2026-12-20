@@ -22,7 +22,12 @@ def main():
         default=None,
         help="Release label shown in the console; omit to let Play show the version code.",
     )
-    parser.add_argument("--version-code", type=int, default=1)
+    parser.add_argument(
+        "--version-code",
+        type=int,
+        default=None,
+        help="Expected version code; omit to read it from the uploaded bundle.",
+    )
     parser.add_argument(
         "--timeout",
         type=int,
@@ -69,13 +74,24 @@ def main():
         media_body=media,
     ).execute()
     sha1 = bundle.get("sha1", "")
-    print(f"Uploaded bundle sha1={sha1}")
+    uploaded_vc = bundle.get("versionCode")
+    if args.version_code is None:
+        if uploaded_vc is None:
+            raise SystemExit("Uploaded bundle response did not include versionCode; pass --version-code explicitly.")
+        version_code = int(uploaded_vc)
+    else:
+        version_code = args.version_code
+        if uploaded_vc is not None and int(uploaded_vc) != version_code:
+            raise SystemExit(
+                f"Version code mismatch: --version-code={version_code}, but uploaded bundle has versionCode={uploaded_vc}."
+            )
+    print(f"Uploaded bundle versionCode={version_code} sha1={sha1}")
 
     if args.mapping and os.path.isfile(args.mapping):
         service.edits().deobfuscationfiles().upload(
             packageName=PACKAGE,
             editId=edit_id,
-            apkVersionCode=args.version_code,
+            apkVersionCode=version_code,
             deobfuscationFileType="proguard",
             media_body=MediaFileUpload(args.mapping, mimetype="application/octet-stream", resumable=True),
         ).execute()
@@ -85,7 +101,7 @@ def main():
         service.edits().deobfuscationfiles().upload(
             packageName=PACKAGE,
             editId=edit_id,
-            apkVersionCode=args.version_code,
+            apkVersionCode=version_code,
             deobfuscationFileType="nativeCode",
             media_body=MediaFileUpload(args.native_symbols, mimetype="application/octet-stream", resumable=True),
         ).execute()
@@ -99,7 +115,7 @@ def main():
         except OSError as exc:
             raise SystemExit(f"Cannot read notes file {args.notes}: {exc}") from exc
     release = {
-        "versionCodes": [args.version_code],
+        "versionCodes": [version_code],
         "status": args.status,
         "releaseNotes": [{"language": "en-US", "text": notes}],
     }
