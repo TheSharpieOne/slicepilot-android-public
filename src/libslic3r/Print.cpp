@@ -5788,28 +5788,36 @@ void Print::_make_wipe_tower()
             return in_printable && clear_excl;
         };
 
-        Polygon footprint = build_placed(orig_rot, orig_x, orig_y);
-        if (!fits_bed(footprint) && !printable_polys.empty()) {
-            const BoundingBox pr = get_extents(printable_polys);
-            Polygons model_obstacles;
-            for (const PrintObject *obj : m_objects) {
-                for (const PrintInstance &inst : obj->instances()) {
-                    for (const ModelVolume *v : obj->model_object()->volumes) {
-                        if (!v->is_model_part())
-                            continue;
-                        Polygon hull = v->get_convex_hull_2d(Geometry::assemble_transform(
-                            Vec3d::Zero(), inst.model_instance->get_rotation(),
-                            inst.model_instance->get_scaling_factor(), inst.model_instance->get_mirror()));
-                        hull.translate(inst.shift - obj->center_offset());
-                        if (!hull.points.empty()) {
-                            Polygons grown = offset(hull, float(scale_(2.0)));
-                            append(model_obstacles, grown.empty() ? Polygons{hull} : grown);
-                        }
+        Polygons model_raw_polys;
+        Polygons model_obstacles;
+        for (const PrintObject *obj : m_objects) {
+            for (const PrintInstance &inst : obj->instances()) {
+                for (const ModelVolume *v : obj->model_object()->volumes) {
+                    if (!v->is_model_part())
+                        continue;
+                    Polygon hull = v->get_convex_hull_2d(Geometry::assemble_transform(
+                        Vec3d::Zero(), inst.model_instance->get_rotation(),
+                        inst.model_instance->get_scaling_factor(), inst.model_instance->get_mirror()));
+                    hull.translate(inst.shift - obj->center_offset());
+                    if (!hull.points.empty()) {
+                        model_raw_polys.push_back(hull);
+                        Polygons grown = offset(hull, float(scale_(2.0)));
+                        append(model_obstacles, grown.empty() ? Polygons{hull} : grown);
                     }
                 }
             }
+        }
+        auto overlaps_model = [&](const Polygon &placed) {
+            return !model_raw_polys.empty() && !intersection(model_raw_polys, Polygons{placed}).empty();
+        };
+
+        Polygon footprint = build_placed(orig_rot, orig_x, orig_y);
+        if ((!fits_bed(footprint) || overlaps_model(footprint)) && !printable_polys.empty()) {
+            const BoundingBox pr = get_extents(printable_polys);
             Polygons excl_and_model = excluded_polys;
             append(excl_and_model, model_obstacles);
+            Polygons excl_and_raw_model = excluded_polys;
+            append(excl_and_raw_model, model_raw_polys);
 
             auto set_plate_coord = [](ConfigOptionFloats &opt, int idx, double val) {
                 const size_t i = idx < 0 ? 0u : static_cast<size_t>(idx);
@@ -5843,7 +5851,7 @@ void Print::_make_wipe_tower()
                 if (rot_deg != orig_rot)
                     m_config.wipe_tower_rotation_angle.value = rot_deg;
                 footprint = std::move(candidate);
-                BOOST_LOG_TRIVIAL(info) << boost::format("snapped wipe tower from (%.1f, %.1f, rot=%.1f) to (%.1f, %.1f, rot=%.1f) to fit printable area")
+                BOOST_LOG_TRIVIAL(info) << boost::format("snapped wipe tower from (%.1f, %.1f, rot=%.1f) to (%.1f, %.1f, rot=%.1f) to fit printable area clear of model")
                     % orig_x % orig_y % orig_rot % nx % ny % rot_deg;
                 return true;
             };
@@ -5851,6 +5859,10 @@ void Print::_make_wipe_tower()
             bool snapped = try_snap(orig_rot, excl_and_model);
             if (!snapped && std::abs(orig_rot) > 0.01)
                 snapped = try_snap(0.0, excl_and_model);
+            if (!snapped)
+                snapped = try_snap(orig_rot, excl_and_raw_model);
+            if (!snapped && std::abs(orig_rot) > 0.01)
+                snapped = try_snap(0.0, excl_and_raw_model);
             (void)snapped;
         }
 
@@ -5865,6 +5877,8 @@ void Print::_make_wipe_tower()
         // The cutter/purge corner is a physical obstacle — the brim must stay out like the body.
         if (!intersection(excluded_polys, Polygons{footprint}).empty())
             throw Slic3r::SlicingError(L("Prime tower is too close to an exclusion area, and collisions will be caused.\n"));
+        if (overlaps_model(footprint))
+            throw Slic3r::SlicingError(L("No room on the build plate for the prime tower without overlapping the model. Move or scale the model, reduce the prime tower size, or disable the prime tower.\n"));
     }
 }
 
