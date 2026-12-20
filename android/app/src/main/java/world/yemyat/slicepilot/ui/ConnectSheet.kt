@@ -67,6 +67,7 @@ import world.yemyat.slicepilot.ui.theme.SegmentedControl
 import world.yemyat.slicepilot.ui.theme.SwatchDot
 import world.yemyat.slicepilot.ui.theme.filamentColor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
 
 private const val ELEGOO_TERMS_URL = "https://www.elegoo.com/pages/terms-of-service"
 private const val ELEGOO_PRIVACY_URL = "https://www.elegoo.com/pages/privacy-policy"
@@ -142,7 +143,7 @@ fun ConnectSheet(
                 else -> {
                     val connectedPrinter = selectedPrinter
                     if (connectedPrinter != null) {
-                        Text("Manage printer", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.manage_printer), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "Connected over ${if (connectedPrinter.isLocal) "local Wi-Fi" else "cloud"} — switch printers or disconnect below.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -190,7 +191,7 @@ fun ConnectSheet(
                                     ) {
                                         Icon(Icons.Filled.Check, null, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Connected", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.connected), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -198,14 +199,14 @@ fun ConnectSheet(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             BrandButton(
-                                text = "Done",
+                                text = stringResource(R.string.done),
                                 onClick = onDismiss,
                                 role = ButtonRole.Primary,
                                 height = ButtonSize.Medium,
                                 modifier = Modifier.weight(1f),
                             )
                             BrandButton(
-                                text = "Disconnect",
+                                text = stringResource(R.string.disconnect),
                                 onClick = { vm.clearSelectedPrinter() },
                                 role = ButtonRole.Secondary,
                                 height = ButtonSize.Medium,
@@ -215,9 +216,9 @@ fun ConnectSheet(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                     } else {
-                        Text("Connect your printer", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.connect_your_printer), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Connect over a cloud account or directly on your local Wi-Fi.",
+                            stringResource(R.string.connect_over_a_cloud_account_or_directly_on_your),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp,
                         )
@@ -276,7 +277,7 @@ private fun LocalNetworkSection(
     }
 
     Text(
-        "Print without signing in when your phone and printer are on the same Wi-Fi.",
+        stringResource(R.string.print_without_signing_in_when_your_phone_and_pri),
         fontSize = 13.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -332,7 +333,7 @@ private fun LocalNetworkSection(
                                 if (!p.lanMode) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "Cloud mode — switch the printer to LAN-only mode to connect",
+                                        stringResource(R.string.cloud_mode_switch_the_printer_to_lan_only_mode_t),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.error,
                                     )
@@ -350,7 +351,7 @@ private fun LocalNetworkSection(
                                     ) {
                                         Icon(Icons.Filled.Check, null, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Connected", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.connected), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -410,7 +411,7 @@ private fun LocalNetworkSection(
                 )
                 Spacer(Modifier.height(4.dp))
                 BrandButton(
-                    text = "Change loaded filament",
+                    text = stringResource(R.string.change_loaded_filament),
                     onClick = { showFilamentPicker = true },
                     role = ButtonRole.Secondary,
                     icon = { Icon(Icons.Filled.Tune, null, modifier = Modifier.size(16.dp)) },
@@ -446,7 +447,7 @@ private fun LocalNetworkSection(
             ) {
                 Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "No local printers detected yet. Make sure your printer and phone are connected to the same Wi-Fi, then tap Scan.",
+                    stringResource(R.string.no_local_printers_detected_yet_make_sure_your_pr),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -572,7 +573,7 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
                     hostInput = it
                     if (error != null) vm.clearMoonrakerConnectError()
                 },
-                label = { Text("IP address or hostname") },
+                label = { Text(stringResource(R.string.ip_address_or_hostname)) },
                 placeholder = { Text(hostPlaceholder) },
                 singleLine = true,
                 enabled = !connecting,
@@ -675,7 +676,7 @@ private fun CloudAccountsOverview(
         // ---- Elegoo Cloud account card ----
         CloudProviderCard(
             monogram = "E",
-            title = "Elegoo Cloud",
+            title = stringResource(R.string.elegoo_cloud),
             subtitle =
                 when {
                     demoMode -> "Demo mode — printing is simulated"
@@ -714,12 +715,12 @@ private fun CloudAccountsOverview(
                 }
             } else {
                 Text(
-                    "No printers found yet in your Elegoo account.",
+                    stringResource(R.string.no_printers_found_yet_in_your_elegoo_account),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 BrandButton(
-                    text = "Add printer",
+                    text = stringResource(R.string.add_printer),
                     onClick = onAddElegooPrinter,
                     role = ButtonRole.Secondary,
                     icon = { Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp)) },
@@ -747,7 +748,7 @@ private fun CloudAccountsOverview(
                     ) {
                         Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Add printer", fontSize = 13.sp)
+                        Text(stringResource(R.string.add_printer), fontSize = 13.sp)
                     }
                 }
             }
@@ -758,7 +759,7 @@ private fun CloudAccountsOverview(
             if (bambuRegion == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) "China" else "Global"
         CloudProviderCard(
             monogram = "B",
-            title = "Bambu Lab Cloud",
+            title = stringResource(R.string.bambu_lab_cloud),
             subtitle =
                 if (bambuLoggedIn) {
                     "${bambuUser.ifBlank { "Bambu Lab account" }} · $bambuRegionLabel"
@@ -800,7 +801,7 @@ private fun CloudAccountsOverview(
                 }
             } else {
                 Text(
-                    "No printers found in your Bambu Lab account yet. Bind your printer in Bambu Handy or Bambu Studio, then tap Refresh.",
+                    stringResource(R.string.no_printers_found_in_your_bambu_lab_account_yet),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -816,7 +817,7 @@ private fun CloudAccountsOverview(
                 ) {
                     Icon(Icons.Filled.CloudOff, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Sign out", fontSize = 13.sp)
+                    Text(stringResource(R.string.sign_out), fontSize = 13.sp)
                 }
             }
         }
@@ -837,7 +838,7 @@ private fun CloudAccountsOverview(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    "On local Wi-Fi? Connect directly without signing in.",
+                    stringResource(R.string.on_local_wi_fi_connect_directly_without_signing),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -846,7 +847,7 @@ private fun CloudAccountsOverview(
                     onClick = onSwitchToLocalNetwork,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
-                    Text("Use Wi-Fi", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.use_wi_fi), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -932,7 +933,7 @@ private fun CloudProviderCard(
                         modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onSignInClick),
                     ) {
                         Text(
-                            "Sign in",
+                            stringResource(R.string.sign_in),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -1057,12 +1058,12 @@ private fun ElegooSignInView(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
         }
         Column(Modifier.weight(1f)) {
-            Text("Sign in to Elegoo", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.sign_in_to_elegoo), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(
-                "View and print to your Elegoo Cloud printers",
+                stringResource(R.string.view_and_print_to_your_elegoo_cloud_printers),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1083,7 +1084,7 @@ private fun ElegooSignInView(
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(10.dp))
-            Text("Sign in with Google", fontSize = 16.sp)
+            Text(stringResource(R.string.sign_in_with_google), fontSize = 16.sp)
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1093,7 +1094,7 @@ private fun ElegooSignInView(
                 modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
-            Text(" or ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.or), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(
                 modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.outlineVariant,
@@ -1107,7 +1108,7 @@ private fun ElegooSignInView(
             email = it
             codeError = null
         },
-        label = { Text("Email") },
+        label = { Text(stringResource(R.string.email)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         modifier = Modifier.fillMaxWidth(),
@@ -1118,7 +1119,7 @@ private fun ElegooSignInView(
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Password") },
+            label = { Text(stringResource(R.string.password)) },
             singleLine = true,
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -1146,7 +1147,7 @@ private fun ElegooSignInView(
                     checked = rememberPassword,
                     onCheckedChange = { rememberPassword = it },
                 )
-                Text("Remember", fontSize = 13.sp)
+                Text(stringResource(R.string.remember), fontSize = 13.sp)
             }
             TextButton(
                 onClick = {
@@ -1155,7 +1156,7 @@ private fun ElegooSignInView(
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Text("Use email code", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.use_email_code), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     } else {
@@ -1165,8 +1166,8 @@ private fun ElegooSignInView(
                 emailCode = CloudEmailCodeLogin.sanitizeCode(it)
                 codeError = null
             },
-            label = { Text("Verification code") },
-            placeholder = { Text("6-digit code") },
+            label = { Text(stringResource(R.string.verification_code)) },
+            placeholder = { Text(stringResource(R.string.str_6_digit_code)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { doSignIn() }),
@@ -1215,7 +1216,7 @@ private fun ElegooSignInView(
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Text("Use password instead", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.use_password_instead), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -1245,7 +1246,7 @@ private fun ElegooSignInView(
     }
 
     BrandButton(
-        text = "Sign in",
+        text = stringResource(R.string.sign_in),
         onClick = { doSignIn() },
         enabled = !busy && canSignIn && agreedToElegooTerms,
         loading = busy,
@@ -1311,12 +1312,12 @@ private fun BambuSignInView(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
         }
         Column(Modifier.weight(1f)) {
-            Text("Sign in to Bambu Lab", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.sign_in_to_bambu_lab), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Printers, AMS spools & live status",
+                stringResource(R.string.printers_ams_spools_and_live_status),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1339,7 +1340,7 @@ private fun BambuSignInView(
                     )
                     Icon(
                         Icons.Filled.ArrowDropDown,
-                        contentDescription = "Select region",
+                        contentDescription = stringResource(R.string.select_region),
                         modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1350,7 +1351,7 @@ private fun BambuSignInView(
                 onDismissRequest = { regionMenuOpen = false },
             ) {
                 DropdownMenuItem(
-                    text = { Text("Global") },
+                    text = { Text(stringResource(R.string.global)) },
                     trailingIcon = if (!isChina) { { Icon(Icons.Filled.Check, null, modifier = Modifier.size(16.dp)) } } else null,
                     onClick = {
                         regionMenuOpen = false
@@ -1358,7 +1359,7 @@ private fun BambuSignInView(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("China") },
+                    text = { Text(stringResource(R.string.china)) },
                     trailingIcon = if (isChina) { { Icon(Icons.Filled.Check, null, modifier = Modifier.size(16.dp)) } } else null,
                     onClick = {
                         regionMenuOpen = false
@@ -1383,7 +1384,7 @@ private fun BambuSignInView(
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Sign in with Google", fontSize = 16.sp)
+                Text(stringResource(R.string.sign_in_with_google), fontSize = 16.sp)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1393,7 +1394,7 @@ private fun BambuSignInView(
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
-                Text(" or ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.or), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -1404,7 +1405,7 @@ private fun BambuSignInView(
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
-            label = { Text("Bambu Lab email") },
+            label = { Text(stringResource(R.string.bambu_lab_email)) },
             singleLine = true,
             enabled = !signingIn,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
@@ -1413,7 +1414,7 @@ private fun BambuSignInView(
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Password") },
+            label = { Text(stringResource(R.string.password)) },
             singleLine = true,
             enabled = !signingIn,
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1452,7 +1453,7 @@ private fun BambuSignInView(
             modifier = Modifier.fillMaxWidth(),
         )
         BrandButton(
-            text = "Sign in via browser (Apple / Facebook / SSO)",
+            text = stringResource(R.string.sign_in_via_browser_apple_facebook_sso),
             onClick = onOpenWebSignIn,
             enabled = !signingIn,
             role = ButtonRole.Secondary,
@@ -1474,7 +1475,7 @@ private fun BambuSignInView(
             value = code,
             onValueChange = { code = it.filter(Char::isDigit).take(8) },
             label = { Text(if (isTfa) "Authenticator code" else "Verification code") },
-            placeholder = { Text("6-digit code") },
+            placeholder = { Text(stringResource(R.string.str_6_digit_code)) },
             singleLine = true,
             enabled = !signingIn,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
@@ -1540,7 +1541,7 @@ private fun BambuSignInView(
             },
             enabled = !signingIn,
         ) {
-            Text("Back to sign-in")
+            Text(stringResource(R.string.back_to_sign_in))
         }
     }
 }
@@ -1559,7 +1560,7 @@ private fun ElegooTermsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Terms & Privacy", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.terms_and_privacy), fontWeight = FontWeight.Bold) },
         text = {
             ClickableText(
                 text = termsText,
@@ -1574,12 +1575,12 @@ private fun ElegooTermsDialog(
         },
         confirmButton = {
             Button(onClick = onAgree) {
-                Text("Agree")
+                Text(stringResource(R.string.agree))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         },
     )
@@ -1623,7 +1624,7 @@ private fun PrinterRow(
                         ) {
                             Icon(Icons.Filled.Check, null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Connected", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.connected), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1709,7 +1710,7 @@ private fun PrinterRow(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        "Authorization Control active — live monitoring works over cloud; use LAN-Only Developer Mode for remote print & controls.",
+                        stringResource(R.string.authorization_control_active_live_monitoring_wor),
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1789,12 +1790,12 @@ fun AccessCodeDialog(
                 onClick = { onSave(code.trim()) },
                 enabled = code.isNotBlank(),
             ) {
-                Text("Save")
+                Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         },
     )
@@ -1834,14 +1835,14 @@ private fun FilamentPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set Loaded Filament", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.set_loaded_filament), fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    "Material type",
+                    stringResource(R.string.material_type),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1856,7 +1857,7 @@ private fun FilamentPickerDialog(
                     }
                 }
 
-                Text("Spool color", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.spool_color), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     colors.forEach { (hex, name) ->
                         val isColSelected = selectedCol.equals(hex, ignoreCase = true)
@@ -1898,7 +1899,7 @@ private fun FilamentPickerDialog(
                 }
 
                 Text(
-                    "Printer spool",
+                    stringResource(R.string.printer_spool),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1936,12 +1937,12 @@ private fun FilamentPickerDialog(
         },
         confirmButton = {
             Button(onClick = { onConfirm(selectedMat, selectedCol, selectedTray) }) {
-                Text("Save")
+                Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         },
     )

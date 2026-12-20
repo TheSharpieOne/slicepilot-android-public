@@ -100,6 +100,7 @@ import world.yemyat.slicepilot.ui.theme.brandPrimaryGradient
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -304,7 +305,7 @@ private fun FeedSearchField(
         value = query,
         onValueChange = onQueryChange,
         modifier = modifier.onFocusChanged { onFocusChanged(it.isFocused) },
-        placeholder = { Text("Search all sites…") },
+        placeholder = { Text(stringResource(R.string.search_all_sites)) },
         singleLine = true,
         shape = RoundedCornerShape(Radius.sm),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -314,12 +315,12 @@ private fun FeedSearchField(
             if (query.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClear) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search))
                     }
                     IconButton(onClick = onSearch) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Search",
+                            contentDescription = stringResource(R.string.search),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
@@ -347,7 +348,7 @@ private fun RecentSearchesCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Recent searches",
+                    stringResource(R.string.recent_searches),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -358,7 +359,7 @@ private fun RecentSearchesCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier.height(28.dp),
                 ) {
-                    Text("Clear", fontSize = 12.sp)
+                    Text(stringResource(R.string.clear), fontSize = 12.sp)
                 }
             }
             entries.forEach { entry ->
@@ -392,7 +393,7 @@ private fun RecentSearchesCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Remove from history",
+                            contentDescription = stringResource(R.string.remove_from_history),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
@@ -417,7 +418,7 @@ private fun SourceFilterChipsRow(
         FilterChip(
             selected = selectedSourceId == null,
             onClick = { onSelect(null) },
-            label = { Text("All") },
+            label = { Text(stringResource(R.string.all)) },
         )
         filterSources.forEach { src ->
             FilterChip(
@@ -654,7 +655,7 @@ private fun SourceSectionBlock(
             )
             Spacer(Modifier.weight(1f))
             if (section.results.size > previewLimit || section.hasMore) {
-                TextButton(onClick = onSeeMore) { Text("See more") }
+                TextButton(onClick = onSeeMore) { Text(stringResource(R.string.see_more)) }
             }
         }
         // A source still fetching is simply absent: the feed owns the one loading animation
@@ -749,7 +750,7 @@ fun SourceListOverlay(
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(Space.sm))
                             Text(
-                                "Loading more…",
+                                stringResource(R.string.loading_more),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -770,12 +771,12 @@ private fun ThingiverseTokenField(browser: ModelBrowser) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Thingiverse API token required",
+                stringResource(R.string.thingiverse_api_token_required),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "Create a free app at thingiverse.com/developers, paste the Access Token here.",
+                stringResource(R.string.create_a_free_app_at_thingiverse_com_developers),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -785,11 +786,11 @@ private fun ThingiverseTokenField(browser: ModelBrowser) {
                     onValueChange = { token = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("Access token") },
+                    placeholder = { Text(stringResource(R.string.access_token)) },
                     shape = RoundedCornerShape(12.dp),
                 )
                 BrandButton(
-                    text = "Save",
+                    text = stringResource(R.string.save),
                     onClick = { browser.setThingiverseToken(token) },
                     role = ButtonRole.Secondary,
                     height = ButtonSize.Small,
@@ -827,12 +828,12 @@ internal fun ModelCard(
                     ) {
                         Icon(
                             Icons.Filled.Tune,
-                            contentDescription = "Customizable",
+                            contentDescription = stringResource(R.string.customizable),
                             tint = Color.White,
                             modifier = Modifier.size(11.dp),
                         )
                         Text(
-                            "Custom",
+                            stringResource(R.string.custom),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -878,7 +879,7 @@ internal fun ModelCard(
                     if (dl != null) {
                         Icon(
                             Icons.Outlined.Download,
-                            contentDescription = "Downloads",
+                            contentDescription = stringResource(R.string.downloads),
                             modifier = Modifier.size(13.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1074,7 +1075,7 @@ private fun ModelDetailScreen(
                     )
                 }
                 BrandButton(
-                    text = "Customize",
+                    text = stringResource(R.string.customize),
                     onClick = { startCustomizeFlow() },
                     icon = { Icon(Icons.Filled.Tune, null, Modifier.size(20.dp)) },
                     modifier = Modifier.weight(1f),
@@ -1159,7 +1160,7 @@ private fun ModelDetailScreen(
                 ) {
                     Icon(
                         Icons.Outlined.Download,
-                        contentDescription = "Downloads",
+                        contentDescription = stringResource(R.string.downloads),
                         modifier = Modifier.size(15.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1173,7 +1174,7 @@ private fun ModelDetailScreen(
                 ) {
                     Icon(
                         Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Likes",
+                        contentDescription = stringResource(R.string.likes),
                         modifier = Modifier.size(15.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1210,7 +1211,7 @@ private fun ModelDetailScreen(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "Customizable model",
+                            stringResource(R.string.customizable_model),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1532,7 +1533,7 @@ private fun DownloadPickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Download & slice",
+                        stringResource(R.string.download_and_slice),
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
@@ -1543,7 +1544,7 @@ private fun DownloadPickerDialog(
                 }
                 if (files.isEmpty()) {
                     Text(
-                        "No downloadable STL/3MF files found for this model.",
+                        stringResource(R.string.no_downloadable_stl_3mf_files_found_for_this_mod),
                         Modifier.padding(horizontal = Space.md, vertical = Space.sm),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1794,7 +1795,7 @@ private fun PrintablesSignInDialog(
     var attempted by rememberSaveable { mutableStateOf(false) }
 
     SignInDialog(
-        title = "Sign in to Printables",
+        title = stringResource(R.string.sign_in_to_printables),
         mark = Icons.Filled.Person,
         message = "Printables now asks for a Prusa Account before it hands out files - " +
             "sign in once and downloads stop asking.",
@@ -1879,7 +1880,7 @@ private fun ElegooSignInDialog(
 
     val isCodeMode = loginMethod == 1
     SignInDialog(
-        title = "Sign in to Nexprint",
+        title = stringResource(R.string.sign_in_to_nexprint),
         mark = if (isCodeMode) Icons.Filled.Email else Icons.Filled.Person,
         message = "Nexprint downloads need a free Elegoo account.",
         stage = if (isCodeMode) SignInStage.EmailCodeLogin else SignInStage.Credentials,
@@ -2094,7 +2095,7 @@ private fun SignInDialog(
                         IconButton(onClick = onDismiss, enabled = !busy) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.close),
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -2115,7 +2116,7 @@ private fun SignInDialog(
                                 onValueChange = { raw ->
                                     onCode(raw.filter { it.isDigit() }.take(BambuCodeDigits))
                                 },
-                                label = "Verification code",
+                                label = stringResource(R.string.verification_code),
                                 keyboardType = KeyboardType.Number,
                                 onSubmit = submit,
                                 textStyle =
@@ -2159,7 +2160,7 @@ private fun SignInDialog(
                                         color = MaterialTheme.colorScheme.outlineVariant,
                                     )
                                     Text(
-                                        " or ",
+                                        stringResource(R.string.or),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -2188,7 +2189,7 @@ private fun SignInDialog(
                                 AuthField(
                                     value = password,
                                     onValueChange = onPassword,
-                                    label = "Password",
+                                    label = stringResource(R.string.password),
                                     keyboardType = KeyboardType.Password,
                                     onSubmit = submit,
                                     visualTransformation =
@@ -2221,7 +2222,7 @@ private fun SignInDialog(
                                 AuthField(
                                     value = code,
                                     onValueChange = onCode,
-                                    label = "Verification code",
+                                    label = stringResource(R.string.verification_code),
                                     keyboardType = KeyboardType.Number,
                                     onSubmit = submit,
                                     trailingIcon = {
@@ -2284,7 +2285,7 @@ private fun SignInDialog(
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         ) {
                             Text(
-                                "Use a different account",
+                                stringResource(R.string.use_a_different_account),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2411,7 +2412,7 @@ private fun CommentsSection(
             } else {
                 BrandCard(contentPadding = 14.dp) {
                     Text(
-                        "No comments yet.",
+                        stringResource(R.string.no_comments_yet),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2423,7 +2424,7 @@ private fun CommentsSection(
                     all.take(collapsedCount).forEach { CommentRow(it) }
                     if (all.size > collapsedCount) {
                         TextButton(onClick = { showAll = true }) {
-                            Text("Show more", fontSize = 13.sp)
+                            Text(stringResource(R.string.show_more), fontSize = 13.sp)
                         }
                     } else if (hasMore) {
                         // Nothing hidden on the card, but the source still has more: offer the
@@ -2472,7 +2473,7 @@ private fun CommentsMoreRow(
         }
     } else {
         TextButton(onClick = onLoadMore) {
-            Text("Load more comments", fontSize = 13.sp)
+            Text(stringResource(R.string.load_more_comments), fontSize = 13.sp)
         }
     }
     moreError?.let {
@@ -2533,11 +2534,11 @@ private fun AllCommentsDialog(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.close),
                         )
                     }
                     Text(
-                        "Comments",
+                        stringResource(R.string.comments),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
@@ -2818,7 +2819,7 @@ fun DownloadProgressBanner(
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
-                    "Downloading",
+                    stringResource(R.string.downloading),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,

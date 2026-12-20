@@ -28,6 +28,8 @@ import world.yemyat.slicepilot.ui.theme.DetailRow
 import world.yemyat.slicepilot.ui.theme.SettingsRow
 import world.yemyat.slicepilot.ui.theme.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * The slice step: what was picked, and the only place the slicer's own settings live.
@@ -66,12 +68,12 @@ fun SliceScreen(vm: AppViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Slice", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.slice), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = { vm.goBack() }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.back),
                         )
                     }
                 },
@@ -90,28 +92,28 @@ fun SliceScreen(vm: AppViewModel) {
             BrandCard {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     DetailRow(
-                        label = "Printer",
+                        label = stringResource(R.string.printer),
                         value =
                             printer?.let {
                                 "${it.name} · ${it.model}${if (it.isLocal) " (Local)" else ""}"
                             } ?: "—",
                     )
-                    DetailRow(label = "Nozzle", value = "$nozzle mm")
-                    DetailRow(label = "Material", value = materialLabel)
-                    DetailRow(label = "Build plate", value = plate)
-                    DetailRow(label = "Quality", value = quality)
+                    DetailRow(label = stringResource(R.string.nozzle), value = "$nozzle mm")
+                    DetailRow(label = stringResource(R.string.material), value = materialLabel)
+                    DetailRow(label = stringResource(R.string.build_plate), value = plate)
+                    DetailRow(label = stringResource(R.string.quality), value = quality)
                 }
             }
 
             SettingsRow(
                 icon = Icons.Filled.Tune,
-                title = "Advanced settings",
+                title = stringResource(R.string.advanced_settings),
                 subtitle = advancedSummary(config),
                 onClick = { showAdvanced = true },
             )
 
             BrandButton(
-                text = "Slice",
+                text = stringResource(R.string.slice),
                 onClick = { vm.startSlice(bedType = vm.bedTypeForPlate(plate), autoPrint = false) },
                 enabled = vm.modelPath != null && printer != null && material != null && mesh != null,
                 icon = {

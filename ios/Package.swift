@@ -74,6 +74,7 @@ let sliceCoreLinkerSettings: [LinkerSetting] = [
 
 let package = Package(
     name: "SlicePilot",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
     ],
@@ -168,6 +169,9 @@ let package = Package(
                 "AgoraRtmKit",
             ],
             path: "Sources/SlicePilot",
+            resources: [
+                .process("Resources"),
+            ],
             swiftSettings: [.interoperabilityMode(.Cxx)],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-ObjC"]),

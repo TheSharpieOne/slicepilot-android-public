@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import world.yemyat.slicepilot.tracking.EventNotifier
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Radius
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Custom SlicePilot Pro paywall sheet.
@@ -141,7 +143,7 @@ fun ProPaywallSheet(
                             border = BorderStroke(1.dp, LanternGold.copy(alpha = 0.55f)),
                         ) {
                             Text(
-                                text = "EARLY ACCESS",
+                                text = stringResource(R.string.early_access),
                                 color = scheme.onSurface,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -151,7 +153,7 @@ fun ProPaywallSheet(
                         }
                     }
                     Text(
-                        text = "Modify & personalize 3D models right on your phone",
+                        text = stringResource(R.string.modify_and_personalize_3d_models_right_on_your_p),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -171,22 +173,22 @@ fun ProPaywallSheet(
                 ) {
                     ProFeatureRow(
                         icon = Icons.Filled.TextFields,
-                        title = "3D Text Engraving & Embossing",
-                        subtitle = "Carve or raise custom text on any face with bundled print-ready fonts & multi-color AMS slots.",
+                        title = stringResource(R.string.str_3d_text_engraving_and_embossing),
+                        subtitle = stringResource(R.string.carve_or_raise_custom_text_on_any_face_with_bund),
                         badge = "Available now",
                         highlight = true,
                     )
                     ProFeatureRow(
                         icon = Icons.Filled.Draw,
-                        title = "SVG Logo & Icon Stamping",
-                        subtitle = "Stamp icons and custom SVG logos directly onto keychains, tags, and parts.",
+                        title = stringResource(R.string.svg_logo_and_icon_stamping),
+                        subtitle = stringResource(R.string.stamp_icons_and_custom_svg_logos_directly_onto_k),
                         badge = "Coming soon",
                         highlight = false,
                     )
                     ProFeatureRow(
                         icon = Icons.Filled.ContentCut,
-                        title = "Smart Cutouts & Model Splitting",
-                        subtitle = "Punch exact magnet/screw holes and split oversized models to fit your plate.",
+                        title = stringResource(R.string.smart_cutouts_and_model_splitting),
+                        subtitle = stringResource(R.string.punch_exact_magnet_screw_holes_and_split_oversiz),
                         badge = "Coming soon",
                         highlight = false,
                     )
@@ -213,13 +215,13 @@ fun ProPaywallSheet(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Free during Early Access",
+                            text = stringResource(R.string.free_during_early_access),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = "Pro subscriptions are coming later. Unlock 3D Text Engraving free today — no payment or card needed.",
+                            text = stringResource(R.string.pro_subscriptions_are_coming_later_unlock_3d_tex),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -265,7 +267,7 @@ fun ProPaywallSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Remove text & slice without Pro",
+                        text = stringResource(R.string.remove_text_and_slice_without_pro),
                         color = scheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,

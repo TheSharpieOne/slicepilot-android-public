@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "SlicePilot utilise la caméra pour scanner le code QR de jumelage affiché sur votre imprimante 3D.";
+"NSMicrophoneUsageDescription" = "SlicePilot utilise Agora RTC uniquement pour afficher la caméra en direct de votre imprimante 3D ; le micro est désactivé.";
+"NSLocalNetworkUsageDescription" = "SlicePilot utilise votre réseau Wi-Fi local pour détecter, suivre et envoyer des fichiers G-code aux imprimantes 3D.";

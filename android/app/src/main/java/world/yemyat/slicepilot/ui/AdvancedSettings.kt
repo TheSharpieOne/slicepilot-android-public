@@ -45,6 +45,8 @@ import world.yemyat.slicepilot.ui.theme.SwitchRow
 import world.yemyat.slicepilot.ui.theme.filamentColor
 import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * The per-print slicer settings, in one sheet.
@@ -164,7 +166,7 @@ fun AdvancedSettingsSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Advanced settings", style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.advanced_settings), style = MaterialTheme.typography.titleLarge)
                     val preset = vm.printSetupProcess(quality)
                     Text(
                         text =
@@ -176,7 +178,7 @@ fun AdvancedSettingsSheet(
                     )
                 }
                 TextButton(onClick = { resetOverrides(vm) }) {
-                    Text("Reset")
+                    Text(stringResource(R.string.reset))
                 }
             }
 
@@ -192,21 +194,21 @@ fun AdvancedSettingsSheet(
             )
 
             ExpandableFieldCard(
-                label = "Support",
+                label = stringResource(R.string.support),
                 summary = supportSummary,
                 modified = supportModified,
                 initiallyExpanded = supportModified,
             ) {
                 SwitchRow(
                     icon = Icons.Filled.Build,
-                    title = "Support",
+                    title = stringResource(R.string.support),
                     subtitle = supportSummary,
                     checked = config.supportEnabled,
                     onCheckedChange = { vm.setSupportEnabled(it) },
                 )
                 if (config.supportEnabled) {
                     OptionRow(
-                        label = "Style",
+                        label = stringResource(R.string.style),
                         options = SupportStyles.map(::labelOf),
                         current = labelOf(config.supportStyle),
                         onSelect = { vm.setSupportStyle(it.lowercase()) },
@@ -219,7 +221,7 @@ fun AdvancedSettingsSheet(
                         val materials = remember(config.printer, spoolProfiles) { vm.printSetupMaterials() }
                         val options = listOf<MaterialOption?>(null) + materials
                         DropdownRow(
-                            label = "Support material",
+                            label = stringResource(R.string.support_material),
                             options = options.map { MenuOption(materialLabel(it), it, filamentColor(it?.colorHex)) },
                             selected =
                                 options.firstOrNull {
@@ -230,7 +232,7 @@ fun AdvancedSettingsSheet(
                         )
                         if (config.supportFilamentPreset != null) {
                             OptionRow(
-                                label = "Support material on",
+                                label = stringResource(R.string.support_material_on),
                                 options = listOf("Interface only", "Full support"),
                                 current = if (config.supportInterfaceOnly) "Interface only" else "Full support",
                                 onSelect = { vm.setSupportInterfaceOnly(it == "Interface only") },
@@ -238,20 +240,20 @@ fun AdvancedSettingsSheet(
                         }
                     }
                     StepperRow(
-                        label = "Threshold angle",
+                        label = stringResource(R.string.threshold_angle),
                         options = SupportAngles,
                         current = config.supportThresholdAngle,
                         format = { "$it\u00b0" },
                     ) { vm.setSupportThresholdAngle(it) }
                     StepperRow(
-                        label = "Nozzle Z distance",
+                        label = stringResource(R.string.nozzle_z_distance),
                         options = SupportZDistances,
                         current = config.supportZDistance,
                         format = { mm(it) },
                     ) { vm.setSupportZDistance(it) }
                     SwitchRow(
                         icon = Icons.Filled.Build,
-                        title = "On build plate only",
+                        title = stringResource(R.string.on_build_plate_only),
                         subtitle =
                             if (config.supportOnPlateOnly) {
                                 "Supports the bed, not the model"
@@ -265,59 +267,59 @@ fun AdvancedSettingsSheet(
             }
 
             ExpandableFieldCard(
-                label = "Strength",
+                label = stringResource(R.string.strength),
                 summary = strengthSummary,
                 modified = strengthModified,
                 initiallyExpanded = strengthModified,
             ) {
                 StepperRow(
-                    label = "Wall loops",
+                    label = stringResource(R.string.wall_loops),
                     options = WallLoops,
                     current = config.wallLoops,
                     format = { it.toString() },
                 ) { vm.setWallLoops(it) }
                 StepperRow(
-                    label = "Infill density",
+                    label = stringResource(R.string.infill_density),
                     options = InfillPercents,
                     current = config.infillDensity,
                     format = { "$it%" },
                 ) { vm.setInfillDensity(it) }
                 DropdownRow(
-                    label = "Infill pattern",
+                    label = stringResource(R.string.infill_pattern),
                     options = InfillPatterns.map { MenuOption(labelOf(it), it) },
                     selected = config.infillPattern,
                     onSelect = { vm.setInfillPattern(it) },
-                    placeholder = "Preset",
+                    placeholder = stringResource(R.string.preset),
                 )
             }
 
             ExpandableFieldCard(
-                label = "Surfaces",
+                label = stringResource(R.string.surfaces),
                 summary = surfacesSummary,
                 modified = surfacesModified,
                 initiallyExpanded = surfacesModified,
             ) {
                 StepperRow(
-                    label = "Layer height",
+                    label = stringResource(R.string.layer_height),
                     options = LayerHeights,
                     current = config.layerHeight,
                     format = { mm(it) },
                 ) { vm.setLayerHeight(it) }
                 StepperRow(
-                    label = "Top shells",
+                    label = stringResource(R.string.top_shells),
                     options = ShellLayers,
                     current = config.topShellLayers,
                     format = { it.toString() },
                 ) { vm.setTopShellLayers(it) }
                 StepperRow(
-                    label = "Bottom shells",
+                    label = stringResource(R.string.bottom_shells),
                     options = ShellLayers,
                     current = config.bottomShellLayers,
                     format = { it.toString() },
                 ) { vm.setBottomShellLayers(it) }
                 SwitchRow(
                     icon = Icons.Filled.Build,
-                    title = "Top surface ironing",
+                    title = stringResource(R.string.top_surface_ironing),
                     subtitle = if (config.ironing) "On" else "Off",
                     checked = config.ironing,
                     onCheckedChange = { vm.setIroning(it) },
@@ -325,27 +327,27 @@ fun AdvancedSettingsSheet(
             }
 
             ExpandableFieldCard(
-                label = "Adhesion & seam",
+                label = stringResource(R.string.adhesion_and_seam),
                 summary = adhesionSummary,
                 modified = adhesionModified,
                 initiallyExpanded = adhesionModified,
             ) {
                 DropdownRow(
-                    label = "Adhesion",
+                    label = stringResource(R.string.adhesion),
                     options = AdhesionOptions.map { MenuOption(labelOf(it), it) },
                     selected = config.adhesion,
                     onSelect = { vm.setAdhesion(it) },
                 )
                 if (config.adhesion == "brim") {
                     StepperRow(
-                        label = "Brim width",
+                        label = stringResource(R.string.brim_width),
                         options = BrimWidths,
                         current = config.brimWidth,
                         format = { "$it mm" },
                     ) { vm.setBrimWidth(it) }
                 }
                 DropdownRow(
-                    label = "Seam position",
+                    label = stringResource(R.string.seam_position),
                     options = SeamOptions.entries.map { (key, label) -> MenuOption(label, key) },
                     selected = config.seamPosition,
                     onSelect = { vm.setSeamPosition(it) },
@@ -354,25 +356,25 @@ fun AdvancedSettingsSheet(
             }
 
             ExpandableFieldCard(
-                label = "Speeds",
+                label = stringResource(R.string.speeds),
                 summary = speedsSummary,
                 modified = speedsModified,
                 initiallyExpanded = speedsModified,
             ) {
                 StepperRow(
-                    label = "Wall speed",
+                    label = stringResource(R.string.wall_speed),
                     options = WallSpeeds,
                     current = config.wallSpeed,
                     format = { "$it mm/s" },
                 ) { vm.setWallSpeed(it) }
                 StepperRow(
-                    label = "Infill speed",
+                    label = stringResource(R.string.infill_speed),
                     options = InfillSpeeds,
                     current = config.infillSpeed,
                     format = { "$it mm/s" },
                 ) { vm.setInfillSpeed(it) }
                 StepperRow(
-                    label = "Travel speed",
+                    label = stringResource(R.string.travel_speed),
                     options = TravelSpeeds,
                     current = config.travelSpeed,
                     format = { "$it mm/s" },
@@ -380,13 +382,13 @@ fun AdvancedSettingsSheet(
             }
 
             ExpandableFieldCard(
-                label = "Temperatures",
+                label = stringResource(R.string.temperatures),
                 summary = temperaturesSummary,
                 modified = temperaturesModified,
                 initiallyExpanded = temperaturesModified,
             ) {
                 TemperatureOverrideRow(
-                    label = "Nozzle temperature",
+                    label = stringResource(R.string.nozzle_temperature),
                     current = config.nozzleTemp,
                     presets = NozzleTempPresets,
                     minTemp = NOZZLE_TEMP_MIN,
@@ -396,7 +398,7 @@ fun AdvancedSettingsSheet(
                     onChange = { vm.setNozzleTemp(it) },
                 )
                 TemperatureOverrideRow(
-                    label = "Bed temperature",
+                    label = stringResource(R.string.bed_temperature),
                     current = config.bedTemp,
                     presets = BedTempPresets,
                     minTemp = BED_TEMP_MIN,
@@ -406,7 +408,7 @@ fun AdvancedSettingsSheet(
                     onChange = { vm.setBedTemp(it) },
                 )
                 Text(
-                    "Leave on Auto to use the selected filament preset's temperatures.",
+                    stringResource(R.string.leave_on_auto_to_use_the_selected_filament_prese),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -414,7 +416,7 @@ fun AdvancedSettingsSheet(
 
             if (swapCapable || flushModified) {
                 ExpandableFieldCard(
-                    label = "Colour changes",
+                    label = stringResource(R.string.colour_changes),
                     summary = flushSummary,
                     modified = flushModified,
                     initiallyExpanded = flushModified,
@@ -422,7 +424,7 @@ fun AdvancedSettingsSheet(
                     // 1.0 is the floor and the default, so the stepper starts there instead of
                     // jumping to the middle of the ladder the way an unset field does.
                     StepperRow(
-                        label = "Flush multiplier",
+                        label = stringResource(R.string.flush_multiplier),
                         options = FlushMultipliers,
                         current = config.flushMultiplier ?: FlushMultipliers.first(),
                         format = ::multiplier,
@@ -439,7 +441,7 @@ fun AdvancedSettingsSheet(
                         horizontalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Per-colour volumes", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.per_colour_volumes), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 when {
                                     swapSet == null -> "Pick a multi-colour model or a support spool to edit pairs"
@@ -449,14 +451,14 @@ fun AdvancedSettingsSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(enabled = swapSet != null, onClick = { showFlushMatrix = true }) { Text("Edit") }
+                        TextButton(enabled = swapSet != null, onClick = { showFlushMatrix = true }) { Text(stringResource(R.string.edit)) }
                     }
                 }
             }
 
             Spacer(Modifier.height(Space.xs))
             BrandButton(
-                text = "Done",
+                text = stringResource(R.string.done),
                 onClick = onDismiss,
                 role = ButtonRole.Primary,
                 height = ButtonSize.Large,
@@ -469,19 +471,19 @@ fun AdvancedSettingsSheet(
     if (showSavePresetDialog) {
         AlertDialog(
             onDismissRequest = { showSavePresetDialog = false },
-            title = { Text("Save slicer preset") },
+            title = { Text(stringResource(R.string.save_slicer_preset)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(
-                        "Saves your current support, strength, surface, adhesion, and speed overrides for reuse.",
+                        stringResource(R.string.saves_your_current_support_strength_surface_adhe),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = presetNameInput,
                         onValueChange = { presetNameInput = it.take(world.yemyat.slicepilot.repo.CustomSlicePresetStore.MAX_NAME_LENGTH) },
-                        label = { Text("Preset name") },
-                        placeholder = { Text("e.g. Strong 4-wall Gyroid") },
+                        label = { Text(stringResource(R.string.preset_name)) },
+                        placeholder = { Text(stringResource(R.string.e_g_strong_4_wall_gyroid)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -494,10 +496,10 @@ fun AdvancedSettingsSheet(
                         vm.saveCustomPreset(presetNameInput)
                         showSavePresetDialog = false
                     },
-                ) { Text("Save") }
+                ) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showSavePresetDialog = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -510,7 +512,7 @@ fun AdvancedSettingsSheet(
     pendingDeletePreset?.let { toDelete ->
         AlertDialog(
             onDismissRequest = { pendingDeletePreset = null },
-            title = { Text("Delete preset?") },
+            title = { Text(stringResource(R.string.delete_preset)) },
             text = { Text("Remove \"${toDelete.name}\" from your saved presets?") },
             confirmButton = {
                 TextButton(
@@ -518,10 +520,10 @@ fun AdvancedSettingsSheet(
                         vm.deleteCustomPreset(toDelete)
                         pendingDeletePreset = null
                     },
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeletePreset = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDeletePreset = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -548,7 +550,7 @@ private fun SavedPresetsStrip(
             ) {
                 Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Save current", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.save_current), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         if (presets.isNotEmpty()) {
@@ -767,7 +769,7 @@ private fun TemperatureOverrideRow(
                 onClick = { customOpen = true },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Text("Custom", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.custom), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         Row(
@@ -777,7 +779,7 @@ private fun TemperatureOverrideRow(
             FilterChip(
                 selected = current == null,
                 onClick = { onChange(null) },
-                label = { Text("Auto", fontSize = 12.sp) },
+                label = { Text(stringResource(R.string.auto), fontSize = 12.sp) },
             )
             presets.forEach { temp ->
                 FilterChip(

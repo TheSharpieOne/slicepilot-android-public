@@ -214,6 +214,10 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources {
+        generateLocaleConfig = true
+        localeFilters += listOf("en", "de", "fr", "es", "it", "ru")
+    }
     packaging {
         // full-sdk (RTC) and rtm-sdk both ship the Agora Shared Library; RTC's is newer.
         jniLibs.pickFirsts += "**/libaosl.so"

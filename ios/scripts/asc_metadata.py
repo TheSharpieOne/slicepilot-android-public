@@ -100,6 +100,7 @@ def parse_metadata(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--metadata", default="store_listing/ios_metadata.md")
+    ap.add_argument("--locale", default=LOCALE, help="App Store Connect locale (e.g. en-US, de-DE, fr-FR, es-ES, it, ru)")
     ap.add_argument("--version", required=True, help="marketing version, must match the build")
     ap.add_argument("--build", required=True, help="CFBundleVersion of the build to attach")
     ap.add_argument("--contact-first", default="Ye Myat")
@@ -141,19 +142,31 @@ def main():
     asc.call("PATCH", f"/v1/appStoreVersions/{vid}", {"data": {"type": "appStoreVersions", "id": vid, "attributes": {
         "versionString": a.version, "copyright": md["copyright"]}}})
 
-    loc = [x for x in asc.call("GET", f"/v1/appStoreVersions/{vid}/appStoreVersionLocalizations")["data"]
-           if x["attributes"]["locale"] == LOCALE][0]
-    asc.call("PATCH", f"/v1/appStoreVersionLocalizations/{loc['id']}", {"data": {
-        "type": "appStoreVersionLocalizations", "id": loc["id"], "attributes": {
-            k: md[k] for k in ("description", "keywords", "promotionalText", "supportUrl", "marketingUrl")}}})
+    vlocs = [x for x in asc.call("GET", f"/v1/appStoreVersions/{vid}/appStoreVersionLocalizations")["data"]
+             if x["attributes"]["locale"] == a.locale]
+    vloc_attrs = {k: md[k] for k in ("description", "keywords", "promotionalText", "supportUrl", "marketingUrl")}
+    if vlocs:
+        asc.call("PATCH", f"/v1/appStoreVersionLocalizations/{vlocs[0]['id']}", {"data": {
+            "type": "appStoreVersionLocalizations", "id": vlocs[0]["id"], "attributes": vloc_attrs}})
+    else:
+        asc.call("POST", "/v1/appStoreVersionLocalizations", {"data": {
+            "type": "appStoreVersionLocalizations",
+            "attributes": {"locale": a.locale, **vloc_attrs},
+            "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": vid}}}}})
 
     info = [i for i in asc.call("GET", f"/v1/apps/{aid}/appInfos")["data"]
             if i["attributes"].get("appStoreState") != "READY_FOR_SALE"][0]
-    iloc = [x for x in asc.call("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")["data"]
-            if x["attributes"]["locale"] == LOCALE][0]
-    asc.call("PATCH", f"/v1/appInfoLocalizations/{iloc['id']}", {"data": {
-        "type": "appInfoLocalizations", "id": iloc["id"], "attributes": {
-            "subtitle": md["subtitle"], "privacyPolicyUrl": md["privacyPolicyUrl"]}}})
+    ilocs = [x for x in asc.call("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")["data"]
+             if x["attributes"]["locale"] == a.locale]
+    iloc_attrs = {"subtitle": md["subtitle"], "privacyPolicyUrl": md["privacyPolicyUrl"]}
+    if ilocs:
+        asc.call("PATCH", f"/v1/appInfoLocalizations/{ilocs[0]['id']}", {"data": {
+            "type": "appInfoLocalizations", "id": ilocs[0]["id"], "attributes": iloc_attrs}})
+    else:
+        asc.call("POST", "/v1/appInfoLocalizations", {"data": {
+            "type": "appInfoLocalizations",
+            "attributes": {"locale": a.locale, "name": "SlicePilot", **iloc_attrs},
+            "relationships": {"appInfo": {"data": {"type": "appInfos", "id": info["id"]}}}}})
     asc.call("PATCH", f"/v1/appInfos/{info['id']}", {"data": {"type": "appInfos", "id": info["id"], "relationships": {
         "primaryCategory": {"data": {"type": "appCategories", "id": "UTILITIES"}},
         "secondaryCategory": {"data": {"type": "appCategories", "id": "GRAPHICS_AND_DESIGN"}}}}})

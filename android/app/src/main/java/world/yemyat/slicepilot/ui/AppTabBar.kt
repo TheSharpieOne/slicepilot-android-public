@@ -28,9 +28,12 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.annotation.StringRes
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import world.yemyat.slicepilot.R
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -40,13 +43,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  * back navigation and hide this bar.
  */
 enum class AppTab(
-    val label: String,
+    @param:StringRes val labelRes: Int,
     val icon: ImageVector,
     val target: Screen,
 ) {
-    HOME("Home", Icons.Filled.Home, Screen.Home),
-    PRINTER("Printer", Icons.Filled.Print, Screen.Printer),
-    FILES("Files", Icons.Filled.CollectionsBookmark, Screen.Library),
+    HOME(R.string.home, Icons.Filled.Home, Screen.Home),
+    PRINTER(R.string.printer, Icons.Filled.Print, Screen.Printer),
+    FILES(R.string.files, Icons.Filled.CollectionsBookmark, Screen.Library),
     ;
 
     companion object {
@@ -86,8 +89,8 @@ fun AppTabBar(
                 NavigationBarItem(
                     selected = tab == selected,
                     onClick = { vm.openScreen(tab.target) },
-                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                    label = { Text(tab.label) },
+                    icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
+                    label = { Text(stringResource(tab.labelRes)) },
                     colors = barColors,
                 )
             }
@@ -130,7 +133,7 @@ fun AppNavigationRail(
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
                     modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
                 ) {
-                    Icon(Icons.Filled.FolderOpen, contentDescription = "Local model")
+                    Icon(Icons.Filled.FolderOpen, contentDescription = stringResource(R.string.local_model))
                 }
             },
         ) {
@@ -139,8 +142,8 @@ fun AppNavigationRail(
                 NavigationRailItem(
                     selected = tab == selected,
                     onClick = { vm.openScreen(tab.target) },
-                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                    label = { Text(tab.label) },
+                    icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
+                    label = { Text(stringResource(tab.labelRes)) },
                     alwaysShowLabel = true,
                     colors = railColors,
                 )

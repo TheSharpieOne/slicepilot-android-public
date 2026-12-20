@@ -37,6 +37,8 @@ import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.Space
 import world.yemyat.slicepilot.ui.theme.brandPrimaryGradient
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * A model is loaded but no printer is connected, and the setup page needs one to slice for.
@@ -94,7 +96,7 @@ fun ConnectPrinterDialog(
                 }
                 Spacer(Modifier.height(Space.md))
                 Text(
-                    "Which printer?",
+                    stringResource(R.string.which_printer),
                     style = MaterialTheme.typography.headlineSmall,
                     // Explicit: inside a Dialog, LocalContentColor resolves to the dialog
                     // container's own colour, so an un-coloured title painted ink-on-ink in
@@ -114,7 +116,7 @@ fun ConnectPrinterDialog(
                 )
                 Spacer(Modifier.height(Space.lg))
                 BrandButton(
-                    text = "Connect to printer",
+                    text = stringResource(R.string.connect_to_printer),
                     onClick = onConnect,
                     modifier = Modifier.fillMaxWidth(),
                     height = 54.dp,
@@ -123,14 +125,14 @@ fun ConnectPrinterDialog(
                 // Half of new installs never connected a printer and stopped here. Slicing only
                 // needs a machine profile; the printer is asked for again at Print.
                 BrandButton(
-                    text = "Just slice it",
+                    text = stringResource(R.string.just_slice_it),
                     onClick = onSliceOnly,
                     modifier = Modifier.fillMaxWidth(),
                     height = 54.dp,
                     role = ButtonRole.Secondary,
                 )
                 TextButton(onClick = onLater) {
-                    Text("Not now", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.not_now), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

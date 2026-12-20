@@ -25,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.Space
 import world.yemyat.slicepilot.ui.theme.filamentColor
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Per-pair flush volume editor: the n x n matrix for the colours the next slice swaps between,
@@ -53,7 +55,7 @@ fun FlushMatrixDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Flushing volumes") },
+        title = { Text(stringResource(R.string.flushing_volumes)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text(
@@ -64,7 +66,7 @@ fun FlushMatrixDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 when {
-                    failed -> Text("Couldn't compute the volumes for these filaments.", color = MaterialTheme.colorScheme.error)
+                    failed -> Text(stringResource(R.string.couldn_t_compute_the_volumes_for_these_filaments), color = MaterialTheme.colorScheme.error)
                     computed == null ->
                         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
@@ -79,12 +81,12 @@ fun FlushMatrixDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
         dismissButton = {
             if (editedHere > 0) {
                 TextButton(onClick = {
                     for (r in colours.indices) for (c in colours.indices) if (r != c) vm.setFlushPair(colours[r], colours[c], null)
-                }) { Text("Reset all") }
+                }) { Text(stringResource(R.string.reset_all)) }
             }
         },
     )
@@ -124,7 +126,7 @@ private fun MatrixGrid(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "from ↓ to →",
+                stringResource(R.string.from_down_to_to),
                 modifier = Modifier.width(cellWidth),
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -225,7 +227,7 @@ private fun FlushCellDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { v -> text = v.filter(Char::isDigit).take(5) },
-                    label = { Text("Flush volume") },
+                    label = { Text(stringResource(R.string.flush_volume)) },
                     suffix = { Text("mm³") },
                     singleLine = true,
                     isError = !valid,
@@ -244,12 +246,12 @@ private fun FlushCellDialog(
                 enabled = valid,
                 // Typing the computed value back in is the same as "use computed".
                 onClick = { onSave(value?.takeIf { it != computed }) },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.save)) }
         },
         dismissButton = {
             Row {
-                if (current != null) TextButton(onClick = { onSave(null) }) { Text("Use computed") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (current != null) TextButton(onClick = { onSave(null) }) { Text(stringResource(R.string.use_computed)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         },
     )

@@ -68,6 +68,8 @@ import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.SegmentedControl
 import world.yemyat.slicepilot.ui.theme.SettingsRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * The Printer tab — the machine's home screen: identity, live job, live camera and
@@ -163,7 +165,7 @@ fun PrinterScreen(
                 Spacer(Modifier.height(if (spec.widthClass == WindowWidthClass.Compact) 6.dp else 14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Printer",
+                        stringResource(R.string.printer),
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
@@ -174,7 +176,7 @@ fun PrinterScreen(
                     // which needs a second printer to exist — with one connected there was no route
                     // back out of it at all.
                     if (printer != null) {
-                        TextButton(onClick = onOpenConnect) { Text("Manage") }
+                        TextButton(onClick = onOpenConnect) { Text(stringResource(R.string.manage)) }
                     }
                 }
 
@@ -323,14 +325,14 @@ private fun BambuAuthControlNotice(onManage: () -> Unit) {
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                "Authorization Control is enabled on this printer. Live monitoring works over Bambu Cloud; switch to LAN-Only Developer Mode for direct printing and controls.",
+                stringResource(R.string.authorization_control_is_enabled_on_this_printer),
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onManage) {
-                Text("LAN setup", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.lan_setup), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -472,7 +474,7 @@ private fun PrinterHero(
             if (filament != null && filament.present) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Loaded filament",
+                        stringResource(R.string.loaded_filament),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -569,7 +571,7 @@ private fun LiveCameraCard(
                     ) {
                         Icon(
                             Icons.Filled.Fullscreen,
-                            contentDescription = "Full screen camera",
+                            contentDescription = stringResource(R.string.full_screen_camera),
                             tint = Color.White,
                             modifier = Modifier.size(22.dp),
                         )
@@ -588,7 +590,7 @@ private fun LiveCameraCard(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "No camera detected on this printer",
+                        stringResource(R.string.no_camera_detected_on_this_printer),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -605,7 +607,7 @@ private fun LiveCameraCard(
                     )
                     Spacer(Modifier.height(6.dp))
                     TextButton(onClick = { vm.startCamera() }) {
-                        Text("Retry camera")
+                        Text(stringResource(R.string.retry_camera))
                     }
                 }
             } else {
@@ -618,7 +620,7 @@ private fun LiveCameraCard(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Starting the camera…",
+                        stringResource(R.string.starting_the_camera),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -728,13 +730,13 @@ private fun SetupCard(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsRow(
             icon = Icons.Filled.Tune,
-            title = "Controls",
-            subtitle = "Pause · light · temps · fans",
+            title = stringResource(R.string.controls),
+            subtitle = stringResource(R.string.pause_light_temps_fans),
             onClick = onControls,
         )
         SettingsRow(
             icon = Icons.Filled.Print,
-            title = "Slicer profile",
+            title = stringResource(R.string.slicer_profile),
             subtitle = selectedProfile?.takeIf { it.isNotBlank() } ?: "Choose printer profile",
             onClick = onProfile,
         )
@@ -773,7 +775,7 @@ private fun DiscoverySection(
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "No printer found yet",
+                            stringResource(R.string.no_printer_found_yet),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -785,7 +787,7 @@ private fun DiscoverySection(
                         )
                     }
                     BrandButton(
-                        text = "Connect to printer",
+                        text = stringResource(R.string.connect_to_printer),
                         onClick = onOpenConnect,
                         modifier =
                             if (compact) {
@@ -840,7 +842,7 @@ private fun DiscoverySection(
                             )
                         }
                         Text(
-                            "Connect",
+                            stringResource(R.string.connect),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -851,12 +853,12 @@ private fun DiscoverySection(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Searching Wi-Fi and cloud",
+                    stringResource(R.string.searching_wi_fi_and_cloud),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onOpenConnect) { Text("Add another") }
+                TextButton(onClick = onOpenConnect) { Text(stringResource(R.string.add_another)) }
             }
         }
     }

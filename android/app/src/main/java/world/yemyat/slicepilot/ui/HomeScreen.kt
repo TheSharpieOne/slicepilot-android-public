@@ -38,6 +38,8 @@ import world.yemyat.slicepilot.repo.ModelSource
 import world.yemyat.slicepilot.ui.components.SharedAndroidView
 import world.yemyat.slicepilot.ui.theme.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Home: the state of the current project (printer, loaded model, live print) on
@@ -154,8 +156,8 @@ fun HomeScreen(
                             )
                         },
                         iconBg = MaterialTheme.colorScheme.errorContainer,
-                        title = "Slicing engine missing",
-                        subtitle = "The native library failed to load. Reinstall SlicePilot from Google Play.",
+                        title = stringResource(R.string.slicing_engine_missing),
+                        subtitle = stringResource(R.string.the_native_library_failed_to_load_reinstall_slic),
                         onClick = {
                             val uri = android.net.Uri.parse("market://details?id=${ctx.packageName}")
                             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
@@ -252,8 +254,8 @@ fun HomeScreen(
                                 )
                             },
                             iconBg = MaterialTheme.colorScheme.surfaceVariant,
-                            title = "Connect your printer",
-                            subtitle = "Wi-Fi or Cloud",
+                            title = stringResource(R.string.connect_your_printer),
+                            subtitle = stringResource(R.string.wi_fi_or_cloud),
                             onClick = onOpenConnect,
                         )
                     }
@@ -275,7 +277,7 @@ fun HomeScreen(
                             Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.onErrorContainer)
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "Model failed to load",
+                                    stringResource(R.string.model_failed_to_load),
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
@@ -285,7 +287,7 @@ fun HomeScreen(
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
-                            TextButton(onClick = { vm.dismissModelError() }) { Text("Dismiss") }
+                            TextButton(onClick = { vm.dismissModelError() }) { Text(stringResource(R.string.dismiss)) }
                         }
                     }
                 }
@@ -313,7 +315,7 @@ fun HomeScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Filled.FolderOpen, "Local model") },
-                text = { Text("Local model", fontWeight = FontWeight.SemiBold) },
+                text = { Text(stringResource(R.string.local_model), fontWeight = FontWeight.SemiBold) },
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
@@ -423,7 +425,7 @@ private fun LoadedModelRow(
         }
         onDiscard?.let {
             TextButton(onClick = it) {
-                Text("Discard", color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.discard), color = MaterialTheme.colorScheme.error)
             }
         }
     }

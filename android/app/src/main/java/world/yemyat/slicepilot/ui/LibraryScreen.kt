@@ -76,6 +76,8 @@ import world.yemyat.slicepilot.ui.theme.SegmentedControl
 import java.io.File
 import java.util.Date
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * The Files tab: everything the app keeps on this device, in three shelves —
@@ -132,7 +134,7 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     Text(
-                        "Files",
+                        stringResource(R.string.files),
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
@@ -148,7 +150,7 @@ fun LibraryScreen(
                 }
             } else {
                 Text(
-                    "Files",
+                    stringResource(R.string.files),
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -225,16 +227,16 @@ private fun SavedModels(
     if (removing != null) {
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove from My models?") },
+            title = { Text(stringResource(R.string.remove_from_my_models)) },
             text = { Text("\"${removing.name}\" will be deleted from the app.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = null
                     favorites.remove(removing.id)
-                }) { Text("Remove") }
+                }) { Text(stringResource(R.string.remove)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRemove = null }) { Text("Keep") }
+                TextButton(onClick = { confirmRemove = null }) { Text(stringResource(R.string.keep)) }
             },
         )
     }
@@ -242,7 +244,7 @@ private fun SavedModels(
     if (entries.isEmpty()) {
         EmptyShelf(
             icon = Icons.Filled.CollectionsBookmark,
-            title = "Nothing kept yet",
+            title = stringResource(R.string.nothing_kept_yet),
             body = "Star a model's download button in the feed to save it here.",
             action = "Find models" to onFindModels,
             compact = compact,
@@ -365,7 +367,7 @@ private fun FileRow(
         if (onShare != null) {
             BrandIconButton(
                 icon = Icons.Filled.Share,
-                contentDescription = "Share G-code",
+                contentDescription = stringResource(R.string.share_g_code),
                 onClick = onShare,
                 size = 42.dp,
                 role = ButtonRole.Tonal,
@@ -375,7 +377,7 @@ private fun FileRow(
         // file, so the second tap has to say out loud that it deletes.
         BrandIconButton(
             icon = Icons.Filled.Delete,
-            contentDescription = "Delete",
+            contentDescription = stringResource(R.string.delete),
             onClick = onDelete,
             size = 42.dp,
             role = ButtonRole.Destructive,
@@ -402,7 +404,7 @@ private fun SlicedGcode(
     if (pending != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete this g-code?") },
+            title = { Text(stringResource(R.string.delete_this_g_code)) },
             text = {
                 Text(
                     "Sliced from \"${pending.modelName}\" " +
@@ -413,10 +415,10 @@ private fun SlicedGcode(
                 TextButton(onClick = {
                     confirmDelete = null
                     vm.deleteGcodeFromHistory(pending)
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = null }) { Text("Keep") }
+                TextButton(onClick = { confirmDelete = null }) { Text(stringResource(R.string.keep)) }
             },
         )
     }
@@ -424,7 +426,7 @@ private fun SlicedGcode(
     if (history.isEmpty()) {
         EmptyShelf(
             icon = Icons.Filled.Print,
-            title = "Nothing sliced yet",
+            title = stringResource(R.string.nothing_sliced_yet),
             body = "Slice a model and its g-code is filed here until it prints.",
             action = "Find models" to onFindModels,
             compact = compact,
@@ -560,7 +562,7 @@ private fun CameraPhotos(
     if (photos.isEmpty()) {
         EmptyShelf(
             icon = Icons.Filled.PhotoCamera,
-            title = "No photos yet",
+            title = stringResource(R.string.no_photos_yet),
             body = "Take one with the shutter on the printer camera.",
             action = null,
             compact = compact,

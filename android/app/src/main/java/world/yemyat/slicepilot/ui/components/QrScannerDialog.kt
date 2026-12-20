@@ -53,6 +53,8 @@ import com.google.mlkit.vision.common.InputImage
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Space
 import java.util.concurrent.Executors
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Camera half of pairing: the printer's screen shows a QR holding its pairing code, and Matrix
@@ -104,14 +106,14 @@ fun QrScannerDialog(
                 ) {
                     Spacer(Modifier.height(Space.xl))
                     Text(
-                        "SlicePilot needs the camera to read the printer's QR code.",
+                        stringResource(R.string.slicepilot_needs_the_camera_to_read_the_printer),
                         color = Color.White,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(Space.md))
                     Text(
-                        "Allow",
+                        stringResource(R.string.allow),
                         color = LanternGold,
                         modifier =
                             Modifier
@@ -134,7 +136,7 @@ fun QrScannerDialog(
                 Icon(Icons.Filled.Close, "Close", tint = Color.White)
             }
             Text(
-                "Line up the QR code shown on the printer's screen",
+                stringResource(R.string.line_up_the_qr_code_shown_on_the_printer_s_scree),
                 color = Color.White.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center,
                 modifier =
@@ -250,7 +252,7 @@ private fun CameraPreview(onCode: (String) -> Unit) {
 
     if (cameraError) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No camera available on this device.", color = Color.White)
+            Text(stringResource(R.string.no_camera_available_on_this_device), color = Color.White)
         }
     } else {
         SharedAndroidView(view = previewView, modifier = Modifier.fillMaxSize())

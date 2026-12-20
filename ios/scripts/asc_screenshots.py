@@ -42,6 +42,7 @@ def png_size(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--set", action="append", required=True, help="DISPLAY_TYPE=file1,file2,...")
+    ap.add_argument("--locale", default=LOCALE, help="App Store Connect locale (e.g. en-US, de-DE, fr-FR, es-ES, it, ru)")
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args()
 
@@ -66,8 +67,11 @@ def main():
     aid = asc.call("GET", f"/v1/apps?filter[bundleId]={BUNDLE_ID}")["data"][0]["id"]
     ver = [v for v in asc.call("GET", f"/v1/apps/{aid}/appStoreVersions?filter[platform]=IOS")["data"]
            if v["attributes"]["appStoreState"] == "PREPARE_FOR_SUBMISSION"][0]
-    loc = [x for x in asc.call("GET", f"/v1/appStoreVersions/{ver['id']}/appStoreVersionLocalizations")["data"]
-           if x["attributes"]["locale"] == LOCALE][0]
+    vlocs = [x for x in asc.call("GET", f"/v1/appStoreVersions/{ver['id']}/appStoreVersionLocalizations")["data"]
+             if x["attributes"]["locale"] == a.locale]
+    if not vlocs:
+        sys.exit(f"localization {a.locale} not found on editable version; run asc_metadata.py --locale {a.locale} first")
+    loc = vlocs[0]
     sets = {s["attributes"]["screenshotDisplayType"]: s["id"]
             for s in asc.call("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")["data"]}
 

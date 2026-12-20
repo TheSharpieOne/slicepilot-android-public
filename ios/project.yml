@@ -1,6 +1,14 @@
 name: SlicePilot
 options:
   bundleIdPrefix: world.yemyat
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - de
+    - fr
+    - es
+    - it
+    - ru
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"

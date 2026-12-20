@@ -57,6 +57,8 @@ import world.yemyat.slicepilot.model.TextStampMode
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Compact dark-glass bottom dock panel inside Edit 3D for adding and styling 3D text engravings
@@ -116,12 +118,12 @@ internal fun TextEngraveToolPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = "Add text",
+                        contentDescription = stringResource(R.string.add_text),
                         tint = LanternGold,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = "Add",
+                        text = stringResource(R.string.add),
                         color = LanternGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -135,7 +137,7 @@ internal fun TextEngraveToolPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = "Delete text",
+                        contentDescription = stringResource(R.string.delete_text),
                         tint = Color(0xFFFFB49E),
                         modifier = Modifier.size(18.dp),
                     )
@@ -185,7 +187,7 @@ internal fun TextEngraveToolPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Tap + Add or touch the 3D model to engrave text",
+                    text = stringResource(R.string.tap_plus_add_or_touch_the_3d_model_to_engrave_te),
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -213,7 +215,7 @@ internal fun TextEngraveToolPanel(
             ) {
                 if (active.text.isEmpty()) {
                     Text(
-                        text = "Enter text…",
+                        text = stringResource(R.string.enter_text),
                         color = Color.White.copy(alpha = 0.45f),
                         fontSize = 13.sp,
                     )
@@ -320,7 +322,7 @@ internal fun TextEngraveToolPanel(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CompactSliderControl(
-                label = "Size",
+                label = stringResource(R.string.size),
                 valueText = "${active.sizeMm.roundToInt()} mm",
                 value = active.sizeMm,
                 range = TextStamp.MIN_SIZE_MM..40f,
@@ -332,7 +334,7 @@ internal fun TextEngraveToolPanel(
                 },
             )
             CompactSliderControl(
-                label = "Depth",
+                label = stringResource(R.string.depth),
                 valueText = String.format(Locale.US, "%.1f mm", active.depthMm),
                 value = active.depthMm,
                 range = TextStamp.MIN_DEPTH_MM..4.0f,
@@ -352,7 +354,7 @@ internal fun TextEngraveToolPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             CompactSliderControl(
-                label = "Angle",
+                label = stringResource(R.string.angle),
                 valueText = "${active.rotationDeg.roundToInt()}°",
                 value = active.rotationDeg,
                 range = -180f..180f,
@@ -389,7 +391,7 @@ internal fun TextEngraveToolPanel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "Text filament",
+                    text = stringResource(R.string.text_filament),
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,

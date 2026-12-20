@@ -64,6 +64,8 @@ import world.yemyat.slicepilot.ui.theme.ButtonSize
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Radius
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Everything that can be set on the machine, in one sheet: the job actions, the case
@@ -102,7 +104,7 @@ fun PrinterControlsSheet(
             val current: PrintStatus? = status
             if (current == null) {
                 Text(
-                    "Reading the printer… controls appear as soon as it answers.",
+                    stringResource(R.string.reading_the_printer_controls_appear_as_soon_as_i),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -134,7 +136,7 @@ fun PrinterControlsSheet(
                     BrandSectionLabel("Temperature targets")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TargetPicker(
-                            label = "Nozzle",
+                            label = stringResource(R.string.nozzle),
                             currentTemp = current.nozzleTarget?.toInt() ?: -1,
                             presets = listOf(0, 180, 200, 220, 240, 260),
                             maxTemp = LIVE_NOZZLE_TEMP_MAX,
@@ -143,7 +145,7 @@ fun PrinterControlsSheet(
                             modifier = Modifier.weight(1f),
                         )
                         TargetPicker(
-                            label = "Bed",
+                            label = stringResource(R.string.bed),
                             currentTemp = current.bedTarget?.toInt() ?: -1,
                             presets = listOf(0, 45, 60, 80, 100),
                             maxTemp = BED_TEMP_MAX,
@@ -185,10 +187,10 @@ private fun StandaloneBedLevelControl(
     if (confirmLevel) {
         AlertDialog(
             onDismissRequest = { confirmLevel = false },
-            title = { Text("Level bed now?") },
+            title = { Text(stringResource(R.string.level_bed_now)) },
             text = {
                 Text(
-                    "The printer will home all axes and probe a full bed mesh (G28 + BED_MESH_CALIBRATE). Make sure the build plate is clear before starting.",
+                    stringResource(R.string.the_printer_will_home_all_axes_and_probe_a_full),
                 )
             },
             confirmButton = {
@@ -197,10 +199,10 @@ private fun StandaloneBedLevelControl(
                         confirmLevel = false
                         vm.levelBed()
                     },
-                ) { Text("Start leveling") }
+                ) { Text(stringResource(R.string.start_leveling)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmLevel = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmLevel = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -218,7 +220,7 @@ private fun StandaloneBedLevelControl(
         )
     } else if (status.isLeveling) {
         Text(
-            "Auto bed leveling in progress…",
+            stringResource(R.string.auto_bed_leveling_in_progress),
             fontSize = 13.sp,
             color = LanternGold,
             fontWeight = FontWeight.Medium,
@@ -253,38 +255,38 @@ fun PrinterJobActions(
     if (confirmPause) {
         AlertDialog(
             onDismissRequest = { confirmPause = false },
-            title = { Text("Pause print?") },
+            title = { Text(stringResource(R.string.pause_print)) },
             text = {
-                Text("The printer will pause at the current position. You can resume from here or from the notification.")
+                Text(stringResource(R.string.the_printer_will_pause_at_the_current_position_y))
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmPause = false
                     vm.pausePrint()
-                }) { Text("Pause") }
+                }) { Text(stringResource(R.string.pause)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmPause = false }) { Text("Keep printing") }
+                TextButton(onClick = { confirmPause = false }) { Text(stringResource(R.string.keep_printing)) }
             },
         )
     }
     if (confirmStop) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text("Stop print?") },
+            title = { Text(stringResource(R.string.stop_print_f43cf8)) },
             text = {
                 Text(
-                    "The print will be stopped and the printer will cool down. A stopped print cannot be resumed — the file has to be started again.",
+                    stringResource(R.string.the_print_will_be_stopped_and_the_printer_will_c),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmStop = false
                     vm.stopPrintJob()
-                }) { Text("Stop print", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.stop_print), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmStop = false }) { Text("Keep printing") }
+                TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.keep_printing)) }
             },
         )
     }
@@ -441,7 +443,7 @@ private fun TargetPicker(
                 }
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("Custom…", fontWeight = FontWeight.SemiBold) },
+                    text = { Text(stringResource(R.string.custom_4b7ed7), fontWeight = FontWeight.SemiBold) },
                     onClick = {
                         expanded = false
                         customOpen = true
@@ -506,7 +508,7 @@ internal fun PrintSpeedControls(
                     onClick = { customOpen = true },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 ) {
-                    Text("Custom…", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.custom_4b7ed7), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -591,7 +593,7 @@ internal fun CustomSpeedDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Print speed") },
+        title = { Text(stringResource(R.string.print_speed)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -640,12 +642,12 @@ internal fun CustomSpeedDialog(
                 enabled = valid,
                 onClick = { parsed?.let(onConfirm) },
             ) {
-                Text("Set", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.set), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         },
     )
@@ -729,12 +731,12 @@ internal fun CustomTemperatureDialog(
                 enabled = valid,
                 onClick = { parsed?.let(onConfirm) },
             ) {
-                Text("Set", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.set), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         },
     )
@@ -764,7 +766,7 @@ private fun FanControls(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 Text(
-                    "Printer-controlled",
+                    stringResource(R.string.printer_controlled),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -787,13 +789,13 @@ private fun FanControls(
     LaunchedEffect(auxPctFromStatus) { auxPct = auxPctFromStatus }
 
     FanSlider(
-        label = "Model fan",
+        label = stringResource(R.string.model_fan),
         percent = modelPct,
         onValueChange = { modelPct = it },
         onCommit = { vm.setFanSpeed(it) },
     )
     FanSlider(
-        label = "Aux fan",
+        label = stringResource(R.string.aux_fan),
         percent = auxPct,
         onValueChange = { auxPct = it },
         onCommit = { vm.setAuxFanSpeed(it) },

@@ -62,6 +62,8 @@ import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.update.WhatsNewEntry
 import world.yemyat.slicepilot.update.WhatsNewIcon
 import world.yemyat.slicepilot.update.WhatsNewPresentation
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 private const val DISCORD_INVITE_URL = "https://discord.gg/CszyhdSh3a"
 private val DiscordBlurple = Color(0xFF5865F2)
@@ -136,7 +138,7 @@ fun WhatsNewDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "What's new",
+                                text = stringResource(R.string.what_s_new),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onSurface,
@@ -202,7 +204,7 @@ fun WhatsNewDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Got it",
+                        text = stringResource(R.string.got_it),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -247,20 +249,20 @@ private fun WhatsNewDiscordCard(onClick: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(
-                    text = "Join our Discord",
+                    text = stringResource(R.string.join_our_discord),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = scheme.onSurface,
                 )
                 Text(
-                    text = "Share feedback and feature ideas",
+                    text = stringResource(R.string.share_feedback_and_feature_ideas),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = "Open Discord invite",
+                contentDescription = stringResource(R.string.open_discord_invite),
                 tint = DiscordBlurple,
                 modifier = Modifier.size(18.dp),
             )

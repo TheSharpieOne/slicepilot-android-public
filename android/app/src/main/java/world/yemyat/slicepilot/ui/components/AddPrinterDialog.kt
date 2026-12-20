@@ -29,6 +29,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import world.yemyat.slicepilot.ui.AppViewModel
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * The app's half of Matrix's Add-device screen, which asks for one thing only: the PIN the
@@ -56,7 +58,7 @@ fun AddPrinterDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add printer", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.add_printer), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -78,7 +80,7 @@ fun AddPrinterDialog(
                 OutlinedTextField(
                     value = pincode,
                     onValueChange = onPincodeChange,
-                    label = { Text("PIN code") },
+                    label = { Text(stringResource(R.string.pin_code)) },
                     singleLine = true,
                     enabled = !busy,
                     keyboardOptions =
@@ -90,14 +92,14 @@ fun AddPrinterDialog(
                         KeyboardActions(
                             onDone = { if (pincode.isNotBlank()) onSubmit() },
                         ),
-                    supportingText = { Text("On the printer's settings screen") },
+                    supportingText = { Text(stringResource(R.string.on_the_printer_s_settings_screen)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (busy) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("Pairing…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.pairing), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 attempt?.error?.let {
@@ -110,7 +112,7 @@ fun AddPrinterDialog(
                 ) {
                     Icon(Icons.Filled.QrCode2, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Scan QR code")
+                    Text(stringResource(R.string.scan_qr_code))
                 }
             }
         },
@@ -119,12 +121,12 @@ fun AddPrinterDialog(
                 onClick = onSubmit,
                 enabled = pincode.isNotBlank() && !busy,
             ) {
-                Text("Pair")
+                Text(stringResource(R.string.pair))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         },
     )

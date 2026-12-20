@@ -140,6 +140,8 @@ import world.yemyat.slicepilot.ui.theme.SuccessDark
 import world.yemyat.slicepilot.ui.theme.SuccessLight
 import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 @Composable
 fun PrintingScreen(
@@ -249,7 +251,7 @@ private fun PrintStartScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.back),
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
@@ -443,7 +445,7 @@ private fun PrintStartScreen(
                             height = ButtonSize.Large,
                         )
                         BrandButton(
-                            text = "Done",
+                            text = stringResource(R.string.done),
                             role = ButtonRole.Secondary,
                             onClick = { vm.finishPrintToHome() },
                             modifier = Modifier.fillMaxWidth(),
@@ -452,7 +454,7 @@ private fun PrintStartScreen(
                     }
                 } else {
                     BrandButton(
-                        text = "Done",
+                        text = stringResource(R.string.done),
                         onClick = { vm.finishPrintToHome() },
                         modifier = Modifier.fillMaxWidth(),
                         height = ButtonSize.Large,
@@ -462,14 +464,14 @@ private fun PrintStartScreen(
                 if (showBambuExport) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         BrandButton(
-                            text = "Export .gcode.3mf",
+                            text = stringResource(R.string.export_gcode_3mf),
                             onClick = { vm.exportCurrentBambu3mf(source = "print_error_403") },
                             role = ButtonRole.Primary,
                             modifier = Modifier.fillMaxWidth(),
                             height = ButtonSize.Large,
                         )
                         BrandButton(
-                            text = "Back",
+                            text = stringResource(R.string.back),
                             onClick = onBack,
                             role = ButtonRole.Secondary,
                             modifier = Modifier.fillMaxWidth(),
@@ -560,38 +562,38 @@ fun DeviceStatusScreen(
     if (confirmPause) {
         AlertDialog(
             onDismissRequest = { confirmPause = false },
-            title = { Text("Pause print?") },
+            title = { Text(stringResource(R.string.pause_print)) },
             text = {
-                Text("The printer will pause at the current position. You can resume from here or from the notification.")
+                Text(stringResource(R.string.the_printer_will_pause_at_the_current_position_y))
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmPause = false
                     vm.pausePrint()
-                }) { Text("Pause") }
+                }) { Text(stringResource(R.string.pause)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmPause = false }) { Text("Keep printing") }
+                TextButton(onClick = { confirmPause = false }) { Text(stringResource(R.string.keep_printing)) }
             },
         )
     }
     if (confirmStop) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text("Stop print?") },
+            title = { Text(stringResource(R.string.stop_print_f43cf8)) },
             text = {
                 Text(
-                    "The print will be stopped and the printer will cool down. A stopped print cannot be resumed — the file has to be started again.",
+                    stringResource(R.string.the_print_will_be_stopped_and_the_printer_will_c),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmStop = false
                     vm.stopPrintJob()
-                }) { Text("Stop print", color = errorColor) }
+                }) { Text(stringResource(R.string.stop_print), color = errorColor) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmStop = false }) { Text("Keep printing") }
+                TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.keep_printing)) }
             },
         )
     }
@@ -624,7 +626,7 @@ fun DeviceStatusScreen(
                 IconButton(onClick = { if (printMode) vm.finishPrintToHome() else vm.closeDeviceStatus() }) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.back),
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
@@ -665,7 +667,7 @@ fun DeviceStatusScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                "Light",
+                                stringResource(R.string.light),
                                 color = if (lightOn) pausedColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -679,7 +681,7 @@ fun DeviceStatusScreen(
                     IconButton(onClick = { vm.toggleCamera() }) {
                         Icon(
                             if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-                            contentDescription = "Camera",
+                            contentDescription = stringResource(R.string.camera),
                             tint = if (cameraOn) BrandCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -758,7 +760,7 @@ fun DeviceStatusScreen(
                             ) {
                                 Icon(
                                     Icons.Filled.Fullscreen,
-                                    contentDescription = "Full screen camera",
+                                    contentDescription = stringResource(R.string.full_screen_camera),
                                     tint = Color.White,
                                     modifier = Modifier.size(22.dp),
                                 )
@@ -777,7 +779,7 @@ fun DeviceStatusScreen(
             } else if (printMode && !live) {
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    "Connecting to live status…",
+                    stringResource(R.string.connecting_to_live_status),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                 )
@@ -975,7 +977,7 @@ fun DeviceStatusScreen(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TargetMenu(
-                                label = "Nozzle",
+                                label = stringResource(R.string.nozzle),
                                 currentTemp = status?.nozzleTarget?.toInt() ?: -1,
                                 presets = listOf(0, 180, 200, 220, 240, 260),
                                 maxTemp = LIVE_NOZZLE_TEMP_MAX,
@@ -983,7 +985,7 @@ fun DeviceStatusScreen(
                                 onPick = { vm.setNozzleTarget(it) },
                             )
                             TargetMenu(
-                                label = "Bed",
+                                label = stringResource(R.string.bed),
                                 currentTemp = status?.bedTarget?.toInt() ?: -1,
                                 presets = listOf(0, 45, 60, 80, 100),
                                 maxTemp = BED_TEMP_MAX,
@@ -1005,7 +1007,7 @@ fun DeviceStatusScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "Fans (printer-controlled)",
+                                    stringResource(R.string.fans_printer_controlled),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     modifier = Modifier.weight(1f),
@@ -1023,7 +1025,7 @@ fun DeviceStatusScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "Model fan",
+                                    stringResource(R.string.model_fan),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     modifier = Modifier.weight(1f),
@@ -1051,7 +1053,7 @@ fun DeviceStatusScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "Aux fan",
+                                    stringResource(R.string.aux_fan),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     modifier = Modifier.weight(1f),
@@ -1096,7 +1098,7 @@ fun DeviceStatusScreen(
                                 height = 56.dp,
                             )
                             BrandButton(
-                                text = "Done",
+                                text = stringResource(R.string.done),
                                 role = ButtonRole.Secondary,
                                 onClick = { vm.finishPrintToHome() },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1105,7 +1107,7 @@ fun DeviceStatusScreen(
                         }
                     } else {
                         BrandButton(
-                            text = "Done",
+                            text = stringResource(R.string.done),
                             onClick = { vm.finishPrintToHome() },
                             modifier = Modifier.fillMaxWidth(),
                             height = 56.dp,
@@ -1130,7 +1132,7 @@ fun DeviceStatusScreen(
                         Spacer(Modifier.height(4.dp))
                     }
                     TextButton(onClick = { vm.closeDeviceStatus() }) {
-                        Text("Back to home", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        Text(stringResource(R.string.back_to_home), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     }
                 }
             }
@@ -1194,7 +1196,7 @@ private fun TargetMenu(
                 }
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("Custom…", fontWeight = FontWeight.SemiBold) },
+                    text = { Text(stringResource(R.string.custom_4b7ed7), fontWeight = FontWeight.SemiBold) },
                     onClick = {
                         expanded = false
                         customOpen = true
@@ -1285,7 +1287,7 @@ internal fun CameraShutter(
         if (photo != null) {
             Image(
                 bitmap = photo.asImageBitmap(),
-                contentDescription = "Photo just taken",
+                contentDescription = stringResource(R.string.photo_just_taken),
                 contentScale = ContentScale.Crop,
                 modifier =
                     Modifier
@@ -1295,7 +1297,7 @@ internal fun CameraShutter(
         } else {
             Icon(
                 Icons.Filled.PhotoCamera,
-                contentDescription = "Take a photo",
+                contentDescription = stringResource(R.string.take_a_photo),
                 tint = Color.White,
                 modifier = Modifier.size(diameter * 0.55f),
             )
@@ -1351,7 +1353,7 @@ fun CameraStage(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "Camera preview",
+                contentDescription = stringResource(R.string.camera_preview),
                 contentScale = contentScale,
                 modifier = scaled(Modifier.fillMaxSize()),
             )
@@ -1371,7 +1373,7 @@ fun CameraStage(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Waiting for printer video…",
+                            stringResource(R.string.waiting_for_printer_video),
                             fontSize = 12.sp,
                             color = Color.White.copy(alpha = 0.7f),
                         )
@@ -1516,14 +1518,14 @@ fun PhotosTab(
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                "No photos yet",
+                stringResource(R.string.no_photos_yet),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Take one with the shutter on the printer camera.",
+                stringResource(R.string.take_one_with_the_shutter_on_the_printer_camera),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1613,7 +1615,7 @@ private fun PhotoViewer(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this photo?") },
+            title = { Text(stringResource(R.string.delete_this_photo)) },
             text = {
                 Text(
                     if (photo.galleryUri != null) {
@@ -1629,12 +1631,12 @@ private fun PhotoViewer(
                     vm.deletePhoto(photo)
                     onBack()
                 }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
-                    Text("Keep", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.keep), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -1729,7 +1731,7 @@ private fun PhotoViewer(
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Share", fontSize = 13.sp, color = Color.White)
+                            Text(stringResource(R.string.share), fontSize = 13.sp, color = Color.White)
                         }
                     }
                     Box(
@@ -1751,7 +1753,7 @@ private fun PhotoViewer(
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Saved", fontSize = 13.sp, color = Color.White)
+                                Text(stringResource(R.string.saved), fontSize = 13.sp, color = Color.White)
                             }
                         }
                     } else {
@@ -1776,7 +1778,7 @@ private fun PhotoViewer(
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Save", fontSize = 13.sp, color = Color.White)
+                                Text(stringResource(R.string.save), fontSize = 13.sp, color = Color.White)
                             }
                         }
                     }

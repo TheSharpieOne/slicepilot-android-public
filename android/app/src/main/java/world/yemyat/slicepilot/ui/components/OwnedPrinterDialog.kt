@@ -20,6 +20,8 @@ import world.yemyat.slicepilot.ui.theme.BrandButton
 import world.yemyat.slicepilot.ui.theme.BrandCard
 import world.yemyat.slicepilot.ui.theme.ButtonRole
 import world.yemyat.slicepilot.ui.theme.Space
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /** One answer on the first-run question: the stored key and the label shown for it. */
 data class OwnedPrinterOption(val key: String, val label: String)
@@ -47,14 +49,14 @@ fun OwnedPrinterDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    "Which printer do you have?",
+                    stringResource(R.string.which_printer_do_you_have),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(Space.xs))
                 Text(
-                    "We'll set slicing up for it. You can connect it any time.",
+                    stringResource(R.string.we_ll_set_slicing_up_for_it_you_can_connect_it_a),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -72,7 +74,7 @@ fun OwnedPrinterDialog(
                     }
                 }
                 TextButton(onClick = onSkip) {
-                    Text("Skip", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.skip), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

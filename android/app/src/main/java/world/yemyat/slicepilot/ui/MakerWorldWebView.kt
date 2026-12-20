@@ -47,6 +47,8 @@ import world.yemyat.slicepilot.ui.theme.BrandCyan
 import world.yemyat.slicepilot.ui.theme.ButtonRole
 import world.yemyat.slicepilot.ui.theme.ButtonSize
 import world.yemyat.slicepilot.ui.theme.Space
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 private const val TAG = "MakerWorldWeb"
 
@@ -580,7 +582,7 @@ fun MakerWorldWebViewScreen(
                     ) {
                         if (showNative) {
                             BrandButton(
-                                text = "Native form",
+                                text = stringResource(R.string.native_form),
                                 onClick = { onSwitchToNative?.invoke() },
                                 role = if (showLoad) ButtonRole.Secondary else ButtonRole.Primary,
                                 enabled = !importing,

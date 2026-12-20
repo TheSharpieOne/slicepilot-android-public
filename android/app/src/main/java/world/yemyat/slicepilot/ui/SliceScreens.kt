@@ -61,6 +61,8 @@ import world.yemyat.slicepilot.ui.components.SharedAndroidView
 import world.yemyat.slicepilot.ui.theme.*
 import kotlin.math.max
 import kotlin.math.roundToInt
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 @Composable
 fun SlicingScreen(vm: AppViewModel) {
@@ -125,7 +127,7 @@ fun SlicingScreen(vm: AppViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Slicing",
+                        stringResource(R.string.slicing),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -171,7 +173,7 @@ fun SlicingScreen(vm: AppViewModel) {
                     onClick = { showCancelConfirm = true },
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) { Text("Cancel") }
+                ) { Text(stringResource(R.string.cancel)) }
             }
         }
     }
@@ -179,16 +181,16 @@ fun SlicingScreen(vm: AppViewModel) {
     if (showCancelConfirm) {
         AlertDialog(
             onDismissRequest = { showCancelConfirm = false },
-            title = { Text("Stop slicing?") },
-            text = { Text("The slice in progress will be cancelled and the G-code will not be generated.") },
+            title = { Text(stringResource(R.string.stop_slicing_ee2bc5)) },
+            text = { Text(stringResource(R.string.the_slice_in_progress_will_be_cancelled_and_the)) },
             confirmButton = {
                 TextButton(onClick = {
                     showCancelConfirm = false
                     vm.cancelSlice()
-                }) { Text("Stop slicing") }
+                }) { Text(stringResource(R.string.stop_slicing)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCancelConfirm = false }) { Text("Keep slicing") }
+                TextButton(onClick = { showCancelConfirm = false }) { Text(stringResource(R.string.keep_slicing)) }
             },
         )
     }
@@ -514,18 +516,18 @@ fun SlicePreviewScreen(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 PreviewModePill(
-                                    label = "Filament",
+                                    label = stringResource(R.string.filament),
                                     selected = colorMode == GcodeColorMode.FILAMENT,
                                     onClick = { colorMode = GcodeColorMode.FILAMENT },
                                 )
                                 PreviewModePill(
-                                    label = "Type",
+                                    label = stringResource(R.string.type),
                                     selected = colorMode == GcodeColorMode.LINE_TYPE,
                                     onClick = { colorMode = GcodeColorMode.LINE_TYPE },
                                 )
                                 if (hasSpeedData) {
                                     PreviewModePill(
-                                        label = "Speed",
+                                        label = stringResource(R.string.speed),
                                         selected = colorMode == GcodeColorMode.SPEED,
                                         onClick = { colorMode = GcodeColorMode.SPEED },
                                     )
@@ -536,7 +538,7 @@ fun SlicePreviewScreen(
                         if (hasTravelMoves) {
                             PreviewTogglePill(
                                 icon = Icons.Filled.Route,
-                                label = "Travel",
+                                label = stringResource(R.string.travel),
                                 active = showTravelMoves,
                                 activeTint = Color(0.22f, 0.74f, 0.97f),
                                 onClick = { showTravelMoves = !showTravelMoves },
@@ -545,7 +547,7 @@ fun SlicePreviewScreen(
 
                         PreviewTogglePill(
                             icon = Icons.Filled.Layers,
-                            label = "1 layer",
+                            label = stringResource(R.string.str_1_layer),
                             active = currentLayerOnly,
                             activeTint = MaterialTheme.colorScheme.primary,
                             onClick = { currentLayerOnly = !currentLayerOnly },
@@ -668,7 +670,7 @@ fun SlicePreviewScreen(
                                     ) {
                                         Icon(
                                             Icons.Filled.Timeline,
-                                            contentDescription = "Nozzle path scrubber",
+                                            contentDescription = stringResource(R.string.nozzle_path_scrubber),
                                             modifier = Modifier.size(14.dp),
                                             tint =
                                                 if (showNozzleScrub) {
@@ -678,7 +680,7 @@ fun SlicePreviewScreen(
                                                 },
                                         )
                                         Text(
-                                            "Path",
+                                            stringResource(R.string.path),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color =
@@ -699,7 +701,7 @@ fun SlicePreviewScreen(
                         ) {
                             BrandIconButton(
                                 icon = Icons.Filled.Remove,
-                                contentDescription = "Previous layer",
+                                contentDescription = stringResource(R.string.previous_layer),
                                 onClick = { layerCount = (currentLayer - 1).coerceAtLeast(1).toFloat() },
                                 enabled = currentLayer > 1,
                                 size = 38.dp,
@@ -714,7 +716,7 @@ fun SlicePreviewScreen(
                             )
                             BrandIconButton(
                                 icon = Icons.Filled.Add,
-                                contentDescription = "Next layer",
+                                contentDescription = stringResource(R.string.next_layer),
                                 onClick = { layerCount = (currentLayer + 1).coerceAtMost(maxLayer).toFloat() },
                                 enabled = currentLayer < maxLayer,
                                 size = 38.dp,
@@ -778,7 +780,7 @@ fun SlicePreviewScreen(
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        "Bed leveling",
+                                        stringResource(R.string.bed_leveling),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -829,7 +831,7 @@ fun SlicePreviewScreen(
                                             modifier = Modifier.heightIn(min = 28.dp),
                                         ) {
                                             Text(
-                                                "Export .gcode.3mf for Bambu Connect / Studio",
+                                                stringResource(R.string.export_gcode_3mf_for_bambu_connect_studio),
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
@@ -843,7 +845,7 @@ fun SlicePreviewScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             BrandButton(
-                                text = "Save G-code",
+                                text = stringResource(R.string.save_g_code),
                                 onClick = onSaveGcode,
                                 role = ButtonRole.Secondary,
                                 icon = { Icon(Icons.Filled.Save, null) },
@@ -852,13 +854,13 @@ fun SlicePreviewScreen(
                             )
                             BrandIconButton(
                                 icon = Icons.Filled.Share,
-                                contentDescription = "Share G-code",
+                                contentDescription = stringResource(R.string.share_g_code),
                                 onClick = onShareGcode,
                                 size = ButtonSize.Large,
                                 role = ButtonRole.Secondary,
                             )
                             BrandButton(
-                                text = "Print",
+                                text = stringResource(R.string.print),
                                 onClick = {
                                     if (criticalWarnings.isNotEmpty()) {
                                         showCriticalPrintConfirm = true
@@ -881,10 +883,10 @@ fun SlicePreviewScreen(
         AlertDialog(
             onDismissRequest = { showCriticalPrintConfirm = false },
             icon = { Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("G-code safety warning") },
+            title = { Text(stringResource(R.string.g_code_safety_warning)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("This G-code triggered safety checks. Inspect the preview before starting:")
+                    Text(stringResource(R.string.this_g_code_triggered_safety_checks_inspect_the))
                     criticalWarnings.forEach { w ->
                         Text(
                             "• ${w.title}: ${w.detail}",
@@ -900,10 +902,10 @@ fun SlicePreviewScreen(
                         showCriticalPrintConfirm = false
                         onPrint()
                     },
-                ) { Text("Print anyway") }
+                ) { Text(stringResource(R.string.print_anyway)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCriticalPrintConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { showCriticalPrintConfirm = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

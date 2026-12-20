@@ -40,6 +40,8 @@ import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.Space
 import world.yemyat.slicepilot.ui.theme.Vermillion
 import world.yemyat.slicepilot.ui.theme.brandPrimaryGradient
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Rationale shown before the Android 13+ notification permission prompt: a bare
@@ -72,7 +74,7 @@ fun NotificationRationaleDialog(onAllow: () -> Unit, onNotNow: () -> Unit) {
                 }
                 Spacer(Modifier.height(Space.md))
                 Text(
-                    "Stay in the loop",
+                    stringResource(R.string.stay_in_the_loop),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Black,
                 )
@@ -87,29 +89,29 @@ fun NotificationRationaleDialog(onAllow: () -> Unit, onNotNow: () -> Unit) {
                 Spacer(Modifier.height(Space.lg))
                 RationaleRow(
                     icon = Icons.Filled.Print,
-                    title = "Slicing progress",
-                    subtitle = "Right in the shade, with a ping when the slice is ready",
+                    title = stringResource(R.string.slicing_progress),
+                    subtitle = stringResource(R.string.right_in_the_shade_with_a_ping_when_the_slice_is),
                 )
                 RationaleRow(
                     icon = Icons.Filled.Notifications,
-                    title = "Live print status",
-                    subtitle = "Percent, layer and time left — with Pause, Resume and Stop",
+                    title = stringResource(R.string.live_print_status),
+                    subtitle = stringResource(R.string.percent_layer_and_time_left_with_pause_resume_an),
                 )
                 RationaleRow(
                     icon = Icons.Filled.CheckCircle,
-                    title = "Print finished",
-                    subtitle = "An alert the moment a print ends, cleanly or not",
+                    title = stringResource(R.string.print_finished),
+                    subtitle = stringResource(R.string.an_alert_the_moment_a_print_ends_cleanly_or_not),
                 )
                 Spacer(Modifier.height(Space.lg))
                 BrandButton(
-                    text = "Allow notifications",
+                    text = stringResource(R.string.allow_notifications),
                     onClick = onAllow,
                     modifier = Modifier.fillMaxWidth(),
                     height = 54.dp,
                 )
                 TextButton(onClick = onNotNow) {
                     Text(
-                        "Not now",
+                        stringResource(R.string.not_now),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

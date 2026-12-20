@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.sp
 import world.yemyat.slicepilot.ui.theme.BrandSectionLabel
 import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.Space
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Field styled like [world.yemyat.slicepilot.ui.theme.DropdownRow] that opens a searchable
@@ -151,14 +153,14 @@ fun PrinterProfilePickerSheet(
                     .padding(horizontal = 20.dp),
         ) {
             Text(
-                "Slicer printer profile",
+                stringResource(R.string.slicer_printer_profile),
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 color = scheme.onSurface,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Choose the machine and nozzle profile used when slicing.",
+                stringResource(R.string.choose_the_machine_and_nozzle_profile_used_when),
                 fontSize = 13.sp,
                 color = scheme.onSurfaceVariant,
             )
@@ -166,13 +168,13 @@ fun PrinterProfilePickerSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search Snapmaker, Bambu, Creality, Klipper…") },
+                placeholder = { Text(stringResource(R.string.search_snapmaker_bambu_creality_klipper)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon =
                     if (query.isNotEmpty()) {
                         {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search))
                             }
                         }
                     } else {
@@ -271,7 +273,7 @@ private fun ProfilePickerRow(
             if (selected) {
                 Icon(
                     imageVector = Icons.Filled.Check,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.selected),
                     tint = scheme.primary,
                     modifier = Modifier.size(18.dp),
                 )

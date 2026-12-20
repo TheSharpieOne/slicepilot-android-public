@@ -97,6 +97,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -397,7 +399,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                                     modifier = Modifier.size(17.dp),
                                 )
                                 Text(
-                                    "Edit 3D",
+                                    stringResource(R.string.edit_3d),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -468,7 +470,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 }
                 if (mesh != null && validBox && !fits) {
                     WarningBanner(
-                        title = "Model is larger than the build volume",
+                        title = stringResource(R.string.model_is_larger_than_the_build_volume),
                         detail =
                             "Model ${box[0].safeRoundToInt()}\u00d7${box[1].safeRoundToInt()}\u00d7${box[2].safeRoundToInt()} mm \u00b7 " +
                                 "Max ${volume.first.toInt()}\u00d7${volume.second.toInt()}\u00d7${volume.third.toInt()} mm",
@@ -563,7 +565,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                     )
                 } else {
                     DropdownRow(
-                        label = "Material",
+                        label = stringResource(R.string.material),
                         options = materials.map { MenuOption(it.label, it, filamentColor(it.colorHex)) },
                         selected = materials.firstOrNull { opt -> opt.key == material },
                         onSelect = { vm.setSetupMaterial(it.key) },
@@ -579,7 +581,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                             }
                         if (profiles.size > 1) {
                             DropdownRow(
-                                label = "Filament profile",
+                                label = stringResource(R.string.filament_profile),
                                 options = profiles.map { MenuOption(vm.friendlyMaterial(it), it) },
                                 selected = selectedSpool.profile,
                                 onSelect = {
@@ -613,7 +615,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                                 contentPadding = PaddingValues(0.dp),
                             ) {
                                 Text(
-                                    "Enter the printer's access code to load its filament",
+                                    stringResource(R.string.enter_the_printer_s_access_code_to_load_its_fila),
                                     fontSize = 13.sp,
                                 )
                             }
@@ -645,7 +647,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 // use, which is exactly what "Next: Slice" is about to do.
                 if (printerOptions.isNotEmpty() || allPrinterProfiles.isNotEmpty()) {
                     PrinterProfileSelectorRow(
-                        label = "Printer",
+                        label = stringResource(R.string.printer),
                         selected = config.printer,
                         recommended = printerOptions,
                         allProfiles = allPrinterProfiles.ifEmpty { printerOptions },
@@ -655,7 +657,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 }
                 if (processOptions.isNotEmpty()) {
                     DropdownRow(
-                        label = "Process",
+                        label = stringResource(R.string.process),
                         options = processOptions.map { MenuOption(it, it) },
                         selected = process,
                         onSelect = { vm.setSetupProcess(it) },
@@ -666,7 +668,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
 
         SwitchRow(
             icon = Icons.Filled.Build,
-            title = "Supports",
+            title = stringResource(R.string.supports),
             subtitle =
                 if (config.supportEnabled) {
                     "On · ${config.supportStyle.replaceFirstChar { it.uppercaseChar() }}" +
@@ -683,7 +685,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
         if (!isMoonrakerTarget) {
             SwitchRow(
                 icon = Icons.Filled.GridOn,
-                title = "Bed leveling",
+                title = stringResource(R.string.bed_leveling),
                 subtitle =
                     if (bedLeveling) {
                         "On · probes the bed before printing (~3 min)"
@@ -697,7 +699,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
 
         SettingsRow(
             icon = Icons.Filled.Tune,
-            title = "Advanced settings",
+            title = stringResource(R.string.advanced_settings),
             subtitle = advancedSummary(config),
             onClick = { showAdvanced = true },
         )
@@ -781,7 +783,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 )
             }
             BrandButton(
-                text = "Slice",
+                text = stringResource(R.string.slice),
                 onClick = {
                     when {
                         blockingTextWarnings.isNotEmpty() -> textFitGateOpen = true
@@ -804,7 +806,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Print setup", fontWeight = FontWeight.Bold) },
+                    title = { Text(stringResource(R.string.print_setup), fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         // The flow's exit, not just a navigation: leaving asks about the model
                         // (see AppViewModel.leavePrintSetup) instead of leaving it stranded on Home.
@@ -941,7 +943,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
         if (textFitGateOpen) {
             AlertDialog(
                 onDismissRequest = { textFitGateOpen = false },
-                title = { Text("Text won't print as shown") },
+                title = { Text(stringResource(R.string.text_won_t_print_as_shown)) },
                 text = { Text(blockingTextWarnings.joinToString("\n\n")) },
                 confirmButton = {
                     TextButton(
@@ -949,7 +951,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                             textFitGateOpen = false
                             fullscreenTool = FullscreenTool.TEXT
                         },
-                    ) { Text("Fix text", fontWeight = FontWeight.SemiBold) }
+                    ) { Text(stringResource(R.string.fix_text), fontWeight = FontWeight.SemiBold) }
                 },
                 dismissButton = {
                     TextButton(
@@ -957,7 +959,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                             textFitGateOpen = false
                             if (vm.requiresProToSlice()) paywallTrigger = "slice_text" else vm.sliceFromSetup()
                         },
-                    ) { Text("Slice anyway") }
+                    ) { Text(stringResource(R.string.slice_anyway)) }
                 },
             )
         }
@@ -1042,25 +1044,25 @@ private fun QuickTransformStrip(
             QuickToolItem(
                 tool = FullscreenTool.ROTATE,
                 icon = Icons.Filled.Rotate90DegreesCw,
-                label = "Rotate",
+                label = stringResource(R.string.rotate),
                 active = isRotated,
             ),
             QuickToolItem(
                 tool = FullscreenTool.MIRROR,
                 icon = Icons.Filled.Flip,
-                label = "Mirror",
+                label = stringResource(R.string.mirror),
                 active = isMirrored,
             ),
             QuickToolItem(
                 tool = FullscreenTool.MOVE,
                 icon = Icons.Filled.OpenWith,
-                label = "Move",
+                label = stringResource(R.string.move),
                 active = isMoved,
             ),
             QuickToolItem(
                 tool = FullscreenTool.FACE,
                 icon = Icons.Filled.Layers,
-                label = "Face",
+                label = stringResource(R.string.face),
                 active = isFaceChanged,
             ),
         )
@@ -1235,7 +1237,7 @@ private fun InlinePlatePickerStrip(
             FilterChip(
                 selected = selectedPlateIndex == null,
                 onClick = { onSelectPlate(null) },
-                label = { Text("All", fontSize = 12.sp) },
+                label = { Text(stringResource(R.string.all), fontSize = 12.sp) },
             )
         }
     }
@@ -1280,13 +1282,13 @@ private fun InlinePartsStrip(
             ) {
                 Icon(Icons.Filled.AutoAwesomeMosaic, null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Arrange", fontSize = 12.sp)
+                Text(stringResource(R.string.arrange), fontSize = 12.sp)
             }
             TextButton(
                 onClick = onManage,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Text("Manage", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.manage), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -1431,7 +1433,7 @@ private fun InlinePartsStrip(
                         tint = scheme.onPrimaryContainer,
                     )
                     Text(
-                        "Pose",
+                        stringResource(R.string.pose),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onPrimaryContainer,
@@ -1480,7 +1482,7 @@ private fun PartsSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Parts", style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.parts), style = MaterialTheme.typography.titleLarge)
                     Text(
                         "$printing of ${parts.size} will print",
                         style = MaterialTheme.typography.bodySmall,
@@ -1488,15 +1490,15 @@ private fun PartsSheet(
                     )
                 }
                 TextButton(onClick = onSelectAll, enabled = printing != parts.size) {
-                    Text("All")
+                    Text(stringResource(R.string.all))
                 }
                 TextButton(onClick = onSelectNone, enabled = printing != 0) {
-                    Text("None")
+                    Text(stringResource(R.string.none))
                 }
             }
 
             BrandButton(
-                text = "Auto-arrange on plate",
+                text = stringResource(R.string.auto_arrange_on_plate),
                 onClick = onArrange,
                 role = ButtonRole.Tonal,
                 icon = { Icon(Icons.Filled.AutoAwesomeMosaic, null, modifier = Modifier.size(18.dp)) },
@@ -1559,14 +1561,14 @@ private fun PartsSheet(
                             onClick = { onPosePart(index) },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
-                            Text("Pose", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.pose), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
 
             BrandButton(
-                text = "Done",
+                text = stringResource(R.string.done),
                 onClick = onDismiss,
                 role = ButtonRole.Primary,
                 height = ButtonSize.Medium,
@@ -1618,7 +1620,7 @@ private fun AmsFilamentMapSection(
                     onClick = onAutoMatch,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
-                    Text("Auto-match", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.auto_match), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1799,7 +1801,7 @@ private fun AmsFilamentMapSection(
                 onClick = onEnterAccessCode,
                 contentPadding = PaddingValues(0.dp),
             ) {
-                Text("Enter the printer's access code to load its spools", fontSize = 13.sp)
+                Text(stringResource(R.string.enter_the_printer_s_access_code_to_load_its_spoo), fontSize = 13.sp)
             }
         }
     }
@@ -2341,7 +2343,7 @@ private fun PrintSetupFullscreen(
                         ) {
                             Icon(
                                 Icons.Filled.AutoAwesomeMosaic,
-                                contentDescription = "Auto-arrange parts",
+                                contentDescription = stringResource(R.string.auto_arrange_parts),
                                 tint = Color.White,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -2406,7 +2408,7 @@ private fun PrintSetupFullscreen(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            "Reset",
+                            stringResource(R.string.reset),
                             color = Color(0xFFFFB49E),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2487,12 +2489,12 @@ private fun PrintSetupFullscreen(
                                 ) {
                                     Icon(
                                         Icons.Filled.AutoAwesome,
-                                        contentDescription = "Auto-orient flat base",
+                                        contentDescription = stringResource(R.string.auto_orient_flat_base),
                                         tint = LanternGold,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        "Auto-orient (best flat base)",
+                                        stringResource(R.string.auto_orient_best_flat_base),
                                         color = Color.White,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -2799,7 +2801,7 @@ private fun ScaleToolPanel(
                 )
             }
             ScalePresetChip(
-                label = "Fit",
+                label = stringResource(R.string.fit),
                 selected = false,
                 accent = true,
                 modifier = Modifier.weight(1f),

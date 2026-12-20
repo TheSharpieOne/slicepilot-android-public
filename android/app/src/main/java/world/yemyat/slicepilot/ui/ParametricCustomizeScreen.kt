@@ -75,6 +75,8 @@ import world.yemyat.slicepilot.ui.theme.Space
 import world.yemyat.slicepilot.ui.theme.SwatchDot
 import world.yemyat.slicepilot.ui.theme.filamentColor
 import java.io.File
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 private const val TAG = "ParametricCustom"
 
@@ -446,7 +448,7 @@ fun ParametricCustomizeScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Choose version", fontWeight = FontWeight.Bold) },
+                    title = { Text(stringResource(R.string.choose_version), fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -464,7 +466,7 @@ fun ParametricCustomizeScreen(
                 verticalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 Text(
-                    "This design includes multiple customizable templates. Pick the one you want to personalize.",
+                    stringResource(R.string.this_design_includes_multiple_customizable_templ),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -588,7 +590,7 @@ fun ParametricCustomizeScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Customize", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(stringResource(R.string.customize), fontWeight = FontWeight.Bold, maxLines = 1)
                         if (modelTitle.isNotBlank()) {
                             Text(
                                 modelTitle,
@@ -737,7 +739,7 @@ fun ParametricCustomizeScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             Text(msg, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             BrandButton(
-                                text = "Open MakerWorld editor",
+                                text = stringResource(R.string.open_makerworld_editor),
                                 onClick = { openWeb = true },
                                 role = ButtonRole.Primary,
                                 icon = { Icon(Icons.Filled.OpenInBrowser, null, Modifier.size(18.dp)) },
@@ -757,7 +759,7 @@ fun ParametricCustomizeScreen(
                             WavyDots()
                             Spacer(Modifier.width(Space.xs))
                             Text(
-                                "Loading customizable parameters…",
+                                stringResource(R.string.loading_customizable_parameters),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -770,12 +772,12 @@ fun ParametricCustomizeScreen(
                         BrandCard(modifier = Modifier.fillMaxWidth(), contentPadding = Space.md) {
                             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                                 Text(
-                                    "No editable OpenSCAD parameters were found in this file. You can still customize it in MakerWorld's editor.",
+                                    stringResource(R.string.no_editable_openscad_parameters_were_found_in_th),
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 BrandButton(
-                                    text = "Open MakerWorld editor",
+                                    text = stringResource(R.string.open_makerworld_editor),
                                     onClick = { openWeb = true },
                                     role = ButtonRole.Secondary,
                                     modifier = Modifier.fillMaxWidth(),
@@ -944,7 +946,7 @@ private fun CustomizerPreviewCard(
                     }
                 } else {
                     Text(
-                        "Drag to rotate",
+                        stringResource(R.string.drag_to_rotate),
                         fontSize = 10.sp,
                         color = Color.White,
                         modifier =
@@ -1241,7 +1243,7 @@ private fun FontPickerControl(
             }
             Icon(
                 Icons.Filled.ChevronRight,
-                contentDescription = "Browse fonts",
+                contentDescription = stringResource(R.string.browse_fonts),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
@@ -1320,7 +1322,7 @@ private fun FontPickerDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "Choose font",
+                            stringResource(R.string.choose_font),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
@@ -1328,7 +1330,7 @@ private fun FontPickerDialog(
                         IconButton(onClick = onDismiss) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.close),
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -1337,7 +1339,7 @@ private fun FontPickerDialog(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search or type any Google Font…") },
+                        placeholder = { Text(stringResource(R.string.search_or_type_any_google_font)) },
                         leadingIcon = { Icon(Icons.Filled.Search, null) },
                         trailingIcon =
                             if (query.isNotEmpty()) {
@@ -1415,7 +1417,7 @@ private fun FontPickerDialog(
                                 if (active) {
                                     Icon(
                                         Icons.Filled.Check,
-                                        contentDescription = "Selected",
+                                        contentDescription = stringResource(R.string.selected),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -1480,7 +1482,7 @@ private fun ColorPickerControl(
             }
             Icon(
                 Icons.Filled.ChevronRight,
-                contentDescription = "Choose colour",
+                contentDescription = stringResource(R.string.choose_colour),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
@@ -1586,7 +1588,7 @@ private fun ColorPickerDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "Choose colour",
+                            stringResource(R.string.choose_colour),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
@@ -1594,7 +1596,7 @@ private fun ColorPickerDialog(
                         IconButton(onClick = onDismiss) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.close),
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }

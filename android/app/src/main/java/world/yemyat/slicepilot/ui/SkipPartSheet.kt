@@ -54,6 +54,8 @@ import world.yemyat.slicepilot.ui.theme.BrandCyan
 import world.yemyat.slicepilot.ui.theme.BrandSectionLabel
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Radius
+import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.R
 
 /**
  * Mid-print object cancellation sheet for Klipper/COSMOS printers running `[exclude_object]`.
@@ -75,7 +77,7 @@ fun SkipPartSheet(
     pendingSkip?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingSkip = null },
-            title = { Text("Skip this part?") },
+            title = { Text(stringResource(R.string.skip_this_part)) },
             text = {
                 Text(
                     "The printer will stop printing \"${target.name}\" and continue with the remaining parts. " +
@@ -89,11 +91,11 @@ fun SkipPartSheet(
                         onExclude(target.name)
                     },
                 ) {
-                    Text("Skip part", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.skip_part), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingSkip = null }) { Text("Keep printing") }
+                TextButton(onClick = { pendingSkip = null }) { Text(stringResource(R.string.keep_printing)) }
             },
         )
     }
@@ -124,7 +126,7 @@ fun SkipPartSheet(
                     modifier = Modifier.size(22.dp),
                 )
                 Column(Modifier.weight(1f)) {
-                    Text("Skip a part", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.skip_a_part), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(
                         "$remainingCount of ${status.objects.size} parts active",
                         fontSize = 12.sp,
@@ -134,7 +136,7 @@ fun SkipPartSheet(
             }
 
             Text(
-                "Cancel a detached or failed part without stopping the rest of the build plate.",
+                stringResource(R.string.cancel_a_detached_or_failed_part_without_stoppin),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -247,7 +249,7 @@ fun SkipPartSheet(
                             if (isExcluded) {
                                 Icon(
                                     Icons.Filled.Block,
-                                    contentDescription = "Skipped",
+                                    contentDescription = stringResource(R.string.skipped),
                                     tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -267,7 +269,7 @@ fun SkipPartSheet(
                                         ),
                                 ) {
                                     Text(
-                                        "Skip",
+                                        stringResource(R.string.skip),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color =
@@ -286,7 +288,7 @@ fun SkipPartSheet(
 
             if (remainingCount <= 1) {
                 Text(
-                    "Only one active part remains — use Stop print if you want to cancel the entire job.",
+                    stringResource(R.string.only_one_active_part_remains_use_stop_print_if_y),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
