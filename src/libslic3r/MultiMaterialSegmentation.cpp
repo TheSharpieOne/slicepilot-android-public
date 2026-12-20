@@ -1,3 +1,4 @@
+#include <atomic>
 #include "MultiMaterialSegmentation.hpp"
 #include "BoundingBox.hpp"
 #include "ClipperUtils.hpp"
@@ -1248,7 +1249,8 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
                                                                                       const std::vector<ExPolygons>                                   &input_expolygons,
                                                                                       const std::function<ModelVolumeFacetsInfo(const ModelVolume &)> &extract_facets_info,
                                                                                       const size_t                                                     num_facets_states,
-                                                                                      const std::function<void()>                                     &throw_on_cancel_callback)
+                                                                                      const std::function<void()>                                     &throw_on_cancel_callback,
+                                                                                      const std::function<void(int, const std::string &)>             &progress_callback)
 {
     BOOST_LOG_TRIVIAL(debug) << "Print object segmentation - Segmentation of top and bottom layers in parallel - Begin";
     const size_t num_layers    = input_expolygons.size();
@@ -1487,9 +1489,14 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
         }
     };
 
+    std::atomic<size_t> surface_done{0};
+    const size_t        surface_step = std::max<size_t>(1, num_layers / 20);
+    if (progress_callback)
+        progress_callback(10, "Segmenting colours (surfaces)");
     tbb::parallel_for(tbb::blocked_range<size_t>(0, num_layers), [&num_layers, &num_facets_states, &layer_color_stat, &top_raw, &triangles_by_color_top,
                                                                   &throw_on_cancel_callback, &bottom_raw, &triangles_by_color_bottom, &project_to_shells,
-                                                                  &shell_triangles_by_color_top, &shell_triangles_by_color_bottom](const tbb::blocked_range<size_t> &range) {
+                                                                  &shell_triangles_by_color_top, &shell_triangles_by_color_bottom,
+                                                                  &surface_done, surface_step, &progress_callback](const tbb::blocked_range<size_t> &range) {
         for (size_t layer_idx = range.begin(); layer_idx < range.end(); ++ layer_idx) {
             // Each colour writes only its own vectors, so the colours run in parallel: a painted top or bottom face
             // projects onto a single layer, which otherwise did all of its colours on one thread.
@@ -1521,6 +1528,9 @@ static inline std::vector<std::vector<ExPolygons>> segmentation_top_and_bottom_l
                         }
                     }
             });
+            const size_t d = ++surface_done;
+            if (progress_callback && (d % surface_step == 0 || d == num_layers))
+                progress_callback(10, "Segmenting colours (surfaces) " + std::to_string(d) + " / " + std::to_string(num_layers));
         }
     });
 
@@ -2000,7 +2010,8 @@ static std::vector<std::vector<ExPolygons>> merge_segmented_layers(const std::ve
                                                                    const std::vector<std::vector<ExPolygons>> &segmented_regions,
                                                                    std::vector<std::vector<ExPolygons>>      &&top_and_bottom_layers,
                                                                    const size_t                                num_facets_states,
-                                                                   const std::function<void()>                &throw_on_cancel_callback)
+                                                                   const std::function<void()>                &throw_on_cancel_callback,
+                                                                   const std::function<void(int, const std::string &)> &progress_callback)
 {
     const size_t                         num_layers = segmented_regions.size();
     std::vector<std::vector<ExPolygons>> segmented_regions_merged(num_layers);
@@ -2013,6 +2024,10 @@ static std::vector<std::vector<ExPolygons>> merge_segmented_layers(const std::ve
     // cut through a fine relief every region shares thousands of hole contours with every other, and Clipper, splitting
     // and re-linking one huge polygon over and over, took anything up to half an hour for a layer; per island each operation
     // stays the size of the island, and the islands run in parallel.
+    std::atomic<size_t> merge_done{0};
+    const size_t        merge_step = std::max<size_t>(1, num_layers / 20);
+    if (progress_callback)
+        progress_callback(11, "Merging colour regions");
     tbb::parallel_for(tbb::blocked_range<size_t>(0, num_layers), [&](const tbb::blocked_range<size_t> &range) {
         for (size_t layer_idx = range.begin(); layer_idx < range.end(); ++layer_idx) {
             assert(segmented_regions[layer_idx].size() == num_facets_states);
@@ -2094,6 +2109,9 @@ static std::vector<std::vector<ExPolygons>> merge_segmented_layers(const std::ve
                 for (size_t bucket = 0; bucket < num_buckets; ++bucket)
                     append(segmented_regions_merged[layer_idx][extruder_id - 1], std::move(merged[bucket][extruder_id]));
             }
+            const size_t d = ++merge_done;
+            if (progress_callback && (d % merge_step == 0 || d == num_layers))
+                progress_callback(11, "Merging colour regions " + std::to_string(d) + " / " + std::to_string(num_layers));
         }
     }); // end of parallel_for
     BOOST_LOG_TRIVIAL(debug) << "Print object segmentation - Merging segmented layers in parallel - End";
@@ -2192,7 +2210,8 @@ std::vector<std::vector<ExPolygons>> segmentation_by_painting(const PrintObject 
                                                               const float                                                      segmentation_interlocking_depth,
                                                               const bool                                                       segmentation_interlocking_beam,
                                                               const IncludeTopAndBottomLayers                                  include_top_and_bottom_layers,
-                                                              const std::function<void()>                                     &throw_on_cancel_callback)
+                                                              const std::function<void()>                                     &throw_on_cancel_callback,
+                                                              const std::function<void(int, const std::string &)>             &progress_callback)
 {
     const size_t                          num_layers    = print_object.layers().size();
     std::vector<std::vector<ExPolygons>>  segmented_regions(num_layers);
@@ -2211,7 +2230,11 @@ std::vector<std::vector<ExPolygons>> segmentation_by_painting(const PrintObject 
 
     // Merge all regions and remove small holes
     BOOST_LOG_TRIVIAL(debug) << "Print object segmentation - Slices preprocessing in parallel - Begin";
-    tbb::parallel_for(tbb::blocked_range<size_t>(0, num_layers), [&layers, &input_expolygons, &throw_on_cancel_callback](const tbb::blocked_range<size_t> &range) {
+    std::atomic<size_t> prep_done{0};
+    const size_t        progress_step = std::max<size_t>(1, num_layers / 20);
+    if (progress_callback)
+        progress_callback(8, "Segmenting colours (preprocessing)");
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, num_layers), [&layers, &input_expolygons, &throw_on_cancel_callback, &prep_done, progress_step, num_layers, &progress_callback](const tbb::blocked_range<size_t> &range) {
         for (size_t layer_idx = range.begin(); layer_idx < range.end(); ++layer_idx) {
             throw_on_cancel_callback();
             ExPolygons ex_polygons;
@@ -2235,6 +2258,9 @@ std::vector<std::vector<ExPolygons>> segmentation_by_painting(const PrintObject 
 #ifdef MM_SEGMENTATION_DEBUG_INPUT
             export_processed_input_expolygons_to_svg(debug_out_path("mm-input-%d-%d.svg", layer_idx, iRun), layers[layer_idx]->regions(), input_expolygons[layer_idx]);
 #endif // MM_SEGMENTATION_DEBUG_INPUT
+            const size_t d = ++prep_done;
+            if (progress_callback && (d % progress_step == 0 || d == num_layers))
+                progress_callback(8, "Segmenting colours (preprocessing) " + std::to_string(d) + " / " + std::to_string(num_layers));
         }
     }); // end of parallel_for
     BOOST_LOG_TRIVIAL(debug) << "Print object segmentation - Slices preprocessing in parallel - End";
@@ -2358,7 +2384,10 @@ std::vector<std::vector<ExPolygons>> segmentation_by_painting(const PrintObject 
                              << std::count_if(painted_lines.begin(), painted_lines.end(), [](const std::vector<PaintedLine> &pl) { return !pl.empty(); });
 
     BOOST_LOG_TRIVIAL(debug) << "Print object segmentation - layers segmentation in parallel - begin";
-    tbb::parallel_for(tbb::blocked_range<size_t>(0, num_layers), [&edge_grids, &input_expolygons, &painted_lines, &segmented_regions, &num_facets_states, &throw_on_cancel_callback](const tbb::blocked_range<size_t> &range) {
+    std::atomic<size_t> seg_done{0};
+    if (progress_callback)
+        progress_callback(9, "Segmenting colours (layers)");
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, num_layers), [&edge_grids, &input_expolygons, &painted_lines, &segmented_regions, &num_facets_states, &throw_on_cancel_callback, &seg_done, progress_step, num_layers, &progress_callback](const tbb::blocked_range<size_t> &range) {
         for (size_t layer_idx = range.begin(); layer_idx < range.end(); ++layer_idx) {
             throw_on_cancel_callback();
             if (!painted_lines[layer_idx].empty()) {
@@ -2435,6 +2464,9 @@ std::vector<std::vector<ExPolygons>> segmentation_by_painting(const PrintObject 
                 export_regions_to_svg(debug_out_path("3-mm-regions-sides-%d-%d.svg", layer_idx, iRun), segmented_regions[layer_idx], input_expolygons[layer_idx]);
 #endif // MM_SEGMENTATION_DEBUG_REGIONS
             }
+            const size_t d = ++seg_done;
+            if (progress_callback && (d % progress_step == 0 || d == num_layers))
+                progress_callback(9, "Segmenting colours (layers) " + std::to_string(d) + " / " + std::to_string(num_layers));
         }
     }); // end of parallel_for
     BOOST_LOG_TRIVIAL(debug) << "Print object segmentation - layers segmentation in parallel - end";
@@ -2448,11 +2480,11 @@ std::vector<std::vector<ExPolygons>> segmentation_by_painting(const PrintObject 
     // The first index is extruder number (includes default extruder), and the second one is layer number
     std::vector<std::vector<ExPolygons>> top_and_bottom_layers;
     if (include_top_and_bottom_layers == IncludeTopAndBottomLayers::Yes) {
-        top_and_bottom_layers = segmentation_top_and_bottom_layers(print_object, input_expolygons, extract_facets_info, num_facets_states, throw_on_cancel_callback);
+        top_and_bottom_layers = segmentation_top_and_bottom_layers(print_object, input_expolygons, extract_facets_info, num_facets_states, throw_on_cancel_callback, progress_callback);
         throw_on_cancel_callback();
     }
 
-    std::vector<std::vector<ExPolygons>> segmented_regions_merged = merge_segmented_layers(input_expolygons, segmented_regions, std::move(top_and_bottom_layers), num_facets_states, throw_on_cancel_callback);
+    std::vector<std::vector<ExPolygons>> segmented_regions_merged = merge_segmented_layers(input_expolygons, segmented_regions, std::move(top_and_bottom_layers), num_facets_states, throw_on_cancel_callback, progress_callback);
     throw_on_cancel_callback();
 
 #ifdef MM_SEGMENTATION_DEBUG_REGIONS
@@ -2468,7 +2500,9 @@ std::vector<std::vector<ExPolygons>> segmentation_by_painting(const PrintObject 
 }
 
 // Returns multi-material segmentation based on painting in multi-material segmentation gizmo
-std::vector<std::vector<ExPolygons>> multi_material_segmentation_by_painting(const PrintObject &print_object, const std::function<void()> &throw_on_cancel_callback) {
+std::vector<std::vector<ExPolygons>> multi_material_segmentation_by_painting(const PrintObject                                   &print_object,
+                                                                             const std::function<void()>                         &throw_on_cancel_callback,
+                                                                             const std::function<void(int, const std::string &)> &progress_callback) {
     // apply_mm_segmentation() reads one entry per filament_diameter, and filament_colour can be shorter.
     const size_t num_facets_states  = print_object.print()->config().filament_diameter.size() + 1;
     const float  max_width          = float(print_object.config().mmu_segmented_region_max_width.value);
@@ -2479,11 +2513,13 @@ std::vector<std::vector<ExPolygons>> multi_material_segmentation_by_painting(con
         return {mv.mmu_segmentation_facets, mv.is_mm_painted(), false};
     };
 
-    return segmentation_by_painting(print_object, extract_facets_info, num_facets_states, max_width, interlocking_depth, interlocking_beam, IncludeTopAndBottomLayers::Yes, throw_on_cancel_callback);
+    return segmentation_by_painting(print_object, extract_facets_info, num_facets_states, max_width, interlocking_depth, interlocking_beam, IncludeTopAndBottomLayers::Yes, throw_on_cancel_callback, progress_callback);
 }
 
 // Returns fuzzy skin segmentation based on painting in fuzzy skin segmentation gizmo
-std::vector<std::vector<ExPolygons>> fuzzy_skin_segmentation_by_painting(const PrintObject &print_object, const std::function<void()> &throw_on_cancel_callback) {
+std::vector<std::vector<ExPolygons>> fuzzy_skin_segmentation_by_painting(const PrintObject                                   &print_object,
+                                                                         const std::function<void()>                         &throw_on_cancel_callback,
+                                                                         const std::function<void(int, const std::string &)> &progress_callback) {
     const size_t num_facets_states = 2; // Unpainted facets and facets painted with fuzzy skin.
 
     const auto extract_facets_info = [](const ModelVolume &mv) -> ModelVolumeFacetsInfo {
@@ -2498,7 +2534,7 @@ std::vector<std::vector<ExPolygons>> fuzzy_skin_segmentation_by_painting(const P
         max_external_perimeter_width = std::max<float>(max_external_perimeter_width, region.flow(print_object, frExternalPerimeter, print_object.config().layer_height).width());
     }
 
-    return segmentation_by_painting(print_object, extract_facets_info, num_facets_states, max_external_perimeter_width, 0.f, false, IncludeTopAndBottomLayers::No, throw_on_cancel_callback);
+    return segmentation_by_painting(print_object, extract_facets_info, num_facets_states, max_external_perimeter_width, 0.f, false, IncludeTopAndBottomLayers::No, throw_on_cancel_callback, progress_callback);
 }
 
 } // namespace Slic3r

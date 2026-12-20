@@ -1071,11 +1071,20 @@ template<typename ThrowOnCancel>
 static inline void apply_mm_segmentation(PrintObject &print_object, ThrowOnCancel throw_on_cancel)
 {
     // Returns MM segmentation based on painting in MM segmentation gizmo
-    std::vector<std::vector<ExPolygons>> segmentation = multi_material_segmentation_by_painting(print_object, throw_on_cancel);
+    const Print *print = print_object.print();
+    const auto progress_cb = [print](int percent, const std::string &msg) {
+        print->set_status(percent, msg);
+    };
+    std::vector<std::vector<ExPolygons>> segmentation = multi_material_segmentation_by_painting(print_object, throw_on_cancel, progress_cb);
     assert(segmentation.size() == print_object.layer_count());
+    std::atomic<size_t> apply_done{0};
+    const size_t        apply_total = segmentation.size();
+    const size_t        apply_step  = std::max<size_t>(1, apply_total / 20);
+    if (apply_total > 0)
+        print->set_status(12, L("Applying colour regions"));
     tbb::parallel_for(
         tbb::blocked_range<size_t>(0, segmentation.size(), std::max(segmentation.size() / 128, size_t(1))),
-        [&print_object, &segmentation, throw_on_cancel](const tbb::blocked_range<size_t> &range) {
+        [&print_object, &segmentation, throw_on_cancel, print, &apply_done, apply_total, apply_step](const tbb::blocked_range<size_t> &range) {
             const auto  &layer_ranges   = print_object.shared_regions()->layer_ranges;
             double       z              = print_object.get_layer(int(range.begin()))->slice_z;
             auto         it_layer_range = layer_range_first(layer_ranges, z);
@@ -1222,6 +1231,9 @@ static inline void apply_mm_segmentation(PrintObject &print_object, ThrowOnCance
 
                     layer.get_region(region_id)->slices.set(std::move(src.expolygons), stInternal);
                 }
+                const size_t d = ++apply_done;
+                if (d % apply_step == 0 || d == apply_total)
+                    print->set_status(12, "Applying colour regions " + std::to_string(d) + " / " + std::to_string(apply_total));
             }
         });
 }
@@ -1232,7 +1244,15 @@ template<typename ThrowOnCancel>
 bool apply_fuzzy_skin_segmentation(PrintObject &print_object, ThrowOnCancel throw_on_cancel)
 {
     // Returns fuzzy skin segmentation based on painting in the fuzzy skin painting gizmo.
-    std::vector<std::vector<ExPolygons>> segmentation = fuzzy_skin_segmentation_by_painting(print_object, throw_on_cancel);
+    const Print *print = print_object.print();
+    const auto progress_cb = [print](int, const std::string &msg) {
+        std::string label = msg;
+        const std::string prefix = "Segmenting colours";
+        if (label.rfind(prefix, 0) == 0)
+            label.replace(0, prefix.size(), "Segmenting fuzzy skin");
+        print->set_status(12, label);
+    };
+    std::vector<std::vector<ExPolygons>> segmentation = fuzzy_skin_segmentation_by_painting(print_object, throw_on_cancel, progress_cb);
     assert(segmentation.size() == print_object.layer_count());
 
     struct ByRegion
@@ -1373,6 +1393,7 @@ void PrintObject::slice_volumes()
     std::vector<float>                   slice_zs      = zs_from_layers(m_layers);
     std::vector<VolumeSlices> objSliceByVolume;
     if (!slice_zs.empty()) {
+        m_print->set_status(6, L("Slicing volumes"));
         objSliceByVolume = slice_volumes_inner(
             print->config(), this->config(), this->trafo_centered(),
             this->model_object()->volumes, m_shared_regions->layer_ranges, slice_zs, throw_on_cancel_callback,
@@ -1386,6 +1407,7 @@ void PrintObject::slice_volumes()
     //applyNegtiveVolumes(this->model_object()->volumes, objSliceByVolume, firstLayerObjSliceByGroups, scaled_resolution);
     firstLayerObjSliceByVolume = objSliceByVolume;
 
+    m_print->set_status(7, L("Assigning regions"));
     std::vector<std::vector<ExPolygons>> region_slices =
         slices_to_regions(print->config(), *this, this->model_object()->volumes, *m_shared_regions, slice_zs,
                           std::move(objSliceByVolume), PrintObject::clip_multipart_objects, throw_on_cancel_callback);
@@ -1459,9 +1481,14 @@ void PrintObject::slice_volumes()
         std::vector<ExPolygons> lslices_elfoot_uncompensated;
         lslices_elfoot_uncompensated.resize(elephant_foot_compensation_scaled > 0 ? std::min(m_config.elefant_foot_compensation_layers.value, (int)m_layers.size()) : 0);
         //BBS: this part has been changed a lot to support seperated contour and hole size compensation
+	    std::atomic<size_t> slices_done{0};
+	    const size_t        slices_total = m_layers.size();
+	    const size_t        slices_step  = std::max<size_t>(1, slices_total / 20);
+	    if (slices_total > 0)
+	        m_print->set_status(13, L("Finalizing layers"));
 	    tbb::parallel_for(
 	        tbb::blocked_range<size_t>(0, m_layers.size()),
-			[this, xy_hole_scaled, xy_contour_scaled, elephant_foot_compensation_scaled, &lslices_elfoot_uncompensated](const tbb::blocked_range<size_t>& range) {
+			[this, xy_hole_scaled, xy_contour_scaled, elephant_foot_compensation_scaled, &lslices_elfoot_uncompensated, &slices_done, slices_total, slices_step](const tbb::blocked_range<size_t>& range) {
 	            for (size_t layer_id = range.begin(); layer_id < range.end(); ++ layer_id) {
 	                m_print->throw_if_canceled();
 	                Layer *layer = m_layers[layer_id];
@@ -1565,6 +1592,11 @@ void PrintObject::slice_volumes()
 	                }
 	                // Merge all regions' slices to get islands, chain them by a shortest path.
 	                layer->make_slices();
+	                const size_t d = ++slices_done;
+	                if (d % slices_step == 0 || d == slices_total) {
+	                    const int pct = (d * 2 >= slices_total) ? 14 : 13;
+	                    m_print->set_status(pct, "Finalizing layers " + std::to_string(d) + " / " + std::to_string(slices_total));
+	                }
 	            }
 	        });
 	    if (elephant_foot_compensation_scaled > 0.f && ! m_layers.empty()) {
