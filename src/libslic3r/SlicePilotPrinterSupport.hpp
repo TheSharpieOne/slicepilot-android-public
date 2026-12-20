@@ -4,8 +4,15 @@
 // SlicePilot helpers shared by the Android JNI and iOS engine wrappers.
 
 #include <algorithm>
+#include <cmath>
+#include <set>
 #include <string>
+#include <vector>
 
+#include "BoundingBox.hpp"
+#include "GCode/WipeTowerEstimate.hpp"
+#include "Model.hpp"
+#include "Polygon.hpp"
 #include "PresetBundle.hpp"
 #include "PrintConfig.hpp"
 
@@ -52,6 +59,78 @@ inline void slicepilot_clamp_to_shared_printable_area(const DynamicPrintConfig &
         min_x = std::max(min_x, ax0); min_y = std::max(min_y, ay0);
         max_x = std::min(max_x, ax1); max_y = std::min(max_y, ay1);
     }
+}
+
+struct SlicePilotTowerExtents {
+    double min_x = 0.0;
+    double min_y = 0.0;
+    double max_x = 35.0;
+    double max_y = 45.0;
+    double brim  = 5.0;
+};
+
+// Pre-slice wipe-tower footprint in tower-local mm using Orca's real estimator
+// (active filament count, SEMM flush matrix, rib walls/diagonal extension, Type 2 cone base,
+// and height-based auto brim) instead of a fixed single-colour depth cap.
+inline SlicePilotTowerExtents slicepilot_estimate_wipe_tower_extents(const DynamicPrintConfig &config,
+                                                                      const Model              &model,
+                                                                      double                    max_object_height,
+                                                                      double                    fallback_width)
+{
+    SlicePilotTowerExtents ext;
+    ext.max_x = fallback_width;
+
+    const auto *diam = config.option<ConfigOptionFloats>("filament_diameter");
+    const size_t n_slots = (diam && !diam->values.empty()) ? diam->values.size() : 1;
+
+    std::set<unsigned int> slot_set;
+    bool has_painted = false;
+    for (const ModelObject *obj : model.objects) {
+        for (const ModelVolume *vol : obj->volumes) {
+            if (!vol->is_model_part())
+                continue;
+            if (vol->is_mm_painted())
+                has_painted = true;
+            const int eid = vol->extruder_id();
+            if (eid > 0 && static_cast<size_t>(eid - 1) < n_slots)
+                slot_set.insert(static_cast<unsigned int>(eid - 1));
+        }
+    }
+    // Painted 3MFs can assign colours on triangles while keeping one volume extruder id.
+    std::vector<unsigned int> filament_ids;
+    if (has_painted || slot_set.size() < 2) {
+        filament_ids.reserve(n_slots);
+        for (unsigned int i = 0; i < static_cast<unsigned int>(n_slots); ++i)
+            filament_ids.push_back(i);
+    } else {
+        filament_ids.assign(slot_set.begin(), slot_set.end());
+    }
+
+    double layer_height = 0.2;
+    if (const auto *lh = config.option<ConfigOptionFloat>("layer_height"); lh && lh->value > EPSILON)
+        layer_height = lh->value;
+
+    const WipeTowerType tower_type = resolve_wipe_tower_type(config);
+    const WipeTowerFootprint fp = estimate_wipe_tower_footprint(config, tower_type, filament_ids, layer_height,
+                                                                std::max(0.0, max_object_height));
+
+    const double body_w = std::max(fallback_width, fp.width);
+    const double body_d = std::max(38.0, fp.depth);
+    ext.brim = std::max(3.0, fp.brim_width > 0.0 ? fp.brim_width : 5.0);
+
+    const Polygon outline = estimate_wipe_tower_first_layer_outline(config, tower_type, body_w, body_d,
+                                                                    std::max(0.0, max_object_height));
+    if (!outline.points.empty()) {
+        const BoundingBox bb = get_extents(outline);
+        ext.min_x = std::min(0.0, unscale<double>(bb.min.x()));
+        ext.min_y = std::min(0.0, unscale<double>(bb.min.y()));
+        ext.max_x = std::max(body_w, unscale<double>(bb.max.x()));
+        ext.max_y = std::max(body_d, unscale<double>(bb.max.y()));
+    } else {
+        ext.max_x = body_w;
+        ext.max_y = body_d;
+    }
+    return ext;
 }
 
 } // namespace Slic3r

@@ -768,10 +768,12 @@ void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
 
     // Placed model footprints expanded by 6 mm clearance.
     std::vector<Rect2> model_rects;
+    double max_object_height = 0.0;
     for (const ModelObject *obj : model.objects) {
         for (const ModelInstance *inst : obj->instances) {
             const BoundingBoxf3 bb = instance_world_bbox(obj, inst);
             if (bb.defined) {
+                max_object_height = std::max(max_object_height, bb.max.z() - bb.min.z());
                 model_rects.push_back(Rect2{
                     bb.min.x() - 6.0, bb.min.y() - 6.0,
                     bb.max.x() + 6.0, bb.max.y() + 6.0,
@@ -781,29 +783,27 @@ void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
     }
 
     const auto *w_opt = config.option<ConfigOptionFloat>("prime_tower_width", false);
-    const auto *vol_opt = config.option<ConfigOptionFloat>("prime_volume", false);
-    const auto *brim_opt = config.option<ConfigOptionFloat>("prime_tower_brim_width", false);
     double width = (w_opt && w_opt->value > 2.0) ? w_opt->value : 35.0;
     const double max_width = std::max(25.0, bed_w * 0.35);
     if (width > max_width) {
         width = max_width;
         config.set_key_value("prime_tower_width", new ConfigOptionFloat(width));
     }
-    const double volume = (vol_opt && vol_opt->value > 1.0) ? vol_opt->value : 45.0;
-    const double brim = (brim_opt && brim_opt->value >= 0.0) ? std::max(3.0, brim_opt->value) : 5.0;
-    // Conservative depth bound covering prime paths, extra walls, and stabilization cone base.
-    const double est_depth = std::clamp(std::max(45.0, (volume / std::max(width, 20.0)) * 6.0), 38.0, 65.0);
+    const SlicePilotTowerExtents ext = slicepilot_estimate_wipe_tower_extents(config, model, max_object_height, width);
+    const double brim = ext.brim;
+    const double est_w = ext.max_x - ext.min_x;
+    const double est_depth = ext.max_y - ext.min_y;
     const double pad = brim + 8.0;
 
-    const double min_x = bed_min_x + pad;
-    const double max_x = std::max(min_x, bed_max_x - width - pad);
-    const double min_y = bed_min_y + pad;
-    const double max_y = std::max(min_y, bed_max_y - est_depth - pad);
-    const double mid_x = std::clamp((bed_min_x + bed_max_x - width) * 0.5, min_x, max_x);
-    const double mid_y = std::clamp((bed_min_y + bed_max_y - est_depth) * 0.5, min_y, max_y);
+    const double min_x = bed_min_x + pad - ext.min_x;
+    const double max_x = std::max(min_x, bed_max_x - ext.max_x - pad);
+    const double min_y = bed_min_y + pad - ext.min_y;
+    const double max_y = std::max(min_y, bed_max_y - ext.max_y - pad);
+    const double mid_x = std::clamp((bed_min_x + bed_max_x - ext.min_x - ext.max_x) * 0.5, min_x, max_x);
+    const double mid_y = std::clamp((bed_min_y + bed_max_y - ext.min_y - ext.max_y) * 0.5, min_y, max_y);
 
     auto tower_rect = [&](double x, double y) -> Rect2 {
-        return Rect2{x - brim, y - brim, x + width + brim, y + est_depth + brim};
+        return Rect2{x + ext.min_x - brim, y + ext.min_y - brim, x + ext.max_x + brim, y + ext.max_y + brim};
     };
     auto score = [&](double x, double y) -> std::pair<double, double> {
         const Rect2 r = tower_rect(x, y);
@@ -859,7 +859,7 @@ void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
     config.set_key_value("wipe_tower_y", new ConfigOptionFloats{best_y});
     config.set_key_value("wipe_tower_rotation_angle", new ConfigOptionFloat(0.0));
     LOGI("Placed prime tower at (%.1f, %.1f) size=%.0fx%.0fmm inside bed [%.0f..%.0f]x[%.0f..%.0f] (excl_ov=%.1f model_ov=%.1f)",
-         best_x, best_y, width, est_depth, bed_min_x, bed_max_x, bed_min_y, bed_max_y,
+         best_x, best_y, est_w, est_depth, bed_min_x, bed_max_x, bed_min_y, bed_max_y,
          best_score.first, best_score.second);
 }
 

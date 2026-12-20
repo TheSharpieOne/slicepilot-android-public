@@ -5766,14 +5766,98 @@ void Print::_make_wipe_tower()
     }
 
     // The clamps and checks above work from estimates; re-test the exact generated footprint
-    // so an off-plate tower fails with a clear error instead of exporting unprintable G-code
-    // (validate() only sees the mesh on its next run).
+    // so an off-plate tower is snapped inside the printable area when space exists, or fails
+    // with a clear error instead of exporting unprintable G-code.
     if (m_wipe_tower_data.wipe_tower_mesh_data) {
-        Polygon footprint = m_wipe_tower_data.wipe_tower_mesh_data->bottom; // includes brim and rib offset
-        footprint.rotate(Geometry::deg2rad(m_config.wipe_tower_rotation_angle.value));
-        footprint.translate(Point(scale_(m_config.wipe_tower_x.get_at(m_plate_index)),
-                                  scale_(m_config.wipe_tower_y.get_at(m_plate_index))));
+        const Polygon &raw_footprint = m_wipe_tower_data.wipe_tower_mesh_data->bottom; // includes brim and rib offset
+        const double orig_rot = m_config.wipe_tower_rotation_angle.value;
+        const double orig_x   = m_config.wipe_tower_x.get_at(m_plate_index);
+        const double orig_y   = m_config.wipe_tower_y.get_at(m_plate_index);
         const Polygons printable_polys = this->get_extruder_shared_printable_polygon();
+        const Polygons excluded_polys  = get_bed_excluded_area(m_config);
+
+        auto build_placed = [&](double rot_deg, double tx, double ty) {
+            Polygon p = raw_footprint;
+            p.rotate(Geometry::deg2rad(rot_deg));
+            p.translate(Point(scale_(tx), scale_(ty)));
+            return p;
+        };
+        auto fits_bed = [&](const Polygon &placed) {
+            const bool in_printable = printable_polys.empty() || diff(Polygons{placed}, printable_polys).empty();
+            const bool clear_excl   = excluded_polys.empty() || intersection(excluded_polys, Polygons{placed}).empty();
+            return in_printable && clear_excl;
+        };
+
+        Polygon footprint = build_placed(orig_rot, orig_x, orig_y);
+        if (!fits_bed(footprint) && !printable_polys.empty()) {
+            const BoundingBox pr = get_extents(printable_polys);
+            Polygons model_obstacles;
+            for (const PrintObject *obj : m_objects) {
+                for (const PrintInstance &inst : obj->instances()) {
+                    for (const ModelVolume *v : obj->model_object()->volumes) {
+                        if (!v->is_model_part())
+                            continue;
+                        Polygon hull = v->get_convex_hull_2d(Geometry::assemble_transform(
+                            Vec3d::Zero(), inst.model_instance->get_rotation(),
+                            inst.model_instance->get_scaling_factor(), inst.model_instance->get_mirror()));
+                        hull.translate(inst.shift - obj->center_offset());
+                        if (!hull.points.empty()) {
+                            Polygons grown = offset(hull, float(scale_(2.0)));
+                            append(model_obstacles, grown.empty() ? Polygons{hull} : grown);
+                        }
+                    }
+                }
+            }
+            Polygons excl_and_model = excluded_polys;
+            append(excl_and_model, model_obstacles);
+
+            auto set_plate_coord = [](ConfigOptionFloats &opt, int idx, double val) {
+                const size_t i = idx < 0 ? 0u : static_cast<size_t>(idx);
+                if (i >= opt.values.size())
+                    opt.values.resize(i + 1, opt.values.empty() ? val : opt.values.back());
+                opt.values[i] = val;
+            };
+
+            auto try_snap = [&](double rot_deg, const Polygons &obstacles) -> bool {
+                Polygon local_fp = raw_footprint;
+                local_fp.rotate(Geometry::deg2rad(rot_deg));
+                const BoundingBox lbb = get_extents(local_fp);
+                const coord_t min_ax = pr.min.x() - lbb.min.x();
+                const coord_t max_ax = pr.max.x() - lbb.max.x();
+                const coord_t min_ay = pr.min.y() - lbb.min.y();
+                const coord_t max_ay = pr.max.y() - lbb.max.y();
+                if (min_ax > max_ax || min_ay > max_ay)
+                    return false;
+                const BoundingBox anchor_bounds(Point(min_ax, min_ay), Point(max_ax, max_ay));
+                const Point target(scale_(orig_x), scale_(orig_y));
+                const std::optional<Point> anchor = nearest_clear_wipe_tower_anchor(anchor_bounds, local_fp, obstacles, target);
+                if (!anchor.has_value())
+                    return false;
+                const double nx = unscale<double>(anchor->x());
+                const double ny = unscale<double>(anchor->y());
+                Polygon candidate = build_placed(rot_deg, nx, ny);
+                if (!fits_bed(candidate))
+                    return false;
+                set_plate_coord(m_config.wipe_tower_x, m_plate_index, nx);
+                set_plate_coord(m_config.wipe_tower_y, m_plate_index, ny);
+                if (rot_deg != orig_rot)
+                    m_config.wipe_tower_rotation_angle.value = rot_deg;
+                footprint = std::move(candidate);
+                BOOST_LOG_TRIVIAL(info) << boost::format("snapped wipe tower from (%.1f, %.1f, rot=%.1f) to (%.1f, %.1f, rot=%.1f) to fit printable area")
+                    % orig_x % orig_y % orig_rot % nx % ny % rot_deg;
+                return true;
+            };
+
+            bool snapped = try_snap(orig_rot, excl_and_model);
+            if (!snapped && std::abs(orig_rot) > 0.01)
+                snapped = try_snap(0.0, excl_and_model);
+            if (!snapped)
+                snapped = try_snap(orig_rot, excluded_polys);
+            if (!snapped && std::abs(orig_rot) > 0.01)
+                snapped = try_snap(0.0, excluded_polys);
+            (void)snapped;
+        }
+
         if (!printable_polys.empty() && !diff(Polygons{footprint}, printable_polys).empty()) {
             const BoundingBox fp = get_extents(footprint);
             const BoundingBox pr = get_extents(printable_polys);
@@ -5783,7 +5867,7 @@ void Print::_make_wipe_tower()
             throw Slic3r::SlicingError(L("Prime tower is partially outside the printable area, and it cannot be printed.\n"));
         }
         // The cutter/purge corner is a physical obstacle — the brim must stay out like the body.
-        if (!intersection(get_bed_excluded_area(m_config), Polygons{footprint}).empty())
+        if (!intersection(excluded_polys, Polygons{footprint}).empty())
             throw Slic3r::SlicingError(L("Prime tower is too close to an exclusion area, and collisions will be caused.\n"));
     }
 }
