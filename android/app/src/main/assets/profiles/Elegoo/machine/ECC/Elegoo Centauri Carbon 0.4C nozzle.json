@@ -58,7 +58,7 @@
 	"support_air_filtration": "1",
 	"upward_compatible_machine": [],
 	"manual_filament_change": "0",
-	"purge_in_prime_tower": "1",
+	"purge_in_prime_tower": "0",
 	"gcode_flavor": "klipper",
 	"change_filament_gcode": "\n;==========CC_CHANGE_FILAMENT_GCODE_CCB==========\n;===== date: 2025-12-04-001 =====================\nM106 S0\nM106 P2 S0\nG1 Z{min(max_layer_z+3, printable_height+0.5)} F1200\nM6211 T[next_extruder] L[flush_length] M{old_filament_e_feedrate} N{new_filament_e_feedrate} Q[old_filament_temp] R[nozzle_temperature_range_high] S[new_filament_temp]\nT[next_extruder]\n;==========CC_CHANGE_FILAMENT_GCODE_CCE==========",
 	"machine_pause_gcode": "M600",

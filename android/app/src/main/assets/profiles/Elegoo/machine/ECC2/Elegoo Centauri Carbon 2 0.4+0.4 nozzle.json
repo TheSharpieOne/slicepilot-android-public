@@ -59,7 +59,7 @@
 	"manual_filament_change": "0",
 	"auto_toolchange_command": "0",
 	"default_bed_type": "4",
-	"purge_in_prime_tower": "1",
+	"purge_in_prime_tower": "0",
 	"gcode_flavor": "klipper",
 	"machine_pause_gcode": "M600",
 	"support_mms": "1",

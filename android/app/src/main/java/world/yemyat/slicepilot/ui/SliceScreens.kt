@@ -588,7 +588,7 @@ fun SlicePreviewScreen(
                         if (preview.filamentColors.size > 1) {
                             val activeAssignments = remember(preview.filamentColors) { vm.activeMultiColourAssignments() }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -618,6 +618,8 @@ fun SlicePreviewScreen(
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }

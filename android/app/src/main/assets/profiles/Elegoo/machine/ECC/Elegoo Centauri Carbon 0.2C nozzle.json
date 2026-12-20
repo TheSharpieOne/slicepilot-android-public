@@ -30,5 +30,5 @@
 		"0.06"
 	],
 	"single_extruder_multi_material": "1",
-	"purge_in_prime_tower": "1"
+	"purge_in_prime_tower": "0"
 }

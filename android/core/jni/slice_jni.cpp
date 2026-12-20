@@ -930,7 +930,7 @@ void ensure_generated_wipe_tower_on_bed(Print *print, DynamicPrintConfig &config
 
     if (wt_min_x > wt_max_x || wt_min_y > wt_max_y) return;
 
-    constexpr double kEdgeMargin = 6.0;
+    constexpr double kEdgeMargin = 0.0;
     const double safe_min_x = bed_min_x + kEdgeMargin;
     const double safe_max_x = bed_max_x - kEdgeMargin;
     const double safe_min_y = bed_min_y + kEdgeMargin;
@@ -1038,6 +1038,12 @@ void ensure_generated_wipe_tower_on_bed(Print *print, DynamicPrintConfig &config
             best_y = cy;
             if (sc.first == 0.0 && sc.second == 0.0) break;
         }
+    }
+
+    if (best_score.first > 0.0 || best_score.second > 0.0) {
+        LOGI("Skipping post-generation prime tower snap because no collision-free spot exists (excl_ov=%.1f model_ov=%.1f)",
+             best_score.first, best_score.second);
+        return;
     }
 
     LOGI("Snapping prime tower from (%.1f, %.1f) [%.1f..%.1f]x[%.1f..%.1f] to (%.1f, %.1f) [%.1f..%.1f]x[%.1f..%.1f] (exact %.1fx%.1fmm, excl_ov=%.1f model_ov=%.1f)",
@@ -1453,6 +1459,22 @@ void run_slice(std::string model_path, DynamicPrintConfig config, std::string ov
             text_modifiers = g_text_modifiers;
         }
         apply_model_transform(model, bedCenter, text_modifiers);
+        {
+            const auto *pip = config.option<ConfigOptionBool>("purge_in_prime_tower", false);
+            const auto *semm = config.option<ConfigOptionBool>("single_extruder_multi_material", false);
+            const auto *pv = config.option<ConfigOptionFloat>("prime_volume", false);
+            const auto *pw = config.option<ConfigOptionFloat>("prime_tower_width", false);
+            const auto *ef = config.option<ConfigOptionPercent>("wipe_tower_extra_flow", false);
+            const auto *es = config.option<ConfigOptionPercent>("wipe_tower_extra_spacing", false);
+            const ConfigOption *wt = config.option("wipe_tower_wall_type", false);
+            const auto *lh = config.option<ConfigOptionFloat>("layer_height", false);
+            const auto *fm = config.option<ConfigOptionFloats>("flush_multiplier", false);
+            LOGI("Prime tower cfg: n=%zu purge_in_tower=%d semm=%d prime_vol=%.1f width=%.1f wall=%d extra_flow=%.0f%% extra_spacing=%.0f%% lh=%.3f flush_mult=%.2f",
+                 n_active, pip ? int(pip->value) : -1, semm ? int(semm->value) : -1,
+                 pv ? pv->value : -1.0, pw ? pw->value : -1.0, wt ? wt->getInt() : -1,
+                 ef ? ef->value : -1.0, es ? es->value : -1.0, lh ? lh->value : -1.0,
+                 (fm && !fm->values.empty()) ? fm->values.front() : -1.0);
+        }
         place_wipe_tower_on_bed(config, model);
 
         {

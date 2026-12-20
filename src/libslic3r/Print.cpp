@@ -5851,10 +5851,6 @@ void Print::_make_wipe_tower()
             bool snapped = try_snap(orig_rot, excl_and_model);
             if (!snapped && std::abs(orig_rot) > 0.01)
                 snapped = try_snap(0.0, excl_and_model);
-            if (!snapped)
-                snapped = try_snap(orig_rot, excluded_polys);
-            if (!snapped && std::abs(orig_rot) > 0.01)
-                snapped = try_snap(0.0, excluded_polys);
             (void)snapped;
         }
 
