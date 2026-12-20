@@ -30,6 +30,14 @@ public enum WhatsNewCatalog {
     /// Newest first.
     public static let entries: [WhatsNewEntry] = [
         WhatsNewEntry(
+            version: "1.22.1",
+            title: "Slicing Progress & Prime Tower Fixes",
+            description: "Added live progress updates while slicing large multi-colour models instead of pausing at 5%, "
+                + "and improved prime tower sizing and automatic placement inside the printable area.",
+            symbol: "gauge.with.dots.needle.67percent",
+            badge: "FIX"
+        ),
+        WhatsNewEntry(
             version: "1.22.0",
             title: "OrcaSlicer 2.5 Engine",
             description: "The slicing engine moved to OrcaSlicer 2.5.4, adding Bambu Lab H2C, H2D Pro, A2L and X2D "

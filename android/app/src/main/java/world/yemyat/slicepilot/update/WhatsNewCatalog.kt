@@ -55,6 +55,16 @@ object WhatsNewCatalog {
     val ENTRIES: List<WhatsNewEntry> =
         listOf(
             WhatsNewEntry(
+                versionCode = 89,
+                versionLabel = "v1.22.1",
+                title = "Slicing Progress & Prime Tower Fixes",
+                description =
+                    "Added live progress updates while slicing large multi-colour models instead of pausing at 5%, " +
+                        "and improved prime tower sizing and automatic placement inside the printable area.",
+                icon = WhatsNewIcon.FLUSH_COLOURS,
+                badge = "FIX",
+            ),
+            WhatsNewEntry(
                 versionCode = 88,
                 versionLabel = "v1.22.0",
                 title = "OrcaSlicer 2.5 Engine",
