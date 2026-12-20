@@ -598,7 +598,7 @@ void clamp_filament_selection(DynamicPrintConfig &config, int num_filaments, boo
 // libslic3r's built-in defaults (wipe_tower_x=15, wipe_tower_y=220, width=60)
 // extend past Y=256 on 256x256 beds like the Centauri Carbon 2, and foreign
 // 3MF files can carry tower coordinates from larger/different beds.
-void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
+void place_wipe_tower_on_bed(DynamicPrintConfig &config, Model &model, bool allow_model_shift) {
     const auto *enabled = config.option<ConfigOptionBool>("enable_prime_tower", false);
     if (!enabled || !enabled->value) return;
 
@@ -617,14 +617,7 @@ void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
     if (bed_w < 60.0 || bed_h < 60.0) return;
 
     // Active printer exclusion area (e.g. front-left filament cutter / purge corner).
-    struct Rect2 {
-        double min_x, min_y, max_x, max_y;
-        double overlap_area(const Rect2 &o) const {
-            const double ox = std::max(0.0, std::min(max_x, o.max_x) - std::max(min_x, o.min_x));
-            const double oy = std::max(0.0, std::min(max_y, o.max_y) - std::max(min_y, o.min_y));
-            return ox * oy;
-        }
-    };
+    using Rect2 = SlicePilotRect2;
     std::vector<Rect2> exclude_rects;
     if (const auto *excl = config.option<ConfigOptionPoints>("bed_exclude_area", false)) {
         if (excl->values.size() >= 3) {
@@ -641,14 +634,19 @@ void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
         }
     }
 
-    // Placed model footprints expanded by 6 mm clearance.
+    // Placed model footprints expanded by 6 mm clearance, plus unpadded union bbox for auto-shift.
     std::vector<Rect2> model_rects;
+    Rect2 model_union{DBL_MAX, DBL_MAX, -DBL_MAX, -DBL_MAX};
     double max_object_height = 0.0;
     for (const ModelObject *obj : model.objects) {
         for (const ModelInstance *inst : obj->instances) {
             const BoundingBoxf3 bb = instance_world_bbox(obj, inst);
             if (bb.defined) {
                 max_object_height = std::max(max_object_height, bb.max.z() - bb.min.z());
+                model_union.min_x = std::min(model_union.min_x, bb.min.x());
+                model_union.min_y = std::min(model_union.min_y, bb.min.y());
+                model_union.max_x = std::max(model_union.max_x, bb.max.x());
+                model_union.max_y = std::max(model_union.max_y, bb.max.y());
                 model_rects.push_back(Rect2{
                     bb.min.x() - 6.0, bb.min.y() - 6.0,
                     bb.max.x() + 6.0, bb.max.y() + 6.0,
@@ -727,6 +725,25 @@ void place_wipe_tower_on_bed(DynamicPrintConfig &config, const Model &model) {
             best_x = cx;
             best_y = cy;
             if (sc.first == 0.0 && sc.second == 0.0) break;
+        }
+    }
+
+    if (allow_model_shift && (best_score.first > 0.0 || best_score.second > 0.0) &&
+        model_union.min_x <= model_union.max_x && model_union.min_y <= model_union.max_y) {
+        const SlicePilotTowerShiftPlan plan = slicepilot_find_shift_for_prime_tower(
+            bed_min_x, bed_min_y, bed_max_x, bed_max_y, ext, model_union, exclude_rects, 6.0);
+        if (plan.found) {
+            for (ModelObject *obj : model.objects) {
+                for (ModelInstance *inst : obj->instances)
+                    inst->set_offset(inst->get_offset() + Vec3d(plan.model_dx, plan.model_dy, 0.0));
+                obj->invalidate_bounding_box();
+            }
+            best_x = plan.tower_x;
+            best_y = plan.tower_y;
+            best_score = {0.0, 0.0};
+            SLICE_LOGI("Auto-shifted model by (%.1f, %.1f) mm to fit prime tower at (%.1f, %.1f)",
+                 plan.model_dx, plan.model_dy, best_x, best_y);
+            report_progress(0, "Shifted model to fit prime tower", 4);
         }
     }
 
@@ -1262,7 +1279,15 @@ void run_slice_worker(std::string model_path, DynamicPrintConfig config, std::st
                  ef ? ef->value : -1.0, es ? es->value : -1.0, lh ? lh->value : -1.0,
                  (fm && !fm->values.empty()) ? fm->values.front() : -1.0);
         }
-        place_wipe_tower_on_bed(config, model);
+        bool allow_model_shift = false;
+        {
+            std::lock_guard<std::mutex> lock(g_state.mutex);
+            allow_model_shift =
+                g_part_poses.empty() &&
+                std::abs(g_model_transform.offsetX) < 1e-3 &&
+                std::abs(g_model_transform.offsetY) < 1e-3;
+        }
+        place_wipe_tower_on_bed(config, model, allow_model_shift);
 
         {
             std::lock_guard<std::mutex> status_lock(g_state.status_mutex);

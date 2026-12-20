@@ -4,6 +4,7 @@
 // SlicePilot helpers shared by the Android JNI and iOS engine wrappers.
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <set>
 #include <string>
@@ -131,6 +132,137 @@ inline SlicePilotTowerExtents slicepilot_estimate_wipe_tower_extents(const Dynam
         ext.max_y = body_d;
     }
     return ext;
+}
+
+struct SlicePilotRect2 {
+    double min_x = 0.0;
+    double min_y = 0.0;
+    double max_x = 0.0;
+    double max_y = 0.0;
+    double overlap_area(const SlicePilotRect2 &o) const
+    {
+        const double ox = std::max(0.0, std::min(max_x, o.max_x) - std::max(min_x, o.min_x));
+        const double oy = std::max(0.0, std::min(max_y, o.max_y) - std::max(min_y, o.min_y));
+        return ox * oy;
+    }
+};
+
+struct SlicePilotTowerShiftPlan {
+    bool   found   = false;
+    double model_dx = 0.0;
+    double model_dy = 0.0;
+    double tower_x  = 0.0;
+    double tower_y  = 0.0;
+};
+
+// Finds the smallest rigid (dx, dy) shift for the model group so the estimated prime tower
+// fits strictly inside the shared printable area, clear of bed exclusion zones and the model.
+// Preserves relative multi-part layout, orientation, and Z=0.
+inline SlicePilotTowerShiftPlan slicepilot_find_shift_for_prime_tower(
+    double                              bed_min_x,
+    double                              bed_min_y,
+    double                              bed_max_x,
+    double                              bed_max_y,
+    const SlicePilotTowerExtents       &ext,
+    const SlicePilotRect2              &model_bb,
+    const std::vector<SlicePilotRect2> &exclude_rects,
+    double                              gap = 6.0)
+{
+    SlicePilotTowerShiftPlan best;
+    double best_dist2 = DBL_MAX;
+
+    const double tx0 = ext.min_x - ext.brim;
+    const double tx1 = ext.max_x + ext.brim;
+    const double ty0 = ext.min_y - ext.brim;
+    const double ty1 = ext.max_y + ext.brim;
+
+    auto overlaps_any = [](const SlicePilotRect2 &r, const std::vector<SlicePilotRect2> &rects) {
+        for (const SlicePilotRect2 &e : rects)
+            if (r.overlap_area(e) > 0.0)
+                return true;
+        return false;
+    };
+
+    const double margins[][2] = {{4.0, 4.0}, {1.0, 0.0}};
+    for (const auto &m : margins) {
+        const double tower_edge = m[0];
+        const double model_edge = m[1];
+
+        const double t_min_x = bed_min_x + tower_edge - tx0;
+        const double t_max_x = bed_max_x - tower_edge - tx1;
+        const double t_min_y = bed_min_y + tower_edge - ty0;
+        const double t_max_y = bed_max_y - tower_edge - ty1;
+        if (t_min_x > t_max_x || t_min_y > t_max_y)
+            continue;
+
+        const double t_mid_x = (t_min_x + t_max_x) * 0.5;
+        const double t_mid_y = (t_min_y + t_max_y) * 0.5;
+
+        const double m_dx_min = (bed_min_x + model_edge) - model_bb.min_x;
+        const double m_dx_max = (bed_max_x - model_edge) - model_bb.max_x;
+        const double m_dy_min = (bed_min_y + model_edge) - model_bb.min_y;
+        const double m_dy_max = (bed_max_y - model_edge) - model_bb.max_y;
+        if (m_dx_min > m_dx_max || m_dy_min > m_dy_max)
+            continue;
+
+        auto consider = [&](double dx, double dy, double tx, double ty) {
+            if (dx < m_dx_min - 1e-6 || dx > m_dx_max + 1e-6) return;
+            if (dy < m_dy_min - 1e-6 || dy > m_dy_max + 1e-6) return;
+            if (tx < t_min_x - 1e-6 || tx > t_max_x + 1e-6) return;
+            if (ty < t_min_y - 1e-6 || ty > t_max_y + 1e-6) return;
+            const SlicePilotRect2 mrect{model_bb.min_x + dx, model_bb.min_y + dy,
+                                        model_bb.max_x + dx, model_bb.max_y + dy};
+            const SlicePilotRect2 mrect_gap{mrect.min_x - gap, mrect.min_y - gap,
+                                            mrect.max_x + gap, mrect.max_y + gap};
+            const SlicePilotRect2 trect{tx + tx0, ty + ty0, tx + tx1, ty + ty1};
+            if (trect.overlap_area(mrect_gap) > 0.0) return;
+            if (overlaps_any(trect, exclude_rects)) return;
+            if (overlaps_any(mrect, exclude_rects)) return;
+            const double dist2 = dx * dx + dy * dy;
+            if (!best.found || dist2 + 1e-6 < best_dist2) {
+                best = {true, dx, dy, tx, ty};
+                best_dist2 = dist2;
+            }
+        };
+
+        const double ys[] = {t_max_y, t_min_y, t_mid_y};
+        const double xs[] = {t_max_x, t_min_x, t_mid_x};
+
+        // 1D shifts along X or Y (smallest move to clear the tower).
+        for (double ty : ys) {
+            const double dx_left  = std::min(0.0, (t_max_x + tx0) - gap - model_bb.max_x);
+            const double dx_right = std::max(0.0, (t_min_x + tx1) + gap - model_bb.min_x);
+            consider(dx_left,  0.0, t_max_x, ty);
+            consider(dx_right, 0.0, t_min_x, ty);
+        }
+        for (double tx : xs) {
+            const double dy_front = std::min(0.0, (t_max_y + ty0) - gap - model_bb.max_y);
+            const double dy_back  = std::max(0.0, (t_min_y + ty1) + gap - model_bb.min_y);
+            consider(0.0, dy_front, tx, t_max_y);
+            consider(0.0, dy_back,  tx, t_min_y);
+        }
+
+        // Opposite-corner shifts when a single-axis shift still clips an edge or exclusion zone.
+        if (!best.found) {
+            consider(std::min(0.0, (t_max_x + tx0) - gap - model_bb.max_x),
+                     std::min(0.0, (t_max_y + ty0) - gap - model_bb.max_y),
+                     t_max_x, t_max_y);
+            consider(std::max(0.0, (t_min_x + tx1) + gap - model_bb.min_x),
+                     std::min(0.0, (t_max_y + ty0) - gap - model_bb.max_y),
+                     t_min_x, t_max_y);
+            consider(std::min(0.0, (t_max_x + tx0) - gap - model_bb.max_x),
+                     std::max(0.0, (t_min_y + ty1) + gap - model_bb.min_y),
+                     t_max_x, t_min_y);
+            consider(std::max(0.0, (t_min_x + tx1) + gap - model_bb.min_x),
+                     std::max(0.0, (t_min_y + ty1) + gap - model_bb.min_y),
+                     t_min_x, t_min_y);
+        }
+
+        if (best.found)
+            return best;
+    }
+
+    return best;
 }
 
 } // namespace Slic3r
