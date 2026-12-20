@@ -686,6 +686,25 @@ object GcodePreviewParser {
                         continue
                     }
                 }
+                // Anycubic start command (Kobra 3 / S1 / X): `G9111 bedTemp=60 extruderTemp=220`.
+                if (opLen == 5 && op0 == 'G' && raw.regionMatches(opStart + 1, "9111", 0, 4)) {
+                    while (pos < cmdEnd) {
+                        while (pos < cmdEnd && raw[pos] <= ' ') pos++
+                        val tokStart = pos
+                        while (pos < cmdEnd && raw[pos] > ' ') pos++
+                        val eq = raw.indexOf('=', tokStart).takeIf { it in tokStart until pos } ?: continue
+                        val temp = FastFloatParser.parseOrNaN(raw, eq + 1, pos)
+                        if (temp.isNaN() || temp <= 0f) continue
+                        val key = raw.substring(tokStart, eq)
+                        if (key.equals("extruderTemp", ignoreCase = true)) {
+                            if (maxNozzleTempC == null || temp > maxNozzleTempC!!) maxNozzleTempC = temp
+                            if (minNozzleTempC == null || temp < minNozzleTempC!!) minNozzleTempC = temp
+                        } else if (key.equals("bedTemp", ignoreCase = true)) {
+                            if (maxBedTempC == null || temp > maxBedTempC!!) maxBedTempC = temp
+                        }
+                    }
+                    continue
+                }
                 if (!hasStartMacro && opLen == 11 && (op0 == 'P' || op0 == 'S')) {
                     val opStr = raw.substring(opStart, pos).uppercase()
                     if (opStr == "PRINT_START" || opStr == "START_PRINT") {

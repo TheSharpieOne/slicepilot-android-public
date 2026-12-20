@@ -173,4 +173,30 @@ class GcodePreviewUpgradesTest {
             klipper.delete()
         }
     }
+
+    @Test
+    fun `anycubic G9111 start command counts as heating and is range-checked`() {
+        val f = File.createTempFile("safety_g9111", ".gcode")
+        fun warningsFor(extruder: Int): List<String> {
+            f.writeText(
+                """
+                G9111 bedTemp=60 extruderTemp=$extruder
+                M83
+                ; CHANGE_LAYER
+                G1 X50 Y50 Z0.2 F6000
+                ; FEATURE: Outer wall
+                G1 X80 Y50 E1.0
+                """.trimIndent(),
+            )
+            val preview = GcodePreviewParser.parse(f)
+            assertTrue("bed temp from G9111, got ${preview.safetyMetrics.maxBedTempC}", preview.safetyMetrics.maxBedTempC == 60f)
+            return GcodeSafetyValidator.validate(preview, 256f, 256f, 256f).map { it.title }
+        }
+        try {
+            assertTrue("G9111 should not trigger missing-heat warning", warningsFor(220).isEmpty())
+            assertTrue("G9111 temps should be range-checked", warningsFor(360).any { "nozzle" in it.lowercase() })
+        } finally {
+            f.delete()
+        }
+    }
 }

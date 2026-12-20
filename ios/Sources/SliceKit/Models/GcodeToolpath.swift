@@ -453,6 +453,21 @@ public enum GcodeToolpathParser {
                         maxBedTemp = max(maxBedTemp ?? temp, temp)
                     }
                 }
+            case "G9111":
+                // Anycubic start command (Kobra 3 / S1 / X): `G9111 bedTemp=60 extruderTemp=220`.
+                for tok in tokens.dropFirst() {
+                    guard let eq = tok.firstIndex(of: "="),
+                          let temp = Float(tok[tok.index(after: eq)...]), temp.isFinite, temp > 0 else { continue }
+                    switch tok[..<eq].lowercased() {
+                    case "extrudertemp":
+                        hasHeatingCommand = true
+                        maxNozzleTemp = max(maxNozzleTemp ?? temp, temp)
+                        minPositiveNozzleTemp = min(minPositiveNozzleTemp ?? temp, temp)
+                    case "bedtemp":
+                        maxBedTemp = max(maxBedTemp ?? temp, temp)
+                    default: break
+                    }
+                }
             case "G92":
                 for tok in tokens.dropFirst() {
                     if (tok.first == "E" || tok.first == "e"), let v = Float(tok.dropFirst()), v.isFinite { e = v }
