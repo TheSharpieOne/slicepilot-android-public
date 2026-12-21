@@ -15,6 +15,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.SecureRandom
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 enum class CloudProvider {
     ELEGOO,
@@ -184,19 +186,19 @@ class ElegooCloudClient(
                     return@withContext CloudResult.Err(
                         friendlyPairingError(
                             json.optString("msg", ""),
-                            "The cloud does not know this PIN code (code ${json.optInt("code")})",
+                            AppStrings.get(R.string.cl_pin_unknown_code, json.optInt("code")),
                         ),
                     )
                 }
                 val detail = PairingCode.fromApi(json, PairingValues(pincode = pincode))
                 if (detail.pcode.isBlank() && detail.serialNo.isBlank()) {
-                    return@withContext CloudResult.Err("The cloud knows this PIN but not its printer")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.cl_pin_no_printer))
                 }
                 CloudResult.Ok(detail)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                CloudResult.Err(e.message ?: "PIN code lookup failed")
+                CloudResult.Err(e.message ?: AppStrings.get(R.string.cl_pin_lookup_failed))
             }
         }
 
@@ -220,7 +222,7 @@ class ElegooCloudClient(
                     return@withContext CloudResult.Err(
                         friendlyPairingError(
                             json.optString("msg", ""),
-                            "Pairing failed (code ${json.optInt("code")})",
+                            AppStrings.get(R.string.cl_pairing_failed_code, json.optInt("code")),
                         ),
                     )
                 }
@@ -228,7 +230,7 @@ class ElegooCloudClient(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                CloudResult.Err(e.message ?: "PIN code check failed")
+                CloudResult.Err(e.message ?: AppStrings.get(R.string.cl_pin_check_failed))
             }
         }
 
@@ -260,7 +262,7 @@ class ElegooCloudClient(
                     return@withContext CloudResult.Err(
                         friendlyPairingError(
                             json.optString("msg", ""),
-                            "Pairing failed (code ${json.optInt("code")})",
+                            AppStrings.get(R.string.cl_pairing_failed_code, json.optInt("code")),
                         ),
                     )
                 }
@@ -268,7 +270,7 @@ class ElegooCloudClient(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                CloudResult.Err(e.message ?: "pairing failed")
+                CloudResult.Err(e.message ?: AppStrings.get(R.string.cl_pairing_failed))
             }
         }
 
@@ -281,9 +283,9 @@ class ElegooCloudClient(
         val lower = trimmed.lowercase()
         return when {
             trimmed.contains("pincode长度必须为6") || (lower.contains("pincode") && trimmed.contains("6")) ->
-                "Enter the 6-character PIN shown on your printer"
+                AppStrings.get(R.string.cl_pin_enter_6)
             lower.contains("pincode invalid") ->
-                "Invalid or expired PIN code. Check the code on your printer's screen."
+                AppStrings.get(R.string.cl_pin_invalid_expired)
             else -> trimmed
         }
     }

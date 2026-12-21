@@ -135,7 +135,7 @@ fun HomeScreen(
                     val dark = LocalIsDarkTheme.current
                     BrandIconButton(
                         icon = if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = if (dark) "Light mode" else "Dark mode",
+                        contentDescription = stringResource(if (dark) R.string.light_theme else R.string.dark_theme),
                         onClick = { vm.toggleTheme() },
                         role = ButtonRole.Secondary,
                     )
@@ -193,14 +193,14 @@ fun HomeScreen(
                                     modifier = Modifier.size(48.dp),
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                Text("Loading model… $p%", fontSize = 13.sp)
+                                Text(stringResource(R.string.br_loading_model_percent, p), fontSize = 13.sp)
                                 val elapsed =
                                     (android.os.SystemClock.elapsedRealtime() - loadStart) / 1000.0
                                 if (p >= 5) {
                                     val remaining = elapsed * (100 - p) / p
                                     if (remaining > 2) {
                                         Text(
-                                            "~${remaining.toInt()} s left",
+                                            stringResource(R.string.br_seconds_left, remaining.toInt()),
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -314,7 +314,7 @@ fun HomeScreen(
                 shape = RoundedCornerShape(18.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                icon = { Icon(Icons.Filled.FolderOpen, "Local model") },
+                icon = { Icon(Icons.Filled.FolderOpen, stringResource(R.string.local_model)) },
                 text = { Text(stringResource(R.string.local_model), fontWeight = FontWeight.SemiBold) },
                 modifier =
                     Modifier
@@ -344,9 +344,9 @@ private fun PrinterStatusPill(
         }
     val label =
         when {
-            printer == null -> "Connect"
+            printer == null -> stringResource(R.string.connect)
             printer.model.isNotBlank() -> printer.model
-            else -> "Connected"
+            else -> stringResource(R.string.connected)
         }
     Surface(
         onClick = onClick,
@@ -415,7 +415,7 @@ private fun LoadedModelRow(
                 if (file.exists()) {
                     "%.1f MB".format(file.length() / 1024.0 / 1024.0)
                 } else {
-                    "File missing"
+                    stringResource(R.string.br_file_missing)
                 },
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -610,11 +610,11 @@ private fun PrintInProgressBanner(
 ) {
     val title =
         when (status.state) {
-            world.yemyat.slicepilot.cloud.PrintJobState.PAUSED -> "Print paused"
-            world.yemyat.slicepilot.cloud.PrintJobState.PAUSING -> "Pausing…"
-            world.yemyat.slicepilot.cloud.PrintJobState.RESUMING -> "Resuming…"
-            world.yemyat.slicepilot.cloud.PrintJobState.CONNECTING -> "Connecting to printer…"
-            else -> "Printing"
+            world.yemyat.slicepilot.cloud.PrintJobState.PAUSED -> stringResource(R.string.br_print_paused)
+            world.yemyat.slicepilot.cloud.PrintJobState.PAUSING -> stringResource(R.string.ui_pausing)
+            world.yemyat.slicepilot.cloud.PrintJobState.RESUMING -> stringResource(R.string.ui_resuming)
+            world.yemyat.slicepilot.cloud.PrintJobState.CONNECTING -> stringResource(R.string.ui_connecting_to_printer)
+            else -> stringResource(R.string.printing)
         }
     Surface(
         onClick = onClick,
@@ -655,23 +655,29 @@ private fun PrintInProgressBanner(
                     )
                 }
             }
+            val layerText =
+                if (status.currentLayer > 0 && status.totalLayer > 0) {
+                    stringResource(R.string.br_layer_progress, status.currentLayer, status.totalLayer)
+                } else {
+                    null
+                }
+            val remSec = status.remainingSec
+            val leftText =
+                when {
+                    remSec == null || remSec <= 0 -> null
+                    remSec >= 3600 -> stringResource(R.string.br_time_left_hm, remSec / 3600, (remSec % 3600) / 60)
+                    else -> stringResource(R.string.br_time_left_m, remSec / 60)
+                }
             val detail =
                 buildString {
                     if (status.filename.isNotBlank()) append(status.filename)
-                    if (status.currentLayer > 0 && status.totalLayer > 0) {
+                    if (layerText != null) {
                         if (isNotEmpty()) append(" · ")
-                        append("Layer ${status.currentLayer}/${status.totalLayer}")
+                        append(layerText)
                     }
-                    val rem = status.remainingSec
-                    if (rem != null && rem > 0) {
+                    if (leftText != null) {
                         if (isNotEmpty()) append(" · ")
-                        append(
-                            if (rem >= 3600) {
-                                "${rem / 3600}h ${(rem % 3600) / 60}m left"
-                            } else {
-                                "${rem / 60}m left"
-                            },
-                        )
+                        append(leftText)
                     }
                 }
             if (detail.isNotBlank()) {

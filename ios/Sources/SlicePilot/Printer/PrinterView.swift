@@ -284,7 +284,7 @@ private struct PrinterHero: View {
         let leveling = status?.isLeveling == true
         return VStack(alignment: .leading, spacing: Space.sm) {
             HStack {
-                Text(leveling ? "Leveling bed…" : jobState.label)
+                Text(leveling ? String(localized: "Leveling bed…") : jobState.label)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(leveling ? colors.primary : colors.onSurfaceVariant)
                 Spacer()
@@ -315,10 +315,10 @@ private struct PrinterHero: View {
     /// Kotlin's condition for the third tile.
     private var gaugeRow: some View {
         HStack(spacing: 10) {
-            GaugeTile(label: "Nozzle", current: status?.nozzleTemp, target: status?.nozzleTarget)
-            GaugeTile(label: "Bed", current: status?.bedTemp, target: status?.bedTarget)
+            GaugeTile(label: String(localized: "Nozzle"), current: status?.nozzleTemp, target: status?.nozzleTarget)
+            GaugeTile(label: String(localized: "Bed"), current: status?.bedTemp, target: status?.bedTarget)
             if let chamber = status?.chamberTemp, chamber > 0 {
-                GaugeTile(label: "Chamber", current: chamber, target: nil)
+                GaugeTile(label: String(localized: "Chamber"), current: chamber, target: nil)
             }
         }
     }
@@ -429,7 +429,7 @@ private struct LiveCameraCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            BrandSectionLabel(text: "Live camera")
+            BrandSectionLabel(text: String(localized: "Live camera"))
             ZStack {
                 content
             }
@@ -534,14 +534,14 @@ private struct SetupCard: View {
         VStack(alignment: .leading, spacing: Space.md) {
             SettingsRow(
                 icon: "slider.horizontal.3",
-                title: "Controls",
-                subtitle: "Pause · light · temps · fans",
+                title: String(localized: "Controls"),
+                subtitle: String(localized: "Pause · light · temps · fans"),
                 onClick: onControls
             )
             SettingsRow(
                 icon: "printer.fill",
-                title: "Slicer profile",
-                subtitle: (selectedProfile?.isEmpty == false) ? selectedProfile! : "Choose printer profile",
+                title: String(localized: "Slicer profile"),
+                subtitle: (selectedProfile?.isEmpty == false) ? selectedProfile! : String(localized: "Choose printer profile"),
                 onClick: onSelectProfile
             )
             if let printer = vm.selectedPrinter {
@@ -555,7 +555,7 @@ private struct SetupCard: View {
                 let idx = max(0, sizes.firstIndex(of: selectedNozzle) ?? sizes.firstIndex(of: "0.4") ?? 0)
                 BrandCard {
                     VStack(alignment: .leading, spacing: 6) {
-                        BrandSectionLabel(text: "Nozzle size")
+                        BrandSectionLabel(text: String(localized: "Nozzle size"))
                         SegmentedControl(options: labels, selectedIndex: idx) { picked in
                             if sizes.indices.contains(picked) {
                                 onSelectNozzle(sizes[picked])
@@ -587,11 +587,11 @@ private struct DiscoverySection: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(colors.onSurfaceVariant)
                         }
-                        BrandButton(text: "Connect to printer", onClick: onOpenConnect, fullWidth: true)
+                        BrandButton(text: String(localized: "Connect to printer"), onClick: onOpenConnect, fullWidth: true)
                     }
                 }
             } else {
-                BrandSectionLabel(text: "Nearby printers")
+                BrandSectionLabel(text: String(localized: "Nearby printers"))
                 ForEach(vm.availablePrinters) { printer in
                     Button { vm.selectPrinter(printer) } label: {
                         HStack(spacing: 10) {
@@ -603,7 +603,7 @@ private struct DiscoverySection: View {
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(colors.onSurface)
                                     .lineLimit(1)
-                                Text(printer.isLocal ? "\(printer.model) · \(printer.ip ?? "Local")" : "\(printer.model) · Cloud")
+                                Text(printer.isLocal ? "\(printer.model) · \(printer.ip ?? String(localized: "Local"))" : "\(printer.model) · Cloud")
                                     .font(.system(size: 12))
                                     .foregroundStyle(colors.onSurfaceVariant)
                                     .lineLimit(1)
@@ -649,7 +649,7 @@ private struct OtherPrinters: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            BrandSectionLabel(text: "Other printers")
+            BrandSectionLabel(text: String(localized: "Other printers"))
             ForEach(vm.availablePrinters) { printer in
                 Button { vm.selectPrinter(printer) } label: {
                     HStack {

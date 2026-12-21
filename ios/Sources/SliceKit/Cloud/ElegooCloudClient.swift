@@ -259,15 +259,15 @@ public final class ElegooCloudClient: @unchecked Sendable {
     /// Exchanges the one-shot Elegoo FAC provider token for a normal cloud session (`CloudAuthClient.kt:297`).
     public func loginWithSocial(provider: String = CloudSocialLogin.providerGoogle, providerToken: String) async throws -> CloudUser {
         guard isConfigured else {
-            throw CloudClientError.message("Cloud gateway not configured in this build.")
+            throw CloudClientError.message(String(localized: "Cloud gateway not configured in this build."))
         }
         let norm = CloudSocialLogin.normalizeProvider(provider)
         guard CloudSocialLogin.isSupported(norm) else {
-            throw CloudClientError.message("Unsupported sign-in provider: \(provider)")
+            throw CloudClientError.message(String(localized: "Unsupported sign-in provider: \(provider)"))
         }
         let cleanToken = providerToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanToken.isEmpty else {
-            throw CloudClientError.message("Sign-in didn't return a token. Please try again.")
+            throw CloudClientError.message(String(localized: "Sign-in didn't return a token. Please try again."))
         }
         let resp = try await postJSON(
             path: accountApi + CloudSocialLogin.tokenPath,
@@ -371,11 +371,11 @@ public final class ElegooCloudClient: @unchecked Sendable {
     /// Returns the cooldown in seconds.
     public func sendEmailLoginCode(email emailAddr: String) async throws -> Int {
         guard isConfigured else {
-            throw CloudClientError.message("Cloud gateway not configured in this build.")
+            throw CloudClientError.message(String(localized: "Cloud gateway not configured in this build."))
         }
         let clean = emailAddr.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidEmail(clean) else {
-            throw CloudClientError.message("Please enter a valid email address.")
+            throw CloudClientError.message(String(localized: "Please enter a valid email address."))
         }
         let resp = try await postJSON(
             path: accountApi + "/verify-code/email",
@@ -403,15 +403,15 @@ public final class ElegooCloudClient: @unchecked Sendable {
     /// Signs in with an email address and the 6-digit verification code (`CloudAuthClient.kt:179`).
     public func loginWithEmailCode(email emailAddr: String, code rawCode: String) async throws -> CloudUser {
         guard isConfigured else {
-            throw CloudClientError.message("Cloud gateway not configured in this build.")
+            throw CloudClientError.message(String(localized: "Cloud gateway not configured in this build."))
         }
         let clean = emailAddr.trimmingCharacters(in: .whitespacesAndNewlines)
         let digits = String(rawCode.filter(\.isNumber).prefix(6))
         guard Self.isValidEmail(clean) else {
-            throw CloudClientError.message("Please enter a valid email address.")
+            throw CloudClientError.message(String(localized: "Please enter a valid email address."))
         }
         guard digits.count == 6 else {
-            throw CloudClientError.message("Please enter the 6-digit verification code.")
+            throw CloudClientError.message(String(localized: "Please enter the 6-digit verification code."))
         }
         let resp = try await postJSON(
             path: accountApi + "/account-auth/login/email/code",
@@ -437,11 +437,11 @@ public final class ElegooCloudClient: @unchecked Sendable {
     /// Signs in with email + password encrypted with AES-256-CBC and RSA-PKCS1 (`CloudAuthClient.kt:216`).
     public func login(email emailAddr: String, password: String) async throws -> CloudUser {
         guard isConfigured else {
-            throw CloudClientError.message("Cloud gateway not configured in this build.")
+            throw CloudClientError.message(String(localized: "Cloud gateway not configured in this build."))
         }
         let clean = emailAddr.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isValidEmail(clean), !password.isEmpty else {
-            throw CloudClientError.message("Enter your email and password.")
+            throw CloudClientError.message(String(localized: "Enter your email and password."))
         }
 
         let pem = await fetchPublicKeyOrFallback()
@@ -548,7 +548,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
     // MARK: - Devices, status, filament, upload
 
     public func listPrinters() async throws -> [CloudPrinter] {
-        guard isLoggedIn else { throw CloudClientError.message("Not signed in.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Not signed in.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let json = try await postJSON(
             path: deviceApi + "/device/list/query",
@@ -556,7 +556,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
             authed: true
         )
         guard Self.isSuccess(json) else {
-            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? "Device list failed."
+            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? String(localized: "Device list failed.")
             // Keep the body code so `isAuthFailure` sees "code 401" when the session was dropped.
             let code = ModelBrowserHTTP.intValue(json["code"]).map { " (code \($0))" } ?? ""
             throw CloudClientError.message(msg + code)
@@ -582,39 +582,39 @@ public final class ElegooCloudClient: @unchecked Sendable {
     }
 
     public func pincodeDetail(_ pincode: String) async throws -> PairingValues {
-        guard isLoggedIn else { throw CloudClientError.message("Not signed in.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Not signed in.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let json = try await getJSON(
             path: "\(deviceApi)/device/pincode/detail?pincode=\(ModelBrowserHTTP.urlEncode(pincode))",
             authed: true
         )
         guard Self.isSuccess(json) else {
-            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? "The cloud does not know this PIN code."
+            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? String(localized: "The cloud does not know this PIN code.")
             throw CloudClientError.message(msg)
         }
         let detail = PairingCode.fromApi(json, fallback: PairingValues(pincode: pincode))
         if detail.pcode.isEmpty && detail.serialNo.isEmpty {
-            throw CloudClientError.message("The cloud knows this PIN but not its printer.")
+            throw CloudClientError.message(String(localized: "The cloud knows this PIN but not its printer."))
         }
         return detail
     }
 
     public func checkPincode(_ values: PairingValues) async throws -> PairingValues {
-        guard isLoggedIn else { throw CloudClientError.message("Not signed in.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Not signed in.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let json = try await getJSON(
             path: "/api/v1/device-server/device/check-pincode?pcode=\(ModelBrowserHTTP.urlEncode(values.pcode))&pincode=\(ModelBrowserHTTP.urlEncode(values.pincode))",
             authed: true
         )
         guard Self.isSuccess(json) else {
-            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? "Pairing check failed."
+            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? String(localized: "Pairing check failed.")
             throw CloudClientError.message(msg)
         }
         return PairingCode.fromApi(json, fallback: values)
     }
 
     public func bindPrinter(_ values: PairingValues, manualConfirm: Bool = false) async throws -> CloudPrinter {
-        guard isLoggedIn else { throw CloudClientError.message("Not signed in.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Not signed in.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let json = try await postJSON(
             path: "/api/v1/device-server/device/bind",
@@ -627,7 +627,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
             authed: true
         )
         guard Self.isSuccess(json) else {
-            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? "Pairing failed."
+            let msg = ModelBrowserHTTP.stringValue(json["msg"]) ?? String(localized: "Pairing failed.")
             throw CloudClientError.message(msg)
         }
         let data = json["data"] as? [String: Any] ?? [:]
@@ -712,7 +712,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
     /// Requests Elegoo Cloud MQTT 5.0 WebSocket credentials and ACL-permitted subscribe topics
     /// (`ElegooCloudClient.kt:289 getMqttConfig`).
     public func getMqttConfig() async throws -> CloudMqttConfig {
-        guard isLoggedIn else { throw CloudClientError.message("Not signed in.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Not signed in.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let uid = userId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !uid.isEmpty else { throw CloudClientError.message("mqtt: missing userId") }
@@ -767,7 +767,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
     /// Matrix `RtcHelper.join` pre-step: wakes the printer's cloud RTC bridge so it accepts
     /// the camera session (`ElegooCloudClient.kt:652 deviceRpcPrepare`).
     public func deviceRpcPrepare(serial: String) async throws {
-        guard isLoggedIn else { throw CloudClientError.message("Not signed in.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Not signed in.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let json = try await postJSON(
             path: "/api/v1/device-server/device-rpc/direct",
@@ -786,7 +786,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
     /// Fetches Agora RTM + RTC credentials for cloud control and live camera streaming
     /// (`ElegooCloudClient.kt:675 getAgoraCredential`).
     public func getAgoraCredential() async throws -> AgoraCredential {
-        guard isLoggedIn else { throw CloudClientError.message("Not signed in.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Not signed in.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let agoraSource = ModelBrowserHTTP.urlEncode(FirebaseTelemetry.elegooAgoraSource())
         var json = try await getJSON(
@@ -843,10 +843,10 @@ public final class ElegooCloudClient: @unchecked Sendable {
         userId: String,
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws -> CloudOssUpload {
-        guard isLoggedIn else { throw CloudClientError.message("Sign in to Elegoo Cloud first.") }
+        guard isLoggedIn else { throw CloudClientError.message(String(localized: "Sign in to Elegoo Cloud first.")) }
         if !tokenUsable() { _ = await refreshTokens() }
         let fileData = try Data(contentsOf: gcodeURL)
-        guard !fileData.isEmpty else { throw CloudClientError.message("Sliced G-code file is empty.") }
+        guard !fileData.isEmpty else { throw CloudClientError.message(String(localized: "Sliced G-code file is empty.")) }
         let md5Digest = Self.md5Bytes(fileData)
         let md5Base64 = Data(md5Digest).base64EncodedString()
         let md5Hex = md5Digest.map { String(format: "%02x", $0) }.joined()
@@ -858,14 +858,14 @@ public final class ElegooCloudClient: @unchecked Sendable {
             : "\(uidTail)_\(snTail)_\(md5Hex).\(ext)"
 
         let entryPath = "\(deviceApi)/oss/biz-entrypoint?filename=\(ModelBrowserHTTP.urlEncode(remoteName))&bucketAlias=iot-private&module=gcode&fileMd5=\(ModelBrowserHTTP.urlEncode(md5Base64))"
-        onStatus?("Requesting Elegoo Cloud upload slot…")
+        onStatus?(String(localized: "Requesting Elegoo Cloud upload slot…"))
         let entryJson = try await getJSON(path: entryPath, authed: true)
         guard Self.isSuccess(entryJson),
               let dataObj = entryJson["data"] as? [String: Any],
               let entrypoint = ModelBrowserHTTP.stringValue(dataObj["entrypoint"]),
               let uploadURL = URL(string: entrypoint)
         else {
-            throw CloudClientError.message(ModelBrowserHTTP.stringValue(entryJson["message"]) ?? "Cloud upload endpoint failed.")
+            throw CloudClientError.message(ModelBrowserHTTP.stringValue(entryJson["message"]) ?? String(localized: "Cloud upload endpoint failed."))
         }
         let accessUrl = ModelBrowserHTTP.stringValue(dataObj["accessUrl"]) ?? entrypoint
 
@@ -873,19 +873,19 @@ public final class ElegooCloudClient: @unchecked Sendable {
         putReq.httpMethod = "PUT"
         putReq.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         putReq.setValue(md5Base64, forHTTPHeaderField: "Content-MD5")
-        onStatus?("Uploading to Elegoo Cloud… 0%")
+        onStatus?(String(localized: "Uploading to Elegoo Cloud… \(0)%"))
         let progress = UploadProgressDelegate { sent, total in
             if sent >= total {
-                onStatus?("Upload complete — waiting for Elegoo Cloud…")
+                onStatus?(String(localized: "Upload complete — waiting for Elegoo Cloud…"))
             } else {
-                onStatus?("Uploading to Elegoo Cloud… \(Int(sent * 100 / max(total, 1)))%")
+                onStatus?(String(localized: "Uploading to Elegoo Cloud… \(Int(sent * 100 / max(total, 1)))%"))
             }
         }
         let (putBody, putResp) = try await URLSession.shared.upload(for: putReq, from: fileData, delegate: progress)
         let putCode = (putResp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(putCode) else {
             let preview = String(data: putBody, encoding: .utf8)?.prefix(160) ?? ""
-            throw CloudClientError.message("Cloud OSS upload failed (HTTP \(putCode)): \(preview)")
+            throw CloudClientError.message(String(localized: "Cloud OSS upload failed (HTTP \(putCode)): \(String(preview))"))
         }
 
         return CloudOssUpload(remoteFileName: remoteName, accessUrl: accessUrl, md5Hex: md5Hex)
@@ -912,7 +912,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
 
     private func postJSON(path: String, body: [String: Any], authed: Bool) async throws -> [String: Any] {
         guard let url = URL(string: gateway + path) else {
-            throw CloudClientError.message("Invalid cloud gateway URL.")
+            throw CloudClientError.message(String(localized: "Invalid cloud gateway URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
@@ -930,7 +930,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
 
     private func getJSON(path: String, authed: Bool) async throws -> [String: Any] {
         guard let url = URL(string: gateway + path) else {
-            throw CloudClientError.message("Invalid cloud gateway URL.")
+            throw CloudClientError.message(String(localized: "Invalid cloud gateway URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "GET"
@@ -959,7 +959,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
         let login = (data["loginData"] as? [String: Any]) ?? data
         let tok = Self.firstNonBlank(login, ["token", "accessToken"])
         guard !tok.isEmpty else {
-            throw CloudClientError.message("Login succeeded but returned no access token.")
+            throw CloudClientError.message(String(localized: "Login succeeded but returned no access token."))
         }
         accessToken = tok
         let rt = Self.firstNonBlank(login, ["refreshToken"])
@@ -1113,27 +1113,27 @@ public final class ElegooCloudClient: @unchecked Sendable {
     private static func friendlyLoginError(msg: String, code: Int, nextSendSeconds: Int? = nil) -> String {
         let lower = msg.lowercased()
         if code == 10002 || code == 1003000007 || lower.contains("verify code invalid") || msg.contains("验证码错误") {
-            return "Incorrect verification code. Please try again."
+            return String(localized: "Incorrect verification code. Please try again.")
         }
         if code == 10006 || lower.contains("verify code expired") || msg.contains("验证码已失效") {
-            return "Verification code expired. Please request a new one."
+            return String(localized: "Verification code expired. Please request a new one.")
         }
         if code == 10013 || code == 1002014005 || code == 1002014004 || lower.contains("too frequent") {
             if let s = nextSendSeconds, s > 0 {
-                return "Too many code requests. Please try again in \(s)s."
+                return String(localized: "Too many code requests. Please try again in \(s)s.")
             }
-            return "Too many code requests. Please wait a moment and try again."
+            return String(localized: "Too many code requests. Please wait a moment and try again.")
         }
         if lower.contains("password error") {
-            return "Wrong email or password. Please try again."
+            return String(localized: "Wrong email or password. Please try again.")
         }
         if code == 10012 || code == 1003000016 || lower.contains("user not exist") {
-            return "No account found for this email. Please sign up first."
+            return String(localized: "No account found for this email. Please sign up first.")
         }
         if code == 10004 || code == 1002000006 || lower.contains("locked") || msg.contains("账号锁定") {
-            return "Account temporarily locked after too many attempts. Wait a few minutes and try again."
+            return String(localized: "Account temporarily locked after too many attempts. Wait a few minutes and try again.")
         }
-        return msg.isEmpty ? "Login failed (code \(code))" : msg
+        return msg.isEmpty ? String(localized: "Login failed (code \(code))") : msg
     }
 
     /// Parses filament metadata from Elegoo Cloud `/device/report-data/list` payloads (or
@@ -1195,7 +1195,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
                     ?? (activeTray >= 0 ? trays.first(where: { $0.trayId == activeTray }) : nil)
                     ?? loadedInExtruder
                     ?? trays[0]
-                let label = !primary.type.isEmpty ? primary.type : (!primary.name.isEmpty ? primary.name : "Filament")
+                let label = !primary.type.isEmpty ? primary.type : (!primary.name.isEmpty ? primary.name : String(localized: "Filament"))
                 return FilamentInfo(present: true, name: label, colorHex: primary.colorHex, trays: trays)
             }
         }
@@ -1206,7 +1206,7 @@ public final class ElegooCloudClient: @unchecked Sendable {
             let name = cleanField(reportVal(mono, "filament_name"))
             let color = reportVal(mono, "filament_color")
             if !type.isEmpty || !name.isEmpty || !(color ?? "").isEmpty {
-                let label = !type.isEmpty ? type : (!name.isEmpty ? name : "Filament")
+                let label = !type.isEmpty ? type : (!name.isEmpty ? name : String(localized: "Filament"))
                 return FilamentInfo(
                     present: true,
                     name: label,

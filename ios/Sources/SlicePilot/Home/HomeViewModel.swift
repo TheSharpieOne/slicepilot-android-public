@@ -232,7 +232,7 @@ final class HomeViewModel: ObservableObject {
                     self.parsedMesh = mesh
                     self.inspectedFilamentJson = inspect
                 } else {
-                    self.reportModelLoadError(code: "parse_failed", message: "Could not parse model geometry")
+                    self.reportModelLoadError(code: "parse_failed", message: String(localized: "Could not parse model geometry"))
                 }
             }
         }

@@ -31,93 +31,80 @@ public enum WhatsNewCatalog {
     public static let entries: [WhatsNewEntry] = [
         WhatsNewEntry(
             version: "1.22.1",
-            title: "Slicing Progress & Prime Tower Fixes",
-            description: "Added live progress updates while slicing large multi-colour models instead of pausing at 5%, "
-                + "and improved prime tower sizing and automatic placement inside the printable area.",
+            title: String(localized: "Slicing Progress & Prime Tower Fixes"),
+            description: String(localized: "Added live progress updates while slicing large multi-colour models instead of pausing at 5%, and improved prime tower sizing and automatic placement inside the printable area."),
             symbol: "gauge.with.dots.needle.67percent",
-            badge: "FIX"
+            badge: String(localized: "FIX")
         ),
         WhatsNewEntry(
             version: "1.22.0",
-            title: "OrcaSlicer 2.5 Engine",
-            description: "The slicing engine moved to OrcaSlicer 2.5.4, adding Bambu Lab H2C, H2D Pro, A2L and X2D "
-                + "profiles and a sturdier prime tower for multi-colour prints.",
+            title: String(localized: "OrcaSlicer 2.5 Engine"),
+            description: String(localized: "The slicing engine moved to OrcaSlicer 2.5.4, adding Bambu Lab H2C, H2D Pro, A2L and X2D profiles and a sturdier prime tower for multi-colour prints."),
             symbol: "cpu",
-            badge: "NEW"
+            badge: String(localized: "NEW")
         ),
         WhatsNewEntry(
             version: "1.1.4",
-            title: "Printables Browser Sign-In",
-            description: "Added a Sign in via browser option for Printables, so you can sign in through your "
-                + "browser with email, 2FA, Apple, Google, or SSO just like MakerWorld.",
+            title: String(localized: "Printables Browser Sign-In"),
+            description: String(localized: "Added a Sign in via browser option for Printables, so you can sign in through your browser with email, 2FA, Apple, Google, or SSO just like MakerWorld."),
             symbol: "safari",
-            badge: "NEW"
+            badge: String(localized: "NEW")
         ),
         WhatsNewEntry(
             version: "1.1.4",
-            title: "Live 3D Customizer Preview",
-            description: "Preview your customized MakerWorld model in interactive 3D with filament colours "
-                + "right above the form, then reuse it to slice in one tap.",
+            title: String(localized: "Live 3D Customizer Preview"),
+            description: String(localized: "Preview your customized MakerWorld model in interactive 3D with filament colours right above the form, then reuse it to slice in one tap."),
             symbol: "cube.transparent",
-            badge: "NEW"
+            badge: String(localized: "NEW")
         ),
         WhatsNewEntry(
             version: "1.1.4",
-            title: "MakerWorld Customizer & Fusion Support",
-            description: "Fixed customization errors, stale multi-file templates, and sign-in/source handoff "
-                + "in the web editor. Fusion (.f3d) designs now open in a native form.",
+            title: String(localized: "MakerWorld Customizer & Fusion Support"),
+            description: String(localized: "Fixed customization errors, stale multi-file templates, and sign-in/source handoff in the web editor. Fusion (.f3d) designs now open in a native form."),
             symbol: "wand.and.stars",
-            badge: "FIXED"
+            badge: String(localized: "FIXED")
         ),
         WhatsNewEntry(
             version: "1.1.3",
-            title: "Pick Your Filament Profile",
-            description: "When your printer reports its spools, a new Filament profile row lets you choose the exact "
-                + "preset for each one - Rapid PETG, PETG HF, Silk PLA and more - in single- and multi-colour "
-                + "prints. Your pick is remembered per slot.",
+            title: String(localized: "Pick Your Filament Profile"),
+            description: String(localized: "When your printer reports its spools, a new Filament profile row lets you choose the exact preset for each one - Rapid PETG, PETG HF, Silk PLA and more - in single- and multi-colour prints. Your pick is remembered per slot."),
             symbol: "slider.horizontal.3",
-            badge: "FIXED"
+            badge: String(localized: "FIXED")
         ),
         WhatsNewEntry(
             version: "1.1.3",
-            title: "Clearer Cloud Printing",
-            description: "Elegoo Cloud uploads now show real progress. Bambu Cloud prints send the filaments they "
-                + "really use, and if the cloud refuses a job you can export it as a .gcode.3mf instead.",
+            title: String(localized: "Clearer Cloud Printing"),
+            description: String(localized: "Elegoo Cloud uploads now show real progress. Bambu Cloud prints send the filaments they really use, and if the cloud refuses a job you can export it as a .gcode.3mf instead."),
             symbol: "icloud.and.arrow.up",
-            badge: "IMPROVED"
+            badge: String(localized: "IMPROVED")
         ),
         WhatsNewEntry(
             version: "1.1.0",
-            title: "Cleaner Colour Changes",
-            description: "Dark filament bleeding into light colours? In Advanced settings \u{2192} Colour "
-                + "changes, raise the flush multiplier or set how much to purge between any two colours.",
+            title: String(localized: "Cleaner Colour Changes"),
+            description: String(localized: "Dark filament bleeding into light colours? In Advanced settings \u{2192} Colour changes, raise the flush multiplier or set how much to purge between any two colours."),
             symbol: "paintpalette",
-            badge: "NEW"
+            badge: String(localized: "NEW")
         ),
         WhatsNewEntry(
             version: "1.1.0",
-            title: "3D Text Engraving & Embossing",
-            description: "Carve or raise your own text on any face in Edit 3D. Text wraps onto curved "
-                + "surfaces, and SlicePilot warns you before slicing if it hangs off an edge, cuts "
-                + "through a thin wall or would print badly.",
+            title: String(localized: "3D Text Engraving & Embossing"),
+            description: String(localized: "Carve or raise your own text on any face in Edit 3D. Text wraps onto curved surfaces, and SlicePilot warns you before slicing if it hangs off an edge, cuts through a thin wall or would print badly."),
             symbol: "textformat",
-            badge: "NEW"
+            badge: String(localized: "NEW")
         ),
         WhatsNewEntry(
             version: "1.1.0",
-            title: "Slice Without a Printer",
-            description: "No printer connected yet? Open a model, slice it and save the G-code. "
-                + "Tell us which printer you have and slicing is set up for it.",
+            title: String(localized: "Slice Without a Printer"),
+            description: String(localized: "No printer connected yet? Open a model, slice it and save the G-code. Tell us which printer you have and slicing is set up for it."),
             symbol: "scissors",
-            badge: "NEW"
+            badge: String(localized: "NEW")
         ),
         WhatsNewEntry(
             version: "1.1.0",
-            title: "Steadier Printer Connections",
-            description: "Centauri Carbon monitoring keeps reconnecting when the printer goes offline, "
-                + "and signing back in to Elegoo Cloud with Google takes one tap.",
+            title: String(localized: "Steadier Printer Connections"),
+            description: String(localized: "Centauri Carbon monitoring keeps reconnecting when the printer goes offline, and signing back in to Elegoo Cloud with Google takes one tap."),
             symbol: "wifi",
-            badge: "IMPROVED"
+            badge: String(localized: "IMPROVED")
         ),
     ]
 

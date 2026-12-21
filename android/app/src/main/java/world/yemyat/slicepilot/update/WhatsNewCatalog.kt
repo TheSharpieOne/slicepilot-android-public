@@ -2,6 +2,9 @@ package world.yemyat.slicepilot.update
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.StringRes
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 enum class WhatsNewIcon {
     TEXT_ENGRAVE,
@@ -27,11 +30,16 @@ enum class WhatsNewIcon {
 data class WhatsNewEntry(
     val versionCode: Int,
     val versionLabel: String,
-    val title: String,
-    val description: String,
+    @StringRes val titleRes: Int,
+    @StringRes val descriptionRes: Int,
     val icon: WhatsNewIcon,
-    val badge: String? = null,
-)
+    val badgeRes: Int? = null,
+) {
+    /** Resolved on every read so the dialog follows the current app language. */
+    val title: String get() = AppStrings.get(titleRes)
+    val description: String get() = AppStrings.get(descriptionRes)
+    val badge: String? get() = badgeRes?.let { AppStrings.get(it) }
+}
 
 data class WhatsNewPresentation(
     val currentVersionName: String,
@@ -57,237 +65,187 @@ object WhatsNewCatalog {
             WhatsNewEntry(
                 versionCode = 89,
                 versionLabel = "v1.22.1",
-                title = "Slicing Progress & Prime Tower Fixes",
-                description =
-                    "Added live progress updates while slicing large multi-colour models instead of pausing at 5%, " +
-                        "and improved prime tower sizing and automatic placement inside the printable area.",
+                titleRes = R.string.sys_wn_v89_fixes_title,
+                descriptionRes = R.string.sys_wn_v89_fixes_body,
                 icon = WhatsNewIcon.FLUSH_COLOURS,
-                badge = "FIX",
+                badgeRes = R.string.sys_wn_badge_fix,
             ),
             WhatsNewEntry(
                 versionCode = 88,
                 versionLabel = "v1.22.0",
-                title = "OrcaSlicer 2.5 Engine",
-                description =
-                    "The slicing engine moved to OrcaSlicer 2.5.4, adding Bambu Lab H2C, H2D Pro, A2L and X2D " +
-                        "profiles and a sturdier prime tower for multi-colour prints.",
+                titleRes = R.string.sys_wn_v88_orca25_title,
+                descriptionRes = R.string.sys_wn_v88_orca25_body,
                 icon = WhatsNewIcon.MULTI_VENDOR_PROFILES,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 87,
                 versionLabel = "v1.21.4",
-                title = "Printables Browser Sign-In",
-                description =
-                    "Added a Sign in via browser option for Printables, so you can sign in through your " +
-                        "browser with email, 2FA, Apple, Google, or SSO just like MakerWorld.",
+                titleRes = R.string.sys_wn_v87_printables_browser_title,
+                descriptionRes = R.string.sys_wn_v87_printables_browser_body,
                 icon = WhatsNewIcon.PRINTABLES_SIGN_IN,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 86,
                 versionLabel = "v1.21.3",
-                title = "MakerWorld Customizer Fixed",
-                description =
-                    "Fixed 400 errors when generating customized OpenSCAD designs, stopped multi-file templates " +
-                        "from downloading the wrong model, and fixed the blank web editor.",
+                titleRes = R.string.sys_wn_v86_mw_customizer_title,
+                descriptionRes = R.string.sys_wn_v86_mw_customizer_body,
                 icon = WhatsNewIcon.PARAMETRIC_CUSTOMIZER,
-                badge = "FIXED",
+                badgeRes = R.string.sys_wn_badge_fixed,
             ),
             WhatsNewEntry(
                 versionCode = 86,
                 versionLabel = "v1.21.3",
-                title = "Native Fusion Customizer",
-                description =
-                    "Parametric Fusion (.f3d) designs now open with a native parameter form, live 3D preview, " +
-                        "and a web editor fallback.",
+                titleRes = R.string.sys_wn_v86_fusion_title,
+                descriptionRes = R.string.sys_wn_v86_fusion_body,
                 icon = WhatsNewIcon.PARAMETRIC_CUSTOMIZER,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 85,
                 versionLabel = "v1.21.2",
-                title = "Pick Your Filament Profile",
-                description =
-                    "When your printer reports its spools, a new Filament profile row lets you choose the exact " +
-                        "preset for each one - Rapid PETG, PETG HF, Silk PLA and more - in single- and multi-colour " +
-                        "prints. Your pick is remembered per slot.",
+                titleRes = R.string.sys_wn_v85_filament_profile_title,
+                descriptionRes = R.string.sys_wn_v85_filament_profile_body,
                 icon = WhatsNewIcon.FILAMENT_PROFILE,
-                badge = "FIXED",
+                badgeRes = R.string.sys_wn_badge_fixed,
             ),
             WhatsNewEntry(
                 versionCode = 85,
                 versionLabel = "v1.21.2",
-                title = "Smoother Bambu Cloud Prints",
-                description =
-                    "Bambu Cloud prints now send the filaments they really use, and if the cloud refuses a job you " +
-                        "can export it as a .gcode.3mf to print from Bambu Handy or an SD card instead.",
+                titleRes = R.string.sys_wn_v85_bambu_cloud_prints_title,
+                descriptionRes = R.string.sys_wn_v85_bambu_cloud_prints_body,
                 icon = WhatsNewIcon.BAMBU_CLOUD,
-                badge = "FIXED",
+                badgeRes = R.string.sys_wn_badge_fixed,
             ),
             WhatsNewEntry(
                 versionCode = 83,
                 versionLabel = "v1.21",
-                title = "Bambu Lab Cloud Printing",
-                description =
-                    "Sign in with your Bambu Lab account to see your printers, follow live status, and send " +
-                        "prints over Bambu Cloud from anywhere. One sign-in also covers MakerWorld downloads.",
+                titleRes = R.string.sys_wn_v83_bambu_cloud_title,
+                descriptionRes = R.string.sys_wn_v83_bambu_cloud_body,
                 icon = WhatsNewIcon.BAMBU_CLOUD,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 83,
                 versionLabel = "v1.21",
-                title = "Clearer Wi-Fi Uploads",
-                description =
-                    "Local uploads now show real progress, and Klipper / OpenCentauri COSMOS and Centauri Carbon 1 " +
-                        "printers get more time to process large files instead of looking stuck.",
+                titleRes = R.string.sys_wn_v83_wifi_uploads_title,
+                descriptionRes = R.string.sys_wn_v83_wifi_uploads_body,
                 icon = WhatsNewIcon.LAN_UPLOAD_PROGRESS,
-                badge = "FIXED",
+                badgeRes = R.string.sys_wn_badge_fixed,
             ),
             WhatsNewEntry(
                 versionCode = 82,
                 versionLabel = "v1.20",
-                title = "Multi-Printer Wi-Fi Support",
-                description =
-                    "Connect directly over Wi-Fi to Bambu Lab, Creality OS, PrusaLink, FlashForge, Anycubic, " +
-                        "OctoPrint, and Klipper/Moonraker printers including Snapmaker U1.",
+                titleRes = R.string.sys_wn_v82_multi_printer_title,
+                descriptionRes = R.string.sys_wn_v82_multi_printer_body,
                 icon = WhatsNewIcon.MULTI_PRINTER_LAN,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 82,
                 versionLabel = "v1.20",
-                title = "Multi-Vendor Slicer Profiles",
-                description =
-                    "Bundled OrcaSlicer profiles for Snapmaker U1, Bambu Lab, Creality, Prusa, FlashForge, " +
-                        "Anycubic, Voron, Qidi, and Generic Klipper — with a searchable Slicer profile picker " +
-                        "and accurate nozzle sizes on the Printer tab and Print setup.",
+                titleRes = R.string.sys_wn_v82_multi_vendor_title,
+                descriptionRes = R.string.sys_wn_v82_multi_vendor_body,
                 icon = WhatsNewIcon.MULTI_VENDOR_PROFILES,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 82,
                 versionLabel = "v1.20",
-                title = "Custom Temps & Live Speed",
-                description =
-                    "Dial in exact custom nozzle and bed temperatures during a print or in slice settings, " +
-                        "and adjust print speed percentage live without pausing.",
+                titleRes = R.string.sys_wn_v82_temps_speed_title,
+                descriptionRes = R.string.sys_wn_v82_temps_speed_body,
                 icon = WhatsNewIcon.LIVE_TEMP_SPEED,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 82,
                 versionLabel = "v1.20",
-                title = "Klipper Cameras & MakerWorld 2FA",
-                description =
-                    "Live camera feeds now work across Snapmaker U1 and Klipper/Moonraker setups, and " +
-                        "MakerWorld sign-in smoothly handles CAPTCHA challenges and 2FA codes.",
+                titleRes = R.string.sys_wn_v82_klipper_cams_title,
+                descriptionRes = R.string.sys_wn_v82_klipper_cams_body,
                 icon = WhatsNewIcon.CAMERA_AND_SIGNIN,
-                badge = "IMPROVED",
+                badgeRes = R.string.sys_wn_badge_improved,
             ),
             WhatsNewEntry(
                 versionCode = 79,
                 versionLabel = "v1.19",
-                title = "Cleaner Colour Changes",
-                description =
-                    "Dark filament bleeding into light colours? In Advanced settings \u2192 Colour changes, " +
-                        "raise the flush multiplier or set how much to purge between any two colours.",
+                titleRes = R.string.sys_wn_v79_colour_changes_title,
+                descriptionRes = R.string.sys_wn_v79_colour_changes_body,
                 icon = WhatsNewIcon.FLUSH_COLOURS,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 75,
                 versionLabel = "v1.18",
-                title = "Slice Without a Printer",
-                description =
-                    "No printer connected yet? Tap \"Just slice it\" when you open a model to slice it and save " +
-                        "the G-code. Tell us which printer you have and slicing is set up for it.",
+                titleRes = R.string.sys_wn_v75_slice_no_printer_title,
+                descriptionRes = R.string.sys_wn_v75_slice_no_printer_body,
                 icon = WhatsNewIcon.SLICE_WITHOUT_PRINTER,
-                badge = "NEW",
+                badgeRes = R.string.sys_wn_badge_new,
             ),
             WhatsNewEntry(
                 versionCode = 74,
                 versionLabel = "v1.17",
-                title = "Text That Fits Curved Models",
-                description =
-                    "3D text now wraps onto rounded surfaces like cups and cylinders, and warns you before " +
-                        "slicing if it runs off the edge or an engraving would cut through a thin wall.",
+                titleRes = R.string.sys_wn_v74_curved_text_title,
+                descriptionRes = R.string.sys_wn_v74_curved_text_body,
                 icon = WhatsNewIcon.TEXT_ENGRAVE,
-                badge = "IMPROVED",
+                badgeRes = R.string.sys_wn_badge_improved,
             ),
             WhatsNewEntry(
                 versionCode = 73,
                 versionLabel = "v1.16",
-                title = "Printables Downloads Are Back",
-                description =
-                    "Printables now requires a Prusa Account to download files. Sign in once from any " +
-                        "Printables model with email and password or with Google, and downloads keep working.",
+                titleRes = R.string.sys_wn_v73_printables_back_title,
+                descriptionRes = R.string.sys_wn_v73_printables_back_body,
                 icon = WhatsNewIcon.PRINTABLES_SIGN_IN,
-                badge = "FIXED",
+                badgeRes = R.string.sys_wn_badge_fixed,
             ),
             WhatsNewEntry(
                 versionCode = 69,
                 versionLabel = "v1.15",
-                title = "3D Text Engraving & Embossing",
-                description =
-                    "Tap any surface in Edit 3D to carve or raise custom text with 4 print-ready fonts, " +
-                        "Size/Depth/Angle sliders, 1 mm surface nudging, and AMS filament colors.",
+                titleRes = R.string.str_3d_text_engraving_and_embossing,
+                descriptionRes = R.string.sys_wn_v69_text_engraving_body,
                 icon = WhatsNewIcon.TEXT_ENGRAVE,
-                badge = "NEW · PRO FREE",
+                badgeRes = R.string.sys_wn_badge_new_pro_free,
             ),
             WhatsNewEntry(
                 versionCode = 66,
                 versionLabel = "v1.14",
-                title = "Upgraded 3D G-code Preview",
-                description =
-                    "Inspect Line Type & Speed heatmaps, active-layer travel lines, 1-layer isolation, " +
-                        "and chronological nozzle path scrubbing.",
+                titleRes = R.string.sys_wn_v66_gcode_preview_title,
+                descriptionRes = R.string.sys_wn_v66_gcode_preview_body,
                 icon = WhatsNewIcon.GCODE_PREVIEW,
             ),
             WhatsNewEntry(
                 versionCode = 66,
                 versionLabel = "v1.14",
-                title = "Pre-Print G-code Safety Checks",
-                description =
-                    "Automatic checks for build plate bounds, nozzle/bed temperatures, and malformed " +
-                        "coordinates before sending a print.",
+                titleRes = R.string.sys_wn_v66_safety_checks_title,
+                descriptionRes = R.string.sys_wn_v66_safety_checks_body,
                 icon = WhatsNewIcon.SAFETY_CHECK,
             ),
             WhatsNewEntry(
                 versionCode = 63,
                 versionLabel = "v1.13",
-                title = "Multi-Plate 3MF & Next Plate",
-                description =
-                    "Pick plates inside multi-plate 3MF projects, auto-fit each plate in 3D preview, " +
-                        "and jump straight to the next plate in one tap after printing finishes.",
+                titleRes = R.string.sys_wn_v63_multi_plate_title,
+                descriptionRes = R.string.sys_wn_v63_multi_plate_body,
                 icon = WhatsNewIcon.MULTI_PLATE,
             ),
             WhatsNewEntry(
                 versionCode = 63,
                 versionLabel = "v1.13",
-                title = "Auto-Orient, Custom Presets & Sharing",
-                description =
-                    "Lay models flat on their best base in one tap, save custom slicer presets in " +
-                        "Advanced settings, and share sliced G-code from Preview or Files.",
+                titleRes = R.string.sys_wn_v63_auto_orient_title,
+                descriptionRes = R.string.sys_wn_v63_auto_orient_body,
                 icon = WhatsNewIcon.AUTO_ORIENT_PRESETS,
             ),
             WhatsNewEntry(
                 versionCode = 60,
                 versionLabel = "v1.12",
-                title = "Model & Part Resizing",
-                description =
-                    "Scale whole models or individual 3MF parts uniformly or per axis (X/Y/Z in mm or %) " +
-                        "with aspect-ratio lock and one-tap Fit to plate.",
+                titleRes = R.string.sys_wn_v60_resizing_title,
+                descriptionRes = R.string.sys_wn_v60_resizing_body,
                 icon = WhatsNewIcon.MODEL_RESIZE,
             ),
             WhatsNewEntry(
                 versionCode = 60,
                 versionLabel = "v1.12",
-                title = "Bed Leveling & Live Calibration Status",
-                description =
-                    "Pre-print bed leveling toggle for Centauri Carbon 1 & 2, standalone Level bed for " +
-                        "COSMOS/Moonraker, and live leveling status during prints.",
+                titleRes = R.string.sys_wn_v60_bed_leveling_title,
+                descriptionRes = R.string.sys_wn_v60_bed_leveling_body,
                 icon = WhatsNewIcon.BED_LEVELING,
             ),
         )

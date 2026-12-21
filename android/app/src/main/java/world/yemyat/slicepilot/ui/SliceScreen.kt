@@ -29,6 +29,7 @@ import world.yemyat.slicepilot.ui.theme.SettingsRow
 import world.yemyat.slicepilot.ui.theme.Space
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.AppStrings
 import world.yemyat.slicepilot.R
 
 /**
@@ -57,7 +58,9 @@ fun SliceScreen(vm: AppViewModel) {
     val materialLabel =
         remember(material, multiAssignments) {
             if (multiAssignments.size > 1) {
-                "Multi-colour (${multiAssignments.count { it.used }.coerceAtLeast(multiAssignments.size)} AMS spools)"
+                multiAssignments.count { it.used }.coerceAtLeast(multiAssignments.size).let {
+                    AppStrings.plural(R.plurals.ui_multicolour_ams_spools, it, it)
+                }
             } else {
                 material?.let { key ->
                     vm.printSetupMaterials().firstOrNull { it.key == key }?.label
@@ -95,7 +98,7 @@ fun SliceScreen(vm: AppViewModel) {
                         label = stringResource(R.string.printer),
                         value =
                             printer?.let {
-                                "${it.name} · ${it.model}${if (it.isLocal) " (Local)" else ""}"
+                                "${it.name} · ${it.model}${if (it.isLocal) " (${stringResource(R.string.ui_local)})" else ""}"
                             } ?: "—",
                     )
                     DetailRow(label = stringResource(R.string.nozzle), value = "$nozzle mm")

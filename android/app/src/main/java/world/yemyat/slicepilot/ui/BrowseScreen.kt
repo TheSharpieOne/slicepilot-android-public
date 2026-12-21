@@ -101,6 +101,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -250,15 +251,15 @@ fun ModelFindFeed(
                 Text(
                     when {
                         st.hasSearched -> {
-                            "No results."
+                            stringResource(R.string.no_results_found)
                         }
 
                         st.isHomeFeed -> {
-                            "Couldn't load popular models. Search above."
+                            stringResource(R.string.br_popular_load_failed)
                         }
 
                         else -> {
-                            "Search Printables, Thingiverse, Nexprint and MakerWorld without leaving the app."
+                            stringResource(R.string.br_search_intro)
                         }
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -446,7 +447,7 @@ private fun FeedLoadingCard(popular: Boolean) {
             WavyDots()
             Spacer(Modifier.width(Space.xs))
             Text(
-                if (popular) "Loading popular models…" else "Searching every site…",
+                stringResource(if (popular) R.string.br_loading_popular else R.string.br_searching_every_site),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -465,7 +466,7 @@ private fun FeedStillLoading(sources: List<String>) {
         WavyDots(dotSize = 6.dp, waveHeight = 3.dp)
         Spacer(Modifier.width(4.dp))
         Text(
-            "Still loading ${sources.joinToString(", ")}…",
+            stringResource(R.string.br_still_loading, sources.joinToString(", ")),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
@@ -528,9 +529,9 @@ fun ModelDetailHost(
                 },
                 bannerHint =
                     if (webSignInFromCaptcha) {
-                        "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically."
+                        stringResource(R.string.br_captcha_hint)
                     } else {
-                        "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically."
+                        stringResource(R.string.br_bambu_sign_in_hint)
                     },
             )
             return true
@@ -651,7 +652,7 @@ private fun SourceSectionBlock(
     Column(verticalArrangement = Arrangement.spacedBy(cardSpacing)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BrandSectionLabel(
-                if (popular) "Popular on ${section.source.label}" else section.source.label,
+                if (popular) stringResource(R.string.br_popular_on, section.source.label) else section.source.label,
             )
             Spacer(Modifier.weight(1f))
             if (section.results.size > previewLimit || section.hasMore) {
@@ -707,7 +708,7 @@ fun SourceListOverlay(
                 title = { Text(section.source.label, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
                 },
             )
@@ -843,7 +844,7 @@ internal fun ModelCard(
                 if (favorited) {
                     Icon(
                         Icons.Filled.Star,
-                        "In My models",
+                        stringResource(R.string.in_my_models),
                         tint = LanternGold,
                         modifier =
                             Modifier
@@ -1040,7 +1041,7 @@ private fun ModelDetailScreen(
         ) {
             BrandIconButton(
                 icon = if (anyFavorited) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                contentDescription = if (anyFavorited) "Saved in Files" else "Save to Files",
+                contentDescription = stringResource(if (anyFavorited) R.string.br_saved_in_files else R.string.br_save_to_files),
                 onClick = {
                     if (signedIn && detail.files.size == 1 && !downloading && favoritingFile == null) {
                         val sole = detail.files.first()
@@ -1056,7 +1057,7 @@ private fun ModelDetailScreen(
             if (detail.parametric != null) {
                 if (detail.files.isNotEmpty() || downloading) {
                     BrandButton(
-                        text = if (downloading) "$progress%" else "Files",
+                        text = if (downloading) "$progress%" else stringResource(R.string.files),
                         onClick = { startDownloadFlow() },
                         role = ButtonRole.Secondary,
                         icon = {
@@ -1083,7 +1084,7 @@ private fun ModelDetailScreen(
                 )
             } else {
                 BrandButton(
-                    text = if (downloading) "Downloading $progress%" else "Download & slice",
+                    text = if (downloading) stringResource(R.string.br_downloading_percent, progress) else stringResource(R.string.download_and_slice),
                     onClick = { startDownloadFlow() },
                     icon = {
                         if (downloading) {
@@ -1151,7 +1152,7 @@ private fun ModelDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             listing.author?.let {
-                Text("by $it", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.br_by_author, it), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             listing.downloads?.let {
                 Row(
@@ -1183,7 +1184,7 @@ private fun ModelDetailScreen(
             }
         }
         detail.published?.let {
-            Text("Published $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.br_published_on, it), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         detail.parametric?.let { param ->
             BrandCard(
@@ -1217,9 +1218,13 @@ private fun ModelDetailScreen(
                         )
                         Text(
                             if (param.sourceFiles.size > 1) {
-                                "Personalize text, size, or options across ${param.sourceFiles.size} templates before slicing."
+                                pluralStringResource(
+                                    R.plurals.br_personalize_templates,
+                                    param.sourceFiles.size,
+                                    param.sourceFiles.size,
+                                )
                             } else {
-                                "Personalize text, font, or dimensions before slicing. Default files are still available under Files."
+                                stringResource(R.string.br_personalize_single)
                             },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1261,7 +1266,7 @@ private fun ModelDetailScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                         }
                     },
                 )
@@ -1480,7 +1485,7 @@ private fun DescriptionCard(
             )
             if (collapsible) {
                 Text(
-                    if (expanded) "Show less" else "Show more",
+                    stringResource(if (expanded) R.string.br_show_less else R.string.show_more),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
@@ -1539,7 +1544,7 @@ private fun DownloadPickerDialog(
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss, enabled = downloadingFile == null) {
-                        Icon(Icons.Filled.Close, "Close")
+                        Icon(Icons.Filled.Close, stringResource(R.string.close))
                     }
                 }
                 if (files.isEmpty()) {
@@ -1574,7 +1579,7 @@ private fun DownloadPickerDialog(
                                     Text(
                                         file.sizeBytes
                                             ?.let { "%.1f MB".format(it / 1024.0 / 1024.0) }
-                                            ?: "Tap to slice",
+                                            ?: stringResource(R.string.br_tap_to_slice),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1605,7 +1610,7 @@ private fun DownloadPickerDialog(
                                     } else {
                                         Icon(
                                             if (favorited) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                            if (favorited) "Remove from My models" else "Keep in My models",
+                                            stringResource(if (favorited) R.string.br_remove_from_my_models else R.string.br_keep_in_my_models),
                                             tint =
                                                 if (favorited) {
                                                     LanternGold
@@ -1617,7 +1622,7 @@ private fun DownloadPickerDialog(
                                 }
                                 Icon(
                                     Icons.Filled.Download,
-                                    "Download",
+                                    stringResource(R.string.download),
                                     tint =
                                         if (downloadingFile == null) {
                                             MaterialTheme.colorScheme.primary
@@ -1703,23 +1708,23 @@ private fun MakerworldSignInDialog(
     SignInDialog(
         title =
             when {
-                needsCode && isTfa -> "Enter 2FA code"
-                needsCode -> "Check your email"
-                else -> "Sign in to MakerWorld"
+                needsCode && isTfa -> stringResource(R.string.br_enter_2fa_code)
+                needsCode -> stringResource(R.string.br_check_your_email)
+                else -> stringResource(R.string.br_sign_in_to_makerworld)
             },
         mark = if (needsCode && !isTfa) Icons.Filled.Email else Icons.Filled.Person,
         message =
             if (needsCode && isTfa) {
-                "Enter the 6-digit code from your authenticator app."
+                stringResource(R.string.cl_enter_authenticator_code)
             } else if (needsCode) {
                 makerworldCodeMessage(pendingEmail)
             } else if (forCustomize) {
-                "Customizing MakerWorld models needs a free Bambu Lab account."
+                stringResource(R.string.br_makerworld_customize_needs_account)
             } else {
-                "MakerWorld downloads need a free Bambu Lab account."
+                stringResource(R.string.br_makerworld_download_needs_account)
             },
         stage = if (needsCode) SignInStage.EmailedCode else SignInStage.Credentials,
-        emailLabel = "Bambu Lab email",
+        emailLabel = stringResource(R.string.bambu_lab_email),
         email = email,
         onEmail = { email = it },
         password = password,
@@ -1728,7 +1733,7 @@ private fun MakerworldSignInDialog(
         // A failure only after an attempt: the shared channel can still be holding an older
         // one (a failed search), which used to greet the user as a red line on an untouched form.
         error = error?.takeIf { attempted || needsCode },
-        submitLabel = if (needsCode) "Verify code" else "Sign in",
+        submitLabel = stringResource(if (needsCode) R.string.br_verify_code else R.string.sign_in),
         canSubmit =
             if (needsCode) {
                 code.isNotBlank()
@@ -1764,7 +1769,8 @@ private fun MakerworldSignInDialog(
             } else {
                 null
             },
-        secondaryActionLabel = if (!needsCode && onWebSignIn != null) "Other sign-in options (Apple / Web)" else null,
+        secondaryActionLabel =
+            if (!needsCode && onWebSignIn != null) stringResource(R.string.br_other_sign_in_options) else null,
         onSecondaryAction = if (!needsCode) onWebSignIn else null,
     )
 }
@@ -1797,17 +1803,16 @@ private fun PrintablesSignInDialog(
     SignInDialog(
         title = stringResource(R.string.sign_in_to_printables),
         mark = Icons.Filled.Person,
-        message = "Printables now asks for a Prusa Account before it hands out files - " +
-            "sign in once and downloads stop asking.",
+        message = stringResource(R.string.br_printables_needs_account),
         stage = SignInStage.Credentials,
-        emailLabel = "Prusa Account email",
+        emailLabel = stringResource(R.string.br_prusa_account_email),
         email = email,
         onEmail = { email = it },
         password = password,
         onPassword = { password = it },
         busy = signingIn,
         error = error?.takeIf { attempted },
-        submitLabel = "Sign in",
+        submitLabel = stringResource(R.string.sign_in),
         canSubmit = email.isNotBlank() && password.isNotBlank(),
         onSubmit = {
             attempted = true
@@ -1825,7 +1830,7 @@ private fun PrintablesSignInDialog(
             } else {
                 null
             },
-        secondaryActionLabel = if (onBrowserSignIn != null) "Sign in via browser" else null,
+        secondaryActionLabel = if (onBrowserSignIn != null) stringResource(R.string.br_sign_in_via_browser) else null,
         onSecondaryAction =
             if (onBrowserSignIn != null) {
                 {
@@ -1839,11 +1844,12 @@ private fun PrintablesSignInDialog(
 }
 
 /** What the code stage says, naming the address the code went to whenever we still know it. */
+@Composable
 private fun makerworldCodeMessage(pendingEmail: String): String =
     if (pendingEmail.isBlank()) {
-        "Bambu Lab has emailed a $BambuCodeDigits-digit sign-in code to your account. Enter it below."
+        stringResource(R.string.br_bambu_code_sent_account, BambuCodeDigits)
     } else {
-        "Bambu Lab has emailed a $BambuCodeDigits-digit sign-in code to $pendingEmail. Enter it below."
+        stringResource(R.string.br_bambu_code_sent_to, BambuCodeDigits, pendingEmail)
     }
 
 /**
@@ -1879,12 +1885,13 @@ private fun ElegooSignInDialog(
     }
 
     val isCodeMode = loginMethod == 1
+    val sendCodeFailed = stringResource(R.string.cl_send_code_failed)
     SignInDialog(
         title = stringResource(R.string.sign_in_to_nexprint),
         mark = if (isCodeMode) Icons.Filled.Email else Icons.Filled.Person,
-        message = "Nexprint downloads need a free Elegoo account.",
+        message = stringResource(R.string.nexprint_downloads_need_a_free_elegoo_account),
         stage = if (isCodeMode) SignInStage.EmailCodeLogin else SignInStage.Credentials,
-        emailLabel = "Elegoo email",
+        emailLabel = stringResource(R.string.elegoo_email),
         email = email,
         onEmail = {
             email = it
@@ -1899,11 +1906,11 @@ private fun ElegooSignInDialog(
         error = failure,
         infoMessage =
             if (isCodeMode && codeSentTo != null) {
-                "Verification code sent to $codeSentTo. Check your inbox."
+                stringResource(R.string.br_code_sent_to, codeSentTo.orEmpty())
             } else {
                 null
             },
-        submitLabel = "Sign in",
+        submitLabel = stringResource(R.string.sign_in),
         canSubmit =
             if (isCodeMode) {
                 CloudEmailCodeLogin.isValidEmail(email) && CloudEmailCodeLogin.isCompleteCode(code)
@@ -1933,7 +1940,7 @@ private fun ElegooSignInDialog(
             code = CloudEmailCodeLogin.sanitizeCode(it)
             failure = null
         },
-        authModes = listOf("Password", "Email code"),
+        authModes = listOf(stringResource(R.string.password), stringResource(R.string.br_email_code)),
         selectedAuthMode = loginMethod,
         onSelectAuthMode = {
             loginMethod = it
@@ -1941,10 +1948,10 @@ private fun ElegooSignInDialog(
         },
         codeSendLabel =
             when {
-                sendingCode -> "Sending…"
+                sendingCode -> stringResource(R.string.br_sending)
                 codeCooldown > 0 -> "${codeCooldown}s"
-                codeSentTo != null -> "Resend"
-                else -> "Send code"
+                codeSentTo != null -> stringResource(R.string.br_resend)
+                else -> stringResource(R.string.br_send_code)
             },
         canSendCode = !sendingCode && codeCooldown == 0 && CloudEmailCodeLogin.isValidEmail(email),
         onSendCode = {
@@ -1958,7 +1965,7 @@ private fun ElegooSignInDialog(
                         codeCooldown = cooldown
                         codeSentTo = targetEmail
                     } else {
-                        failure = err ?: "Failed to send verification code"
+                        failure = err ?: sendCodeFailed
                     }
                 }
             }
@@ -2018,14 +2025,14 @@ private fun SignInDialog(
     selectedAuthMode: Int = 0,
     onSelectAuthMode: (Int) -> Unit = {},
     /** Send/resend button state for [SignInStage.EmailCodeLogin]. */
-    codeSendLabel: String = "Send code",
+    codeSendLabel: String = stringResource(R.string.br_send_code),
     canSendCode: Boolean = false,
     onSendCode: () -> Unit = {},
     /** Offered in the code stage to return to the credentials form. */
     onBackToCredentials: (() -> Unit)? = null,
     /** Optional Google/social sign-in button rendered above the email/password fields. */
     onGoogleSignIn: (() -> Unit)? = null,
-    googleButtonLabel: String = "Sign in with Google",
+    googleButtonLabel: String = stringResource(R.string.sign_in_with_google),
     /** Optional secondary sign-in route rendered below the primary submit button. */
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
@@ -2209,9 +2216,9 @@ private fun SignInDialog(
                                                     },
                                                 contentDescription =
                                                     if (showPassword) {
-                                                        "Hide password"
+                                                        stringResource(R.string.br_hide_password)
                                                     } else {
-                                                        "Show password"
+                                                        stringResource(R.string.br_show_password)
                                                     },
                                                 tint = MaterialTheme.colorScheme.onSurface,
                                             )
@@ -2376,7 +2383,7 @@ private fun CommentsSection(
     val fetching = loadingFirstPage || loadingMore
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BrandSectionLabel("Comments")
+        BrandSectionLabel(stringResource(R.string.comments))
         if (all.isEmpty()) {
             if (fetching) {
                 // The text is on its way — dots, never a premature "No comments yet.".
@@ -2387,7 +2394,7 @@ private fun CommentsSection(
                     ) {
                         WavyDots()
                         Text(
-                            "Loading comments\u2026",
+                            stringResource(R.string.loading_comments),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2403,7 +2410,7 @@ private fun CommentsSection(
                         contentPadding = PaddingValues(0.dp),
                     ) {
                         Text(
-                            "Couldn't load comments \u2014 tap to retry",
+                            stringResource(R.string.couldn_t_load_comments_tap_to_retry),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -2466,7 +2473,7 @@ private fun CommentsMoreRow(
         ) {
             WavyDots()
             Text(
-                "Loading more comments\u2026",
+                stringResource(R.string.loading_more_comments),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2478,7 +2485,7 @@ private fun CommentsMoreRow(
     }
     moreError?.let {
         Text(
-            "Couldn't load more comments: $it",
+            stringResource(R.string.br_couldnt_load_more_comments, it),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.error,
         )

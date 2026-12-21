@@ -1010,7 +1010,7 @@ public final class ModelBrowser: ObservableObject {
                     self.state.downloadingFile = nil
                     self.state.downloadProgress = 0
                     self.state.error = msg
-                    if file.url.hasPrefix("makerworld://"), msg.contains("Sign in") {
+                    if file.url.hasPrefix("makerworld://"), msg == ModelBrowserHTTP.makerWorldSignInRequired {
                         self.state.bambuSignedIn = false
                     }
                     onDone(nil)
@@ -1210,7 +1210,7 @@ public final class ModelBrowser: ObservableObject {
                 onDone()
             } else {
                 self.state.printablesSigningIn = false
-                self.state.error = "Prusa Account did not finish the sign-in."
+                self.state.error = String(localized: "Prusa Account did not finish the sign-in.")
             }
         }
     }
@@ -1233,7 +1233,7 @@ public final class ModelBrowser: ObservableObject {
         if !stored.isExpired(now: Int64(Date().timeIntervalSince1970 * 1000)) { return stored.accessToken }
         if let fresh = await printablesAuth.refresh() { return fresh.accessToken }
         printablesAdopt(nil)
-        throw ModelBrowserError.message("Your Printables sign-in expired - sign in again to download.")
+        throw ModelBrowserError.message(String(localized: "Your Printables sign-in expired - sign in again to download."))
     }
 
     public func setBambuSigningIn(_ signingIn: Bool, error: String? = nil) {
@@ -1422,12 +1422,12 @@ public final class ModelBrowser: ObservableObject {
     ) async throws -> String {
         if file.url.hasPrefix("printables://file/") {
             let parts = file.url.dropFirst("printables://file/".count).split(separator: "/").map(String.init)
-            guard parts.count >= 3 else { throw ModelBrowserError.message("Bad Printables file reference.") }
+            guard parts.count >= 3 else { throw ModelBrowserError.message(String(localized: "Bad Printables file reference.")) }
             return try await PrintablesAPI.downloadLink(printId: parts[0], fileId: parts[1], fileType: parts[2], token: printablesToken)
         }
         if file.url.hasPrefix("nexprint://file/") {
             let parts = file.url.dropFirst("nexprint://file/".count).split(separator: "/").map(String.init)
-            guard parts.count >= 2 else { throw ModelBrowserError.message("Bad Nexprint file reference.") }
+            guard parts.count >= 2 else { throw ModelBrowserError.message(String(localized: "Bad Nexprint file reference.")) }
             return try await NexprintAPI.presignedDownloadUrl(fileId: parts[0], modelId: parts[1], token: cloudToken)
         }
         if file.url.hasPrefix("makerworld://") {

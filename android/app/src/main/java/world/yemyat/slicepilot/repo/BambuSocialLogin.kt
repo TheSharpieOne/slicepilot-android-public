@@ -24,6 +24,8 @@ import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /**
  * Bambu Lab / MakerWorld third-party OAuth (Google, Apple, Facebook) support.
@@ -252,7 +254,7 @@ object BambuSocialLogin {
      */
     fun exchangeTicket(ticket: String): Session {
         val clean = ticket.trim()
-        if (clean.isBlank()) throw IOException("Bambu sign-in returned an empty ticket.")
+        if (clean.isBlank()) throw IOException(AppStrings.get(R.string.cl_bambu_signin_empty_ticket))
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val conn = URL("$TICKET_API_PREFIX$encoded").openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
@@ -279,7 +281,7 @@ object BambuSocialLogin {
             try {
                 JSONObject(text)
             } catch (_: JSONException) {
-                throw IOException("Bambu sign-in returned an unexpected response.")
+                throw IOException(AppStrings.get(R.string.cl_bambu_signin_unexpected_response))
             }
         val access = json.optString("accessToken", "")
         if (access.isBlank()) {
@@ -287,7 +289,7 @@ object BambuSocialLogin {
                 json
                     .optString("error", "")
                     .ifBlank { json.optString("message", "") }
-                    .ifBlank { "Bambu sign-in could not complete. Please try again." }
+                    .ifBlank { AppStrings.get(R.string.cl_bambu_signin_incomplete) }
             throw IOException(err)
         }
         val refresh = json.optString("refreshToken", "")

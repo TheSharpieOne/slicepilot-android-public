@@ -79,7 +79,7 @@ public enum ThreeMFPlateReader {
             }
             if !indices.isEmpty {
                 let trimmed = raw.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                let label = trimmed.isEmpty ? "Plate \(raw.id)" : trimmed
+                let label = trimmed.isEmpty ? String(localized: "Plate \(raw.id)") : trimmed
                 resolved.append(ThreeMFPlate(id: raw.id, name: label, partIndices: indices))
             }
         }

@@ -325,11 +325,11 @@ public final class OctoPrintLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     public static func probe(rawHost: String, apiKey: String) async throws -> DiscoveredPrinter {
         let (host, explicitPort) = LanPrinterClient.parseHostAndPort(rawHost)
-        guard !host.isEmpty else { throw LanPrinterError.message("Enter a printer IP address or hostname.") }
+        guard !host.isEmpty else { throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname.")) }
         let ports = explicitPort.map { [$0] } ?? [80, 5000]
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         var authErr = false
-        var lastErr = "No OctoPrint server answered at \(host)."
+        var lastErr = String(localized: "No OctoPrint server answered at \(host).")
         for port in ports {
             guard let url = URL(string: "\(MultiProtoUtil.baseURL(host: host, port: port))/api/version") else { continue }
             var req = URLRequest(url: url, timeoutInterval: 5)
@@ -337,7 +337,7 @@ public final class OctoPrintLanMonitor: LanLiveMonitor, @unchecked Sendable {
             do {
                 let (data, resp) = try await URLSession.shared.data(for: req)
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                if code == 401 || code == 403 { authErr = true; lastErr = "OctoPrint rejected the API key."; continue }
+                if code == 401 || code == 403 { authErr = true; lastErr = String(localized: "OctoPrint rejected the API key."); continue }
                 guard (200...299).contains(code),
                       let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       (j["server"] != nil || j["api"] != nil)
@@ -356,19 +356,19 @@ public final class OctoPrintLanMonitor: LanLiveMonitor, @unchecked Sendable {
                     apiKey: key
                 )
             } catch {
-                lastErr = "Couldn't reach \(host):\(port) (\(error.localizedDescription))"
+                lastErr = String(localized: "Couldn't reach \(host):\(port) (\(error.localizedDescription))")
             }
         }
-        if authErr { throw LanPrinterError.message("OctoPrint API key required or invalid for \(host).") }
+        if authErr { throw LanPrinterError.message(String(localized: "OctoPrint API key required or invalid for \(host).")) }
         throw LanPrinterError.message(lastErr)
     }
 
     public static func uploadAndPrint(printer: ConnectedPrinter, gcodeURL: URL) async throws {
-        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message("Missing printer IP.") }
+        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message(String(localized: "Missing printer IP.")) }
         let fileData = try Data(contentsOf: gcodeURL)
-        guard !fileData.isEmpty else { throw LanPrinterError.message("Sliced G-code file is empty.") }
+        guard !fileData.isEmpty else { throw LanPrinterError.message(String(localized: "Sliced G-code file is empty.")) }
         let base = MultiProtoUtil.baseURL(host: ip, port: printer.port)
-        guard let url = URL(string: "\(base)/api/files/local") else { throw LanPrinterError.message("Invalid OctoPrint URL.") }
+        guard let url = URL(string: "\(base)/api/files/local") else { throw LanPrinterError.message(String(localized: "Invalid OctoPrint URL.")) }
 
         let boundary = "SlicePilot-\(UUID().uuidString)"
         var body = Data()
@@ -389,14 +389,14 @@ public final class OctoPrintLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 401 || code == 403 { throw LanPrinterError.message("OctoPrint rejected the API key.") }
+        if code == 401 || code == 403 { throw LanPrinterError.message(String(localized: "OctoPrint rejected the API key.")) }
         guard (200...299).contains(code) else {
-            throw LanPrinterError.message("OctoPrint upload failed (HTTP \(code)).")
+            throw LanPrinterError.message(String(localized: "OctoPrint upload failed (HTTP \(code))."))
         }
         if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let eff = j["effectivePrint"] as? Bool, !eff
         {
-            throw LanPrinterError.message("File uploaded, but OctoPrint did not start the print (printer busy or not ready).")
+            throw LanPrinterError.message(String(localized: "File uploaded, but OctoPrint did not start the print (printer busy or not ready)."))
         }
     }
 }
@@ -608,7 +608,7 @@ public final class PrusaLinkLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     public static func probe(rawHost: String, credential: String) async throws -> DiscoveredPrinter {
         let (host, explicitPort) = LanPrinterClient.parseHostAndPort(rawHost)
-        guard !host.isEmpty else { throw LanPrinterError.message("Enter a printer IP address or hostname.") }
+        guard !host.isEmpty else { throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname.")) }
         let port = explicitPort ?? 80
         let base = MultiProtoUtil.baseURL(host: host, port: port)
         let infoRes = await authedRequest(method: "GET", base: base, path: "/api/v1/info", credential: credential)
@@ -616,7 +616,7 @@ public final class PrusaLinkLanMonitor: LanLiveMonitor, @unchecked Sendable {
         let infoOk = infoRes.map { (200...299).contains($0.0) } ?? false
         let stOk = stRes.map { (200...299).contains($0.0) } ?? false
         guard infoOk || stOk else {
-            throw LanPrinterError.message("Couldn't authenticate with PrusaLink at \(host):\(port). Check IP and password/API key.")
+            throw LanPrinterError.message(String(localized: "Couldn't authenticate with PrusaLink at \(host):\(port). Check IP and password/API key."))
         }
         let info = infoRes.flatMap { try? JSONSerialization.jsonObject(with: $0.1) as? [String: Any] }
         let name = (info?["name"] as? String) ?? (info?["hostname"] as? String) ?? "PrusaLink (\(host))"
@@ -636,9 +636,9 @@ public final class PrusaLinkLanMonitor: LanLiveMonitor, @unchecked Sendable {
     }
 
     public static func uploadAndPrint(printer: ConnectedPrinter, gcodeURL: URL) async throws {
-        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message("Missing printer IP.") }
+        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message(String(localized: "Missing printer IP.")) }
         let fileData = try Data(contentsOf: gcodeURL)
-        guard !fileData.isEmpty else { throw LanPrinterError.message("Sliced G-code file is empty.") }
+        guard !fileData.isEmpty else { throw LanPrinterError.message(String(localized: "Sliced G-code file is empty.")) }
         let base = MultiProtoUtil.baseURL(host: ip, port: printer.port)
         var storage = "usb"
         if let (sc, sd) = await authedRequest(method: "GET", base: base, path: "/api/v1/storage", credential: printer.apiKey),
@@ -669,11 +669,11 @@ public final class PrusaLinkLanMonitor: LanLiveMonitor, @unchecked Sendable {
                 "Overwrite": "?1",
             ]
         ) else {
-            throw LanPrinterError.message("Couldn't reach PrusaLink at \(ip).")
+            throw LanPrinterError.message(String(localized: "Couldn't reach PrusaLink at \(ip)."))
         }
-        if code == 401 || code == 403 { throw LanPrinterError.message("PrusaLink rejected the password/API key.") }
+        if code == 401 || code == 403 { throw LanPrinterError.message(String(localized: "PrusaLink rejected the password/API key.")) }
         guard (200...299).contains(code) else {
-            throw LanPrinterError.message("PrusaLink upload failed (HTTP \(code)).")
+            throw LanPrinterError.message(String(localized: "PrusaLink upload failed (HTTP \(code))."))
         }
     }
 }
@@ -922,17 +922,17 @@ public final class FlashForgeLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     public static func probe(rawHost: String, serial: String, checkCode: String) async throws -> DiscoveredPrinter {
         let (host, explicitPort) = LanPrinterClient.parseHostAndPort(rawHost)
-        guard !host.isEmpty else { throw LanPrinterError.message("Enter a printer IP address or hostname.") }
+        guard !host.isEmpty else { throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname.")) }
         let sn = serial.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = checkCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sn.isEmpty && !code.isEmpty else {
-            throw LanPrinterError.message("FlashForge LAN requires both Serial Number and Check Code from the printer screen.")
+            throw LanPrinterError.message(String(localized: "FlashForge LAN requires both Serial Number and Check Code from the printer screen."))
         }
         let port = explicitPort ?? 8898
         guard let root = await postJSON(host: host, port: port, path: "/detail", serial: sn, checkCode: code),
               let detail = root["detail"] as? [String: Any]
         else {
-            throw LanPrinterError.message("Couldn't connect to FlashForge at \(host):\(port). Check IP, Serial Number, and Check Code.")
+            throw LanPrinterError.message(String(localized: "Couldn't connect to FlashForge at \(host):\(port). Check IP, Serial Number, and Check Code."))
         }
         let pid = ModelBrowserHTTP.intValue(detail["pid"]) ?? 0
         let name = (detail["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "FlashForge (\(host))"
@@ -945,11 +945,11 @@ public final class FlashForgeLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     public static func uploadAndPrint(printer: ConnectedPrinter, gcodeURL: URL, slots: [PrintSlot], bedLeveling: Bool) async throws {
         guard let ip = printer.ip, !ip.isEmpty, let sn = printer.serial, !sn.isEmpty else {
-            throw LanPrinterError.message("Missing FlashForge IP or serial number.")
+            throw LanPrinterError.message(String(localized: "Missing FlashForge IP or serial number."))
         }
         let port = printer.port == 80 ? 8898 : printer.port
         let fileData = try Data(contentsOf: gcodeURL)
-        guard !fileData.isEmpty else { throw LanPrinterError.message("Sliced G-code file is empty.") }
+        guard !fileData.isEmpty else { throw LanPrinterError.message(String(localized: "Sliced G-code file is empty.")) }
 
         let detail = (await postJSON(host: ip, port: port, path: "/detail", serial: sn, checkCode: printer.apiKey))?["detail"] as? [String: Any] ?? [:]
         let pid = ModelBrowserHTTP.intValue(detail["pid"]) ?? 0
@@ -973,7 +973,7 @@ public final class FlashForgeLanMonitor: LanLiveMonitor, @unchecked Sendable {
         body.append(fileData)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
-        guard let url = URL(string: "http://\(ip):\(port)/uploadGcode") else { throw LanPrinterError.message("Invalid FlashForge URL.") }
+        guard let url = URL(string: "http://\(ip):\(port)/uploadGcode") else { throw LanPrinterError.message(String(localized: "Invalid FlashForge URL.")) }
         var req = URLRequest(url: url, timeoutInterval: 180)
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -997,13 +997,13 @@ public final class FlashForgeLanMonitor: LanLiveMonitor, @unchecked Sendable {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let j = try? JSONSerialization.jsonObject(with: respData) as? [String: Any]
         guard (200...299).contains(code), (ModelBrowserHTTP.intValue(j?["code"]) ?? 0) == 0 else {
-            throw LanPrinterError.message("FlashForge upload failed (HTTP \(code)).")
+            throw LanPrinterError.message(String(localized: "FlashForge upload failed (HTTP \(code))."))
         }
         if isC5 {
             var extra: [String: Any] = ["fileName": safeName, "levelingBeforePrint": bedLeveling, "flowCalibration": false, "timeLapseVideo": false]
             if !maps.isEmpty { extra["materialMappings"] = maps }
             guard await postJSON(host: ip, port: port, path: "/printGcode", serial: sn, checkCode: printer.apiKey, extra: extra) != nil else {
-                throw LanPrinterError.message("FlashForge Creator 5 rejected /printGcode.")
+                throw LanPrinterError.message(String(localized: "FlashForge Creator 5 rejected /printGcode."))
             }
         }
     }
@@ -1248,9 +1248,9 @@ public final class CrealityLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     public static func probe(rawHost: String) async throws -> DiscoveredPrinter {
         let (host, explicitPort) = LanPrinterClient.parseHostAndPort(rawHost)
-        guard !host.isEmpty else { throw LanPrinterError.message("Enter a printer IP address or hostname.") }
+        guard !host.isEmpty else { throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname.")) }
         let port = explicitPort ?? 9999
-        guard let url = URL(string: "ws://\(host):\(port)/") else { throw LanPrinterError.message("Invalid Creality URL.") }
+        guard let url = URL(string: "ws://\(host):\(port)/") else { throw LanPrinterError.message(String(localized: "Invalid Creality URL.")) }
         var req = URLRequest(url: url, timeoutInterval: 6)
         req.setValue("wsslicer", forHTTPHeaderField: "Sec-WebSocket-Protocol")
         let sess = URLSession(configuration: .ephemeral)
@@ -1286,17 +1286,17 @@ public final class CrealityLanMonitor: LanLiveMonitor, @unchecked Sendable {
                 }
             }
         } catch {}
-        throw LanPrinterError.message("No Creality OS printer answered on ws://\(host):\(port).")
+        throw LanPrinterError.message(String(localized: "No Creality OS printer answered on ws://\(host):\(port)."))
     }
 
     public static func uploadAndPrint(printer: ConnectedPrinter, gcodeURL: URL) async throws {
-        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message("Missing printer IP.") }
+        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message(String(localized: "Missing printer IP.")) }
         let fileData = try Data(contentsOf: gcodeURL)
-        guard !fileData.isEmpty else { throw LanPrinterError.message("Sliced G-code file is empty.") }
+        guard !fileData.isEmpty else { throw LanPrinterError.message(String(localized: "Sliced G-code file is empty.")) }
         let fname = gcodeURL.lastPathComponent.replacingOccurrences(of: " ", with: "_")
         let enc = ModelBrowserHTTP.urlEncode(fname)
         func uploadTo(_ uStr: String) async throws -> (Int, String) {
-            guard let url = URL(string: uStr) else { throw LanPrinterError.message("Invalid Creality upload URL.") }
+            guard let url = URL(string: uStr) else { throw LanPrinterError.message(String(localized: "Invalid Creality upload URL.")) }
             let boundary = "SlicePilot-\(UUID().uuidString)"
             var body = Data()
             body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(fname)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8))
@@ -1312,7 +1312,7 @@ public final class CrealityLanMonitor: LanLiveMonitor, @unchecked Sendable {
         var (code, text) = try await uploadTo("http://\(ip)/upload/\(enc)")
         if code == 404 { (code, text) = try await uploadTo("http://\(ip)/upload") }
         guard code == 200 && text.lowercased().contains("ok") else {
-            throw LanPrinterError.message("Creality upload failed (HTTP \(code)).")
+            throw LanPrinterError.message(String(localized: "Creality upload failed (HTTP \(code))."))
         }
         let m = printer.model.uppercased()
         let dir = ((m.contains("K2") && !m.contains("SE")) || m.contains("HI") || m.contains("K3"))
@@ -1584,9 +1584,9 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     public static func probe(rawHost: String, serial: String, accessCode: String) async throws -> DiscoveredPrinter {
         let (host, explicitPort) = LanPrinterClient.parseHostAndPort(rawHost)
-        guard !host.isEmpty else { throw LanPrinterError.message("Enter a printer IP address or hostname.") }
+        guard !host.isEmpty else { throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname.")) }
         let code = accessCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty else { throw LanPrinterError.message("Enter the 8-character Bambu LAN Access Code.") }
+        guard !code.isEmpty else { throw LanPrinterError.message(String(localized: "Enter the 8-character Bambu LAN Access Code.")) }
         let port = UInt16(clamping: explicitPort ?? 8883)
         let mqtt = MqttWireClient(
             endpoint: .tls(host: host, port: port),
@@ -1600,9 +1600,9 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
         do {
             try await mqtt.connect(timeoutSeconds: 8)
         } catch let e as MqttClientError where e.isAuthFailure {
-            throw LanPrinterError.message("Bambu Lab rejected the Access Code. Check LAN-Only mode and the 8-character code.")
+            throw LanPrinterError.message(String(localized: "Bambu Lab rejected the Access Code. Check LAN-Only mode and the 8-character code."))
         } catch {
-            throw LanPrinterError.message("Couldn't connect to Bambu Lab on \(host):\(port) (\(error.localizedDescription)).")
+            throw LanPrinterError.message(String(localized: "Couldn't connect to Bambu Lab on \(host):\(Int(port)) (\(error.localizedDescription))."))
         }
         let cleanSerial = serial.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedSerial = cleanSerial.isEmpty ? (mqtt.peerCommonName ?? host) : cleanSerial
@@ -1615,9 +1615,9 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
     /// Implicit FTPS `:990` upload (`PROT P` with `PROT C` fallback) + MQTT `project_file` start.
     public static func uploadAndPrint(printer: ConnectedPrinter, gcodeURL: URL, slots: [PrintSlot], bedLeveling: Bool) async throws {
-        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message("Missing Bambu IP.") }
+        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message(String(localized: "Missing Bambu IP.")) }
         let rawData = try Data(contentsOf: gcodeURL)
-        guard !rawData.isEmpty else { throw LanPrinterError.message("Sliced G-code file is empty.") }
+        guard !rawData.isEmpty else { throw LanPrinterError.message(String(localized: "Sliced G-code file is empty.")) }
         let is3mf = gcodeURL.lastPathComponent.lowercased().hasSuffix(".3mf")
         let baseName = gcodeURL.deletingPathExtension().lastPathComponent
             .replacingOccurrences(of: ".gcode", with: "")
@@ -1663,10 +1663,10 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
         }
 
         let (gCode, _) = try readResp()
-        guard (200...299).contains(gCode) else { throw LanPrinterError.message("Bambu FTPS greeting failed (\(gCode)).") }
+        guard (200...299).contains(gCode) else { throw LanPrinterError.message(String(localized: "Bambu FTPS greeting failed (\(gCode)).")) }
         _ = try cmd("USER bblp")
         let (pCode, _) = try cmd("PASS \(printer.apiKey)")
-        guard (200...299).contains(pCode) else { throw LanPrinterError.message("Bambu FTPS rejected Access Code (\(pCode)).") }
+        guard (200...299).contains(pCode) else { throw LanPrinterError.message(String(localized: "Bambu FTPS rejected Access Code (\(pCode)).")) }
         _ = try cmd("PBSZ 0")
         var useTlsData = true
         let (protP, _) = try cmd("PROT P")
@@ -1682,7 +1682,7 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
               let r5 = Range(m.range(at: 5), in: pasvMsg), let r6 = Range(m.range(at: 6), in: pasvMsg),
               let p1 = Int(pasvMsg[r5]), let p2 = Int(pasvMsg[r6]),
               let dataPort = NWEndpoint.Port(rawValue: UInt16(clamping: p1 * 256 + p2))
-        else { throw LanPrinterError.message("Bambu FTPS PASV failed (\(pasvCode)).") }
+        else { throw LanPrinterError.message(String(localized: "Bambu FTPS PASV failed (\(pasvCode)).")) }
 
         let dataSock = LanBlockingSocket(host: ip, port: dataPort, useTLS: useTlsData, connectTimeoutSeconds: 10)
         defer { dataSock.close() }
@@ -1690,13 +1690,13 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
 
         let (storCode, _) = try cmd("STOR /\(remote)")
         guard (100...199).contains(storCode) else {
-            throw LanPrinterError.message("Bambu FTPS STOR failed (\(storCode)). Check SD card.")
+            throw LanPrinterError.message(String(localized: "Bambu FTPS STOR failed (\(storCode)). Check SD card."))
         }
         try dataSock.write(uploadData)
         dataSock.close()
         let (doneCode, _) = try readResp()
         _ = try? cmd("QUIT")
-        guard (200...299).contains(doneCode) else { throw LanPrinterError.message("Bambu FTPS transfer failed (\(doneCode)).") }
+        guard (200...299).contains(doneCode) else { throw LanPrinterError.message(String(localized: "Bambu FTPS transfer failed (\(doneCode)).")) }
 
         // MQTT project_file start
         let mqttPort = UInt16(clamping: printer.port == 80 ? 8883 : printer.port)
@@ -1711,7 +1711,7 @@ public final class BambuLanMonitor: LanLiveMonitor, @unchecked Sendable {
         defer { mqtt.disconnect() }
         try await mqtt.connect(timeoutSeconds: 10)
         let sn = (printer.serial?.isEmpty == false ? printer.serial! : (mqtt.peerCommonName ?? ""))
-        guard !sn.isEmpty else { throw LanPrinterError.message("Missing Bambu serial number.") }
+        guard !sn.isEmpty else { throw LanPrinterError.message(String(localized: "Missing Bambu serial number.")) }
 
         let useAms = !slots.isEmpty
         let md5 = MultiProtoUtil.md5Hex(uploadData, uppercase: true)

@@ -113,7 +113,7 @@ public enum AnycubicLan {
 
     public static func fetchCredentials(host: String, infoPort: Int = AnycubicLan.infoPort) async throws -> AnycubicLanCredentials {
         guard let info = await fetchInfo(host: host, port: infoPort) else {
-            throw LanPrinterError.message("No Anycubic LAN Mode printer answered on \(host):\(infoPort). Turn on LAN Mode on the printer screen.")
+            throw LanPrinterError.message(String(localized: "No Anycubic LAN Mode printer answered on \(host):\(infoPort). Turn on LAN Mode on the printer screen."))
         }
         let token = info["token"] as? String ?? ""
 
@@ -127,7 +127,7 @@ public enum AnycubicLan {
         let did = randomAlnum(32)
         let signValue = sign(token: token, ts: ts, nonce: nonce)
         guard let ctrlURL = URL(string: "http://\(host):\(infoPort)\(path)?ts=\(ts)&nonce=\(nonce)&sign=\(signValue)&did=\(did)") else {
-            throw LanPrinterError.message("Invalid Anycubic control URL.")
+            throw LanPrinterError.message(String(localized: "Invalid Anycubic control URL."))
         }
         var req = URLRequest(url: ctrlURL, timeoutInterval: 8)
         req.httpMethod = "POST"
@@ -135,34 +135,34 @@ public enum AnycubicLan {
         do {
             let (d, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                throw LanPrinterError.message("Anycubic LAN handshake refused (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)).")
+                throw LanPrinterError.message(String(localized: "Anycubic LAN handshake refused (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0))."))
             }
             ctrlData = d
         } catch let e as LanPrinterError {
             throw e
         } catch {
-            throw LanPrinterError.message("Anycubic LAN handshake failed: \(error.localizedDescription)")
+            throw LanPrinterError.message(String(localized: "Anycubic LAN handshake failed: \(error.localizedDescription)"))
         }
         guard let root = try? JSONSerialization.jsonObject(with: ctrlData) as? [String: Any] else {
-            throw LanPrinterError.message("Anycubic LAN handshake answered with unreadable data.")
+            throw LanPrinterError.message(String(localized: "Anycubic LAN handshake answered with unreadable data."))
         }
         let code = ModelBrowserHTTP.intValue(root["code"]) ?? 200
         if code == 19002 {
-            throw LanPrinterError.message("The printer has too many LAN clients connected. Turn LAN Mode off and on again on the printer screen, then retry.")
+            throw LanPrinterError.message(String(localized: "The printer has too many LAN clients connected. Turn LAN Mode off and on again on the printer screen, then retry."))
         }
         guard let dObj = root["data"] as? [String: Any],
               let enc = dObj["info"] as? String, let iv = dObj["token"] as? String,
               let plain = decryptCtrlInfo(base64: enc, token: token, ivString: iv),
               let dec = try? JSONSerialization.jsonObject(with: Data(plain.utf8)) as? [String: Any]
         else {
-            let msg = string(root["msg"]) ?? string(root["message"]) ?? "code \(code)"
-            throw LanPrinterError.message("Anycubic LAN handshake was rejected (\(msg)).")
+            let msg = string(root["msg"]) ?? string(root["message"]) ?? String(localized: "code \(code)")
+            throw LanPrinterError.message(String(localized: "Anycubic LAN handshake was rejected (\(msg))."))
         }
 
         let deviceId = string(dec["deviceId"]) ?? string(dec["device_id"]) ?? string(info["deviceId"]) ?? string(info["cn"]) ?? ""
         let modelId = string(info["modelId"]) ?? string(dec["modeId"]) ?? string(dec["modelId"]) ?? ""
         guard !deviceId.isEmpty, !modelId.isEmpty else {
-            throw LanPrinterError.message("Anycubic LAN handshake did not name the printer (deviceId/modelId missing).")
+            throw LanPrinterError.message(String(localized: "Anycubic LAN handshake did not name the printer (deviceId/modelId missing)."))
         }
         let modelName = string(info["modelName"]) ?? string(dec["modelName"]) ?? "Anycubic Kobra"
         return AnycubicLanCredentials(
@@ -244,24 +244,23 @@ public enum AnycubicLan {
                 if desc.contains("refused") && i < 2 { try? await Task.sleep(for: .milliseconds(1500)) }
             }
         }
-        let desc = lastError?.localizedDescription ?? "unknown error"
+        let desc = lastError?.localizedDescription ?? String(localized: "unknown error")
         if desc.lowercased().contains("refused") {
             throw LanPrinterError.message(
-                "The printer refused the LAN connection on port \(cr.mqttPort). Close Anycubic Slicer Next or other LAN apps, "
-                    + "turn LAN Mode off and on again on the printer, then retry. (\(desc))"
+                String(localized: "The printer refused the LAN connection on port \(Int(cr.mqttPort)). Close Anycubic Slicer Next or other LAN apps, turn LAN Mode off and on again on the printer, then retry. (\(desc))")
             )
         }
         if let identityError {
-            throw LanPrinterError.message("Anycubic LAN connection failed: \(desc) (client certificate: \(identityError))")
+            throw LanPrinterError.message(String(localized: "Anycubic LAN connection failed: \(desc) (client certificate: \(identityError))"))
         }
-        throw LanPrinterError.message("Anycubic LAN connection failed: \(desc)")
+        throw LanPrinterError.message(String(localized: "Anycubic LAN connection failed: \(desc)"))
     }
 
     // MARK: Probe / discovery
 
     public static func probe(rawHost: String) async throws -> DiscoveredPrinter {
         let (host, explicitPort) = LanPrinterClient.parseHostAndPort(rawHost)
-        guard !host.isEmpty else { throw LanPrinterError.message("Enter a printer IP address or hostname.") }
+        guard !host.isEmpty else { throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname.")) }
         let port = explicitPort ?? infoPort
         let cr = try await fetchCredentials(host: host, infoPort: port)
         return DiscoveredPrinter(
@@ -540,7 +539,7 @@ public enum AnycubicLan {
         printer: ConnectedPrinter, gcodeURL: URL, slots: [PrintSlot], bedLeveling: Bool,
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
-        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message("Missing Anycubic IP.") }
+        guard let ip = printer.ip, !ip.isEmpty else { throw LanPrinterError.message(String(localized: "Missing Anycubic IP.")) }
         let port = (printer.port == 80 || printer.port <= 0) ? infoPort : printer.port
         let cr = try await fetchCredentials(host: ip, infoPort: port)
         let uploadURL = LockedBox<String?>(nil)
@@ -563,7 +562,7 @@ public enum AnycubicLan {
         onStatus: (@Sendable (String) -> Void)?
     ) async throws {
         let fileData = try Data(contentsOf: gcodeURL)
-        guard !fileData.isEmpty else { throw LanPrinterError.message("Sliced G-code file is empty.") }
+        guard !fileData.isEmpty else { throw LanPrinterError.message(String(localized: "Sliced G-code file is empty.")) }
         let infoTopic = publishTopic(cr, channel: "slicer", type: "info")
         if uploadURL.get() == nil {
             try await mqtt.publish(topic: infoTopic, payload: envelope(type: "info", action: "query", data: nil))
@@ -578,13 +577,13 @@ public enum AnycubicLan {
             }
         }
         guard let rawUp = uploadURL.get(), var comps = URLComponents(string: rawUp) else {
-            throw LanPrinterError.message("The Anycubic printer did not send its upload address. Make sure it is idle and in LAN Mode, then retry.")
+            throw LanPrinterError.message(String(localized: "The Anycubic printer did not send its upload address. Make sure it is idle and in LAN Mode, then retry."))
         }
         comps.scheme = "http"
         comps.host = cr.host
-        guard let target = comps.url else { throw LanPrinterError.message("Invalid Anycubic upload URL.") }
+        guard let target = comps.url else { throw LanPrinterError.message(String(localized: "Invalid Anycubic upload URL.")) }
 
-        onStatus?("Uploading G-code to Anycubic LAN…")
+        onStatus?(String(localized: "Uploading G-code to Anycubic LAN…"))
         let fname = gcodeURL.lastPathComponent.replacingOccurrences(of: " ", with: "_")
         let boundary = "----SlicePilot\(randomAlnum(16))"
         var body = Data()
@@ -603,10 +602,10 @@ public enum AnycubicLan {
         let jCode = ModelBrowserHTTP.intValue(j?["code"]) ?? httpCode
         guard (200...299).contains(httpCode), jCode == 0 || jCode == 200 else {
             let msg = string(j?["message"]) ?? string(j?["msg"]) ?? ""
-            throw LanPrinterError.message("Anycubic upload failed (HTTP \(httpCode), code \(jCode))\(msg.isEmpty ? "" : ": \(msg)").")
+            throw LanPrinterError.message(String(localized: "Anycubic upload failed (HTTP \(httpCode), code \(jCode))\(msg.isEmpty ? "" : ": \(msg)")."))
         }
 
-        onStatus?("Starting print…")
+        onStatus?(String(localized: "Starting print…"))
         let hubPresent = slots.contains { $0.canvasId < 0 }
         let amsMap: [[String: Any]] = slots.map { s -> [String: Any] in
             let col = cr.isKobraX ? [255, 255, 255, 255] : [255, 255, 255]
@@ -634,7 +633,7 @@ public enum AnycubicLan {
         while Date() < replyDeadline {
             if let r = printReply.get() {
                 if r.state == "failed" || (r.code != 0 && r.code != 200) {
-                    throw LanPrinterError.message("The Anycubic printer refused the print (code \(r.code)\(r.state.isEmpty ? "" : ", \(r.state)")).")
+                    throw LanPrinterError.message(String(localized: "The Anycubic printer refused the print (code \(r.code)\(r.state.isEmpty ? "" : ", \(r.state)"))."))
                 }
                 if r.state != "stoped" { break }
             }

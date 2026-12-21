@@ -68,7 +68,9 @@ import world.yemyat.slicepilot.ui.theme.Radius
 import world.yemyat.slicepilot.ui.theme.SegmentedControl
 import world.yemyat.slicepilot.ui.theme.SettingsRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.AppStrings
 import world.yemyat.slicepilot.R
 
 /**
@@ -346,7 +348,7 @@ private fun OtherPrintersRow(
     onSelect: (ConnectedPrinter) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BrandSectionLabel("Other printers")
+        BrandSectionLabel(stringResource(R.string.cn_other_printers))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             printers.forEach { p ->
                 FilterChip(
@@ -417,7 +419,7 @@ private fun PrinterHero(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (status?.isLeveling == true && !jobState.isPaused && jobState != PrintJobState.STOPPING && jobState != PrintJobState.ERROR) {
-                            "Leveling bed…"
+                            stringResource(R.string.ui_leveling_bed)
                         } else {
                             jobLabel(jobState)
                         },
@@ -463,10 +465,10 @@ private fun PrinterHero(
 
             // Gauges
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GaugeTile("Nozzle", status?.nozzleTemp, status?.nozzleTarget, Modifier.weight(1f))
-                GaugeTile("Bed", status?.bedTemp, status?.bedTarget, Modifier.weight(1f))
+                GaugeTile(stringResource(R.string.nozzle), status?.nozzleTemp, status?.nozzleTarget, Modifier.weight(1f))
+                GaugeTile(stringResource(R.string.bed), status?.bedTemp, status?.bedTarget, Modifier.weight(1f))
                 if ((status?.chamberTemp ?: 0f) > 0f) {
-                    GaugeTile("Chamber", status?.chamberTemp, null, Modifier.weight(1f))
+                    GaugeTile(stringResource(R.string.ui_chamber), status?.chamberTemp, null, Modifier.weight(1f))
                 }
             }
 
@@ -511,7 +513,7 @@ private fun LiveCameraCard(
     LaunchedEffect(Unit) { vm.refreshPhotos() }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BrandSectionLabel("Live camera")
+        BrandSectionLabel(stringResource(R.string.cn_live_camera))
         val shape = RoundedCornerShape(Radius.md)
         Box(
             modifier =
@@ -540,9 +542,9 @@ private fun LiveCameraCard(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (photos.isEmpty()) {
-                            "Demo printer — no camera feed"
+                            stringResource(R.string.demo_printer_no_camera_feed)
                         } else {
-                            "Demo printer — ${photos.size} photo(s), no live feed"
+                            pluralStringResource(R.plurals.cn_demo_photos, photos.size, photos.size)
                         },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -650,7 +652,7 @@ private fun SourcePill(isLocal: Boolean) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                if (isLocal) "LAN" else "Cloud",
+                if (isLocal) "LAN" else stringResource(R.string.ui_cloud),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -695,7 +697,7 @@ private fun GaugeTile(
             when {
                 target == null -> null
                 target > 0f -> "→ ${target.round1()} °C"
-                else -> "off"
+                else -> stringResource(R.string.off)
             }
         targetLine?.let {
             Text(
@@ -737,7 +739,7 @@ private fun SetupCard(
         SettingsRow(
             icon = Icons.Filled.Print,
             title = stringResource(R.string.slicer_profile),
-            subtitle = selectedProfile?.takeIf { it.isNotBlank() } ?: "Choose printer profile",
+            subtitle = selectedProfile?.takeIf { it.isNotBlank() } ?: stringResource(R.string.cn_choose_printer_profile),
             onClick = onProfile,
         )
         if (nozzleSizes.isNotEmpty()) {
@@ -746,7 +748,7 @@ private fun SetupCard(
                 contentPadding = 16.dp,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrandSectionLabel("Nozzle size")
+                    BrandSectionLabel(stringResource(R.string.cn_nozzle_size))
                     SegmentedControl(
                         options = nozzleSizes.map { "$it mm" },
                         selectedIndex = nozzleSizes.indexOf(selectedNozzle).coerceAtLeast(0),
@@ -780,8 +782,7 @@ private fun DiscoverySection(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            "Wake the printer on your Wi-Fi, or sign in to the cloud — " +
-                                "anything discovered shows up here, ready to connect.",
+                            stringResource(R.string.wake_the_printer_on_your_wi_fi_or_sign_in_to_the),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -800,7 +801,7 @@ private fun DiscoverySection(
                 }
             }
         } else {
-            BrandSectionLabel("Nearby printers")
+            BrandSectionLabel(stringResource(R.string.cn_nearby_printers))
             printers.forEach { p ->
                 val shape = RoundedCornerShape(Radius.md)
                 Box(
@@ -833,7 +834,7 @@ private fun DiscoverySection(
                             Text(
                                 listOfNotNull(
                                     p.model.takeIf { it.isNotBlank() && it != p.name },
-                                    p.ip?.takeIf { it.isNotBlank() } ?: if (p.isLocal) null else "Cloud",
+                                    p.ip?.takeIf { it.isNotBlank() } ?: if (p.isLocal) null else stringResource(R.string.ui_cloud),
                                 ).joinToString(" · ").ifBlank { " " },
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -905,7 +906,7 @@ private fun FilamentSwatches(filament: world.yemyat.slicepilot.cloud.FilamentInf
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    tray.type.ifBlank { tray.name }.ifBlank { "Filament" },
+                    tray.type.ifBlank { tray.name }.ifBlank { stringResource(R.string.filament) },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -924,16 +925,16 @@ private fun FilamentSwatches(filament: world.yemyat.slicepilot.cloud.FilamentInf
  */
 private fun jobLabel(state: PrintJobState): String =
     when (state) {
-        PrintJobState.CONNECTING -> "Connecting…"
-        PrintJobState.IDLE -> "Idle — nothing printing right now"
-        PrintJobState.PRINTING -> "Printing"
-        PrintJobState.PAUSING -> "Pausing…"
-        PrintJobState.PAUSED -> "Paused"
-        PrintJobState.RESUMING -> "Resuming…"
-        PrintJobState.STOPPING -> "Stopping…"
-        PrintJobState.STOPPED -> "Stopped"
-        PrintJobState.COMPLETED -> "Completed"
-        PrintJobState.ERROR -> "Error"
+        PrintJobState.CONNECTING -> AppStrings.get(R.string.cn_connecting)
+        PrintJobState.IDLE -> AppStrings.get(R.string.cn_job_idle)
+        PrintJobState.PRINTING -> AppStrings.get(R.string.printing)
+        PrintJobState.PAUSING -> AppStrings.get(R.string.ui_pausing)
+        PrintJobState.PAUSED -> AppStrings.get(R.string.paused)
+        PrintJobState.RESUMING -> AppStrings.get(R.string.ui_resuming)
+        PrintJobState.STOPPING -> AppStrings.get(R.string.ui_stopping)
+        PrintJobState.STOPPED -> AppStrings.get(R.string.cn_stopped)
+        PrintJobState.COMPLETED -> AppStrings.get(R.string.cn_completed)
+        PrintJobState.ERROR -> AppStrings.get(R.string.error)
     }
 
 /** "Layer 184/297 · 1h 12m left" — whichever parts are known. */
@@ -941,12 +942,12 @@ private fun jobDetail(status: world.yemyat.slicepilot.cloud.PrintStatus): String
     val parts =
         listOfNotNull(
             if (status.currentLayer > 0 && status.totalLayer > 0) {
-                "Layer ${status.currentLayer}/${status.totalLayer}"
+                AppStrings.get(R.string.br_layer_progress, status.currentLayer, status.totalLayer)
             } else {
                 null
             },
             status.remainingSec?.takeIf { it > 0 }?.let {
-                if (it >= 3600) "${it / 3600}h ${(it % 3600) / 60}m left" else "${it / 60}m left"
+                if (it >= 3600) AppStrings.get(R.string.br_time_left_hm, it / 3600, (it % 3600) / 60) else AppStrings.get(R.string.br_time_left_m, it / 60)
             },
             status.filename.takeIf { it.isNotBlank() },
         )

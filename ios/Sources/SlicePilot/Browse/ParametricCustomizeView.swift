@@ -184,7 +184,7 @@ struct ParametricCustomizeView: View {
                     // Source file picker when a design ships multiple SCAD/F3D files
                     if activeInfo.sourceFiles.count > 1 {
                         VStack(alignment: .leading, spacing: Space.xs) {
-                            BrandSectionLabel(text: "Source file")
+                            BrandSectionLabel(text: String(localized: "Source file"))
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
                                     ForEach(activeInfo.sourceFiles) { file in
@@ -233,7 +233,7 @@ struct ParametricCustomizeView: View {
                                     .font(.system(size: 13))
                                     .foregroundStyle(colors.onSurfaceVariant)
                                 BrandButton(
-                                    text: "Open MakerWorld Customizer",
+                                    text: String(localized: "Open MakerWorld Customizer"),
                                     onClick: { showWebEditor = true },
                                     role: .Primary,
                                     icon: "slider.horizontal.3",
@@ -254,7 +254,7 @@ struct ParametricCustomizeView: View {
                                         .font(.system(size: 13))
                                         .foregroundStyle(colors.onSurfaceVariant)
                                     BrandButton(
-                                        text: "Open MakerWorld Customizer",
+                                        text: String(localized: "Open MakerWorld Customizer"),
                                         onClick: { showWebEditor = true },
                                         role: .Tonal,
                                         icon: "safari",
@@ -304,8 +304,8 @@ struct ParametricCustomizeView: View {
                         }
                         BrandButton(
                             text: {
-                                if generating { return statusText.isEmpty ? "Generating…" : statusText }
-                                return previewIsCurrent ? "Use preview & slice" : "Generate & slice"
+                                if generating { return statusText.isEmpty ? String(localized: "Generating…") : statusText }
+                                return previewIsCurrent ? String(localized: "Use preview & slice") : String(localized: "Generate & slice")
                             }(),
                             onClick: {
                                 if previewIsCurrent, let existing = preview {
@@ -352,7 +352,7 @@ struct ParametricCustomizeView: View {
                 MakerWorldWebViewScreen(
                     url: url,
                     title: modelTitle,
-                    bannerHint: "Customize and tap Generate — SlicePilot will offer a one-tap Load model button as soon as it's ready.",
+                    bannerHint: String(localized: "Customize and tap Generate — SlicePilot will offer a one-tap Load model button as soon as it's ready."),
                     customizer: browser.customizer,
                     parametricInfo: activeInfo,
                     accessToken: browser.customizer.accessToken,
@@ -446,7 +446,7 @@ struct ParametricCustomizeView: View {
                         shape.fill(Color.black.opacity(0.55))
                         VStack(spacing: 8) {
                             ProgressView().tint(.white)
-                            Text(statusText.isEmpty ? "Generating 3D preview…" : statusText)
+                            Text(statusText.isEmpty ? String(localized: "Generating 3D preview…") : statusText)
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(.white)
                         }
@@ -462,7 +462,7 @@ struct ParametricCustomizeView: View {
                                 .frame(width: 10, height: 10)
                                 .overlay(Circle().strokeBorder(.white.opacity(0.8), lineWidth: 0.8))
                         }
-                        Text("\(p.filamentColors.count) \(p.filamentColors.count == 1 ? "colour" : "colours")")
+                        Text(p.filamentColors.count == 1 ? "1 colour" : "\(p.filamentColors.count) colours")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white)
                     }
@@ -595,7 +595,7 @@ struct ParametricCustomizeView: View {
                         HStack {
                             Image(systemName: "textformat")
                                 .foregroundStyle(colors.primary)
-                            Text(displayVal.isEmpty ? "Pick font" : displayVal)
+                            Text(displayVal.isEmpty ? String(localized: "Pick font") : displayVal)
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(colors.onSurface)
                             Spacer()
@@ -699,12 +699,12 @@ struct ParametricCustomizeView: View {
                 return
             }
             loadingSource = false
-            loadError = "This parametric design uses MakerWorld's web customizer (\(activeInfo.modelType.uppercased()))."
+            loadError = String(localized: "This parametric design uses MakerWorld's web customizer (\(activeInfo.modelType.uppercased())).")
             return
         }
         if activeInfo.modelType != "scad" {
             loadingSource = false
-            loadError = "This parametric design uses MakerWorld's web customizer (\(activeInfo.modelType.uppercased()))."
+            loadError = String(localized: "This parametric design uses MakerWorld's web customizer (\(activeInfo.modelType.uppercased())).")
             return
         }
         let fetched = await browser.customizer.loadScad(info: activeInfo)
@@ -713,8 +713,8 @@ struct ParametricCustomizeView: View {
             params = ScadCustomizer.parse(fetched)
         } else {
             loadError = activeInfo.isProtected
-                ? "This is a protected MakerWorld design. Open it in MakerWorld's editor once to customize and send directly back to SlicePilot."
-                : "Could not download the OpenSCAD source directly. You can customize it in MakerWorld's web editor instead."
+                ? String(localized: "This is a protected MakerWorld design. Open it in MakerWorld's editor once to customize and send directly back to SlicePilot.")
+                : String(localized: "Could not download the OpenSCAD source directly. You can customize it in MakerWorld's web editor instead.")
             if activeInfo.isProtected {
                 showWebEditor = true
             }
@@ -731,7 +731,7 @@ struct ParametricCustomizeView: View {
         } else {
             kind = .number(isInt: fp.isInt)
         }
-        return ScadCustomizer.Param(name: fp.name, value: fp.defaultValue, section: "Parameters", kind: kind)
+        return ScadCustomizer.Param(name: fp.name, value: fp.defaultValue, section: String(localized: "Parameters"), kind: kind)
     }
 
     private static func fusionLabel(_ fp: FusionCustomizer.Param) -> String {
@@ -746,7 +746,7 @@ struct ParametricCustomizeView: View {
         guard !generating && !previewBusy, let snap = currentSnapshot else { return }
         previewBusy = true
         renderError = nil
-        statusText = "Generating 3D preview…"
+        statusText = String(localized: "Generating 3D preview…")
         let fusionMode = isFusionNative
         let info = activeInfo
         let stem = activeInfo.modelName.isEmpty ? modelTitle : activeInfo.modelName
@@ -762,7 +762,7 @@ struct ParametricCustomizeView: View {
                         Task { @MainActor in statusText = msg }
                     }
                 }
-                await MainActor.run { statusText = "Downloading preview…" }
+                await MainActor.run { statusText = String(localized: "Downloading preview…") }
                 let localURL = try await browser.customizer.downloadResult(job: job, stem: stem)
                 let built: GeneratedPreview? = await Task.detached(priority: .userInitiated) { () -> GeneratedPreview? in
                     guard let mesh = SliceEngine.parsePreview(path: localURL.path, targetTriangles: 120_000) else {
@@ -798,7 +798,7 @@ struct ParametricCustomizeView: View {
                     if let built {
                         preview = built
                     } else {
-                        renderError = "Could not parse the generated 3D preview."
+                        renderError = String(localized: "Could not parse the generated 3D preview.")
                     }
                 }
             } catch {
@@ -816,7 +816,7 @@ struct ParametricCustomizeView: View {
         if !fusionMode && scadSource == nil { return }
         generating = true
         renderError = nil
-        statusText = "Submitting to MakerWorld…"
+        statusText = String(localized: "Submitting to MakerWorld…")
         let info = activeInfo
         let stem = activeInfo.modelName.isEmpty ? modelTitle : activeInfo.modelName
         let fusionJSON = fusionMode
@@ -838,7 +838,7 @@ struct ParametricCustomizeView: View {
                         Task { @MainActor in statusText = msg }
                     }
                 }
-                await MainActor.run { statusText = "Downloading customized 3D mesh…" }
+                await MainActor.run { statusText = String(localized: "Downloading customized 3D mesh…") }
                 let localURL = try await browser.customizer.downloadResult(job: job, stem: stem)
                 await MainActor.run {
                     generating = false
@@ -926,7 +926,7 @@ private struct FontPickerSheet: View {
                             Text(font.name)
                                 .font(.system(size: 15, weight: active ? .bold : .medium))
                                 .foregroundStyle(colors.onSurface)
-                            Text(font.style)
+                            Text(LocalizedStringKey(font.style))
                                 .font(.system(size: 12))
                                 .foregroundStyle(colors.onSurfaceVariant)
                         }

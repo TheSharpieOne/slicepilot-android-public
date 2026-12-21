@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
@@ -408,11 +410,11 @@ class LanPrintMonitorFlashForge : PrintMonitor {
         ): CloudResult<LanPrintManager.DiscoveredPrinter> =
             withContext(Dispatchers.IO) {
                 val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
-                if (host.isBlank()) return@withContext CloudResult.Err("Enter a printer IP address or hostname")
+                if (host.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
                 val cleanSerial = serial.trim()
                 val cleanCode = checkCode.trim()
                 if (cleanSerial.isBlank() || cleanCode.isBlank()) {
-                    return@withContext CloudResult.Err("FlashForge LAN requires both the Serial Number and Check Code from the printer screen.")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.lan_ff_need_credentials))
                 }
                 val port = explicitPort ?: DEFAULT_PORT
                 val client = SharedHttpClient.base.newBuilder()
@@ -432,13 +434,13 @@ class LanPrintMonitorFlashForge : PrintMonitor {
                 try {
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) {
-                            return@withContext CloudResult.Err("FlashForge at $host:$port returned HTTP ${resp.code}.")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_ff_http, host, port, resp.code))
                         }
                         val root = JSONObject(resp.body?.string().orEmpty())
                         val code = root.optInt("code", -1)
                         if (code != 0) {
                             val msg = root.optString("message", "").ifBlank { "error $code" }
-                            return@withContext CloudResult.Err("FlashForge rejected credentials ($msg). Check Serial Number and Check Code.")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_ff_rejected_credentials, msg))
                         }
                         val detail = root.optJSONObject("detail") ?: JSONObject()
                         val name = detail.optString("name", "").trim().ifBlank { "FlashForge ($host)" }
@@ -462,7 +464,7 @@ class LanPrintMonitorFlashForge : PrintMonitor {
                         )
                     }
                 } catch (e: Exception) {
-                    CloudResult.Err("Couldn't reach FlashForge at $host:$port (${e.message ?: e.javaClass.simpleName})")
+                    CloudResult.Err(AppStrings.get(R.string.lan_ff_unreachable_detail, host, port, e.message ?: e.javaClass.simpleName))
                 }
             }
 
@@ -483,7 +485,7 @@ class LanPrintMonitorFlashForge : PrintMonitor {
                     .build()
 
                 val detailRoot = postJson(client, printer.ip, port, "/detail", printer.serial, checkCode)
-                    ?: return@withContext CloudResult.Err("Couldn't reach FlashForge printer at ${printer.ip}:$port.")
+                    ?: return@withContext CloudResult.Err(AppStrings.get(R.string.lan_ff_unreachable, printer.ip, port))
                 val detail = detailRoot.optJSONObject("detail") ?: JSONObject()
                 val stt = detail.optString("status", "").lowercase()
                 val pid = detail.optInt("pid", 0)
@@ -524,7 +526,7 @@ class LanPrintMonitorFlashForge : PrintMonitor {
                     }
                 }
 
-                onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
+                onStatus(AppStrings.get(R.string.lan_status_uploading_to, printer.name.ifBlank { printer.ip }))
                 val body = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
                     .addFormDataPart(
@@ -557,12 +559,12 @@ class LanPrintMonitorFlashForge : PrintMonitor {
                         val json = try { JSONObject(text) } catch (_: Exception) { null }
                         if (!resp.isSuccessful || (json != null && json.optInt("code", 0) != 0)) {
                             val msg = json?.optString("message", "").orEmpty().ifBlank { "HTTP ${resp.code}" }
-                            return@withContext CloudResult.Err("FlashForge upload failed: $msg")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_upload_failed_detail, "FlashForge", msg))
                         }
                     }
 
                     if (isC5) {
-                        onStatus("Starting print on Creator 5…")
+                        onStatus(AppStrings.get(R.string.cl_bambu_status_starting_print_on, "Creator 5"))
                         val startExtra = JSONObject()
                             .put("fileName", safeName)
                             .put("levelingBeforePrint", bedLeveling)
@@ -570,14 +572,14 @@ class LanPrintMonitorFlashForge : PrintMonitor {
                             .put("timeLapseVideo", false)
                         if (mapsArr.length() > 0) startExtra.put("materialMappings", mapsArr)
                         val startResp = postJson(client, printer.ip, port, "/printGcode", printer.serial, checkCode, startExtra)
-                            ?: return@withContext CloudResult.Err("FlashForge Creator 5 rejected /printGcode.")
+                            ?: return@withContext CloudResult.Err(AppStrings.get(R.string.lan_ff_print_rejected))
                         if (startResp.optInt("code", 0) != 0) {
-                            return@withContext CloudResult.Err("FlashForge start failed (code ${startResp.optInt("code")}).")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_ff_start_failed, startResp.optInt("code")))
                         }
                     }
                     CloudResult.Ok(Unit)
                 } catch (e: Exception) {
-                    CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: "upload failed"))
+                    CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: AppStrings.get(R.string.lan_err_upload_failed)))
                 }
             }
     }

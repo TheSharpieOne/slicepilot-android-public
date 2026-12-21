@@ -69,7 +69,7 @@ struct PrinterControlsSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             if status.printing {
                 VStack(alignment: .leading, spacing: 6) {
-                    BrandSectionLabel(text: "Print job")
+                    BrandSectionLabel(text: String(localized: "Print job"))
                     PrinterJobActions(vm: vm, status: status)
                 }
             }
@@ -77,14 +77,14 @@ struct PrinterControlsSheet: View {
             // Show Case light whenever the printer is live (even before `led` is first reported).
             if status.live || status.lightOn != nil {
                 VStack(alignment: .leading, spacing: 6) {
-                    BrandSectionLabel(text: "Case light")
+                    BrandSectionLabel(text: String(localized: "Case light"))
                     CaseLightRow(vm: vm)
                 }
             }
 
             if vm.supportsStandaloneBedLeveling() {
                 VStack(alignment: .leading, spacing: 6) {
-                    BrandSectionLabel(text: "Calibration")
+                    BrandSectionLabel(text: String(localized: "Calibration"))
                     if status.isLeveling {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small).tint(colors.primary)
@@ -98,7 +98,7 @@ struct PrinterControlsSheet: View {
                         .background(colors.surfaceVariant.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .circular))
                     } else {
                         BrandButton(
-                            text: "Level bed",
+                            text: String(localized: "Level bed"),
                             onClick: { confirmLevelBed = true },
                             role: .Secondary,
                             enabled: !status.printing && status.live,
@@ -112,13 +112,13 @@ struct PrinterControlsSheet: View {
 
             if status.printing {
                 VStack(alignment: .leading, spacing: 6) {
-                    BrandSectionLabel(text: "Print speed")
+                    BrandSectionLabel(text: String(localized: "Print speed"))
                     PrintSpeedControls(vm: vm, status: status)
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                BrandSectionLabel(text: "Temperature targets")
+                BrandSectionLabel(text: String(localized: "Temperature targets"))
                 HStack(spacing: 10) {
                     TargetPicker(vm: vm, setting: .nozzle)
                     TargetPicker(vm: vm, setting: .bed)
@@ -126,7 +126,7 @@ struct PrinterControlsSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                BrandSectionLabel(text: "Fans")
+                BrandSectionLabel(text: String(localized: "Fans"))
                 FanControls(vm: vm, status: status, printing: status.printing)
             }
         }
@@ -158,13 +158,13 @@ struct PrinterJobActions: View {
             // Resuming needs no confirmation — the printer is already stopped — so it goes straight
             // through, while pausing asks first.
             BrandButton(
-                text: paused ? "Resume" : "Pause",
+                text: paused ? String(localized: "Resume") : String(localized: "Pause"),
                 onClick: { paused ? vm.resumePrint() : (confirmPause = true) },
                 role: paused ? .Primary : .Tonal,
                 icon: paused ? "play.fill" : "pause.fill"                     // Compose: PlayArrow / Pause
             )
             BrandButton(
-                text: "Stop",
+                text: String(localized: "Stop"),
                 onClick: { confirmStop = true },
                 role: .Destructive,
                 icon: "stop.fill"                                              // Compose: Icons.Filled.Stop
@@ -259,7 +259,7 @@ struct PrintSpeedControls: View {
             HStack(spacing: 8) {
                 Text(isCustom
                     ? "Speed · \(currentPct)% (Custom)"
-                    : "Speed · \(presets[activeMode].name) (\(currentPct)%)")
+                    : "Speed · \(speedModeLabel(presets[activeMode].name)) (\(currentPct)%)")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(colors.onSurfaceVariant)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -279,10 +279,11 @@ struct PrintSpeedControls: View {
                     let selected = !isCustom && activeMode == idx
                     Button(action: { vm.setPrintSpeedMode(idx) }) {
                         VStack(spacing: 2) {
-                            Text(preset.name)
+                            Text(speedModeLabel(preset.name))
                                 .font(.system(size: 11, weight: selected ? .bold : .medium))
                                 .foregroundStyle(selected ? Color.BrandCyan : colors.onSurface)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                             Text("\(preset.percent)%")
                                 .font(.system(size: 10))
                                 .foregroundStyle(selected ? Color.BrandCyan : colors.onSurfaceVariant)
@@ -336,8 +337,16 @@ enum HeaterSetting {
 
     var label: String {
         switch self {
-        case .nozzle: "Nozzle"
-        case .bed: "Bed"
+        case .nozzle: String(localized: "Nozzle")
+        case .bed: String(localized: "Bed")
+        }
+    }
+
+    /// Title of the custom set-point alert ("Nozzle temperature" reads better than "<label> temperature" in every language).
+    var temperatureTitle: String {
+        switch self {
+        case .nozzle: String(localized: "Nozzle temperature")
+        case .bed: String(localized: "Bed temperature")
         }
     }
 
@@ -414,7 +423,7 @@ struct TargetPicker: View {
             .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
         }
         .buttonStyle(.plain)
-        .alert("\(setting.label) temperature", isPresented: $customOpen) {
+        .alert(setting.temperatureTitle, isPresented: $customOpen) {
             TextField("0–\(setting.maxTemp) °C", text: $customInput)
                 .keyboardType(.numberPad)
             Button("Set") {
@@ -445,7 +454,7 @@ struct TargetPicker: View {
         case .nozzle: target = vm.printStatus?.nozzleTarget
         case .bed: target = vm.printStatus?.bedTarget
         }
-        guard let target, target > 0 else { return "Off" }
+        guard let target, target > 0 else { return String(localized: "Off") }
         return "\(Int(target)) °C"
     }
 
@@ -487,8 +496,8 @@ struct FanControls: View {
         if printing {
             FanReadoutRow(status: status)
         } else {
-            FanSlider(label: "Model fan", source: status.partFanSpeed) { vm.setFanSpeed($0) }
-            FanSlider(label: "Aux fan", source: status.auxFanSpeed) { vm.setAuxFanSpeed($0) }
+            FanSlider(label: String(localized: "Model fan"), source: status.partFanSpeed) { vm.setFanSpeed($0) }
+            FanSlider(label: String(localized: "Aux fan"), source: status.auxFanSpeed) { vm.setAuxFanSpeed($0) }
         }
     }
 }
@@ -579,4 +588,10 @@ extension Int {
     /// slider ask one conversion instead of each computing its own — the same fix
     /// `PrintJobState.isInProgress` documents for the job states.
     func pct() -> String { "\(self * 100 / 255)%" }
+}
+
+/// Speed-mode names come from `PrinterViewModel.speedModePresets()` as plain English data
+/// ("Silent", "Standard", "Balanced", "Sport", "Ludicrous"); translate them for display only.
+private func speedModeLabel(_ name: String) -> String {
+    Bundle.main.localizedString(forKey: name, value: name, table: nil)
 }

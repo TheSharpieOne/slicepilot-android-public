@@ -5,3 +5,9 @@ infoPath: Info.plist
 iconPath: Assets.xcassets/AppIcon.appiconset/AppIcon.png
 resources:
   - PrivacyInfo.xcprivacy
+  - Localization/en.lproj
+  - Localization/de.lproj
+  - Localization/fr.lproj
+  - Localization/es.lproj
+  - Localization/it.lproj
+  - Localization/ru.lproj

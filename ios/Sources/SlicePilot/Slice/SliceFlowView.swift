@@ -22,7 +22,7 @@ enum SliceFlowPhase: Equatable {
 final class SliceFlowViewModel: ObservableObject {
     private static let bedLevelingKey = "slicepilot.bed_leveling"
 
-    @Published var phase: SliceFlowPhase = .slicing(progress: 0, stage: "Preparing slice…")
+    @Published var phase: SliceFlowPhase = .slicing(progress: 0, stage: String(localized: "Preparing slice…"))
     @Published var bedLeveling: Bool = UserDefaults.standard.bool(forKey: bedLevelingKey) {
         didSet {
             UserDefaults.standard.set(bedLeveling, forKey: Self.bedLevelingKey)
@@ -97,10 +97,10 @@ final class SliceFlowViewModel: ObservableObject {
         pollTask?.cancel()
         previewPrinterProfile = printerProfile
         savedToHistory = isArchived
-        phase = .slicing(progress: 0.5, stage: "Loading G-code preview…")
+        phase = .slicing(progress: 0.5, stage: String(localized: "Loading G-code preview…"))
         let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: path) else {
-            phase = .failed(message: "G-code file no longer exists on disk.")
+            phase = .failed(message: String(localized: "G-code file no longer exists on disk."))
             return
         }
         pollTask = Task { [weak self] in
@@ -128,7 +128,7 @@ final class SliceFlowViewModel: ObservableObject {
     ) {
         savedToHistory = false
         previewPrinterProfile = printerName
-        phase = .slicing(progress: 0.02, stage: "Loading model")
+        phase = .slicing(progress: 0.02, stage: String(localized: "Loading model"))
 
         SliceEngine.setModelTransform(modelTransform)
         if let rows = partPoseRows, partCount > 1 {
@@ -156,7 +156,7 @@ final class SliceFlowViewModel: ObservableObject {
                     guard let self else { return }
                     if case .slicing = self.phase {
                         let frac = min(max(Double(percent) / 100.0, 0.0), 1.0)
-                        self.phase = .slicing(progress: frac, stage: text.isEmpty ? "Slicing…" : text)
+                        self.phase = .slicing(progress: frac, stage: text.isEmpty ? String(localized: "Slicing…") : SliceStageText.localize(text))
                     }
                 }
             }
@@ -164,7 +164,7 @@ final class SliceFlowViewModel: ObservableObject {
 
         guard started else {
             let err = SliceEngine.lastError
-            phase = .failed(message: err.isEmpty ? "Could not start slicer" : err)
+            phase = .failed(message: err.isEmpty ? String(localized: "Could not start slicer") : err)
             return
         }
 
@@ -207,7 +207,7 @@ final class SliceFlowViewModel: ObservableObject {
                 }
                 self.phase = .preview(gcodePath: finalPath, stats: parsed.0, toolpath: parsed.1)
             } else {
-                self.phase = .failed(message: "Slice cancelled")
+                self.phase = .failed(message: String(localized: "Slice cancelled"))
             }
         }
     }
@@ -309,7 +309,7 @@ struct SliceFlowView: View {
                         Image(systemName: "cube.transparent")
                             .font(.system(size: 64))
                             .foregroundStyle(colors.primary.opacity(0.85))
-                        Text(setup.modelFileName ?? "Model")
+                        Text(setup.modelFileName ?? String(localized: "Model"))
                             .styled(Typography.titleMedium)
                             .foregroundStyle(colors.onBackground)
                         Text("Generating toolpaths on-device with ElegooSlicer \(SliceEngine.version)")
@@ -349,7 +349,7 @@ struct SliceFlowView: View {
                     .lineLimit(1)
 
                 BrandButton(
-                    text: "Cancel",
+                    text: String(localized: "Cancel"),
                     onClick: { showCancelConfirm = true },
                     role: .Secondary,
                     height: ButtonSize.Medium,
@@ -471,7 +471,7 @@ struct SliceFlowView: View {
                         ForEach(GcodeColorMode.allCases, id: \.self) { mode in
                             let active = vm.colorMode == mode
                             Button { vm.colorMode = mode } label: {
-                                Text(mode.rawValue)
+                                Text(LocalizedStringKey(mode.rawValue))
                                     .font(.system(size: 11, weight: active ? .bold : .medium))
                                     .lineLimit(1)
                                     .fixedSize()
@@ -490,11 +490,11 @@ struct SliceFlowView: View {
                             .buttonStyle(.plain)
                         }
 
-                        hudTogglePill(label: "Travel", icon: "point.topleft.down.curvedto.point.bottomright.up", active: vm.showTravel) {
+                        hudTogglePill(label: String(localized: "Travel"), icon: "point.topleft.down.curvedto.point.bottomright.up", active: vm.showTravel) {
                             vm.showTravel.toggle()
                         }
 
-                        hudTogglePill(label: "1 layer", icon: "square.stack.3d.up.slash", active: vm.isolateLayer) {
+                        hudTogglePill(label: String(localized: "1 layer"), icon: "square.stack.3d.up.slash", active: vm.isolateLayer) {
                             vm.isolateLayer.toggle()
                         }
                     }
@@ -535,19 +535,19 @@ struct SliceFlowView: View {
                 }
 
                 HStack {
-                    StatCell(label: "Time", value: stats.estimatedTimeLabel ?? "—")
+                    StatCell(label: String(localized: "Time"), value: stats.estimatedTimeLabel ?? "—")
                     Spacer()
                     StatCell(
-                        label: "Filament",
+                        label: String(localized: "Filament"),
                         value: stats.filamentGrams.map { String(format: "%.1f g", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "—"
                     )
                     Spacer()
                     StatCell(
-                        label: "Length",
+                        label: String(localized: "Length"),
                         value: stats.filamentMm.map { String(format: "%.1f m", locale: Locale(identifier: "en_US_POSIX"), $0 / 1000) } ?? "—"
                     )
                     Spacer()
-                    StatCell(label: "Layers", value: "\(totalLayers)")
+                    StatCell(label: String(localized: "Layers"), value: "\(totalLayers)")
                 }
 
                 if stats.filamentColors.count > 1 && vm.colorMode == .filament {
@@ -557,7 +557,7 @@ struct SliceFlowView: View {
                                 Circle()
                                     .fill(filamentColor(hex) ?? colors.primary)
                                     .frame(width: 10, height: 10)
-                                Text("T\(idx + 1)")
+                                Text(verbatim: "T\(idx + 1)")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(colors.onSurface)
                             }
@@ -584,7 +584,7 @@ struct SliceFlowView: View {
                     HStack(spacing: 8) {
                         BrandIconButton(
                             icon: "minus",
-                            contentDescription: "Previous layer",
+                            contentDescription: String(localized: "Previous layer"),
                             onClick: {
                                 vm.stopPlayback()
                                 vm.selectedLayer = Double(max(1, currentLayer - 1))
@@ -601,7 +601,7 @@ struct SliceFlowView: View {
                             }
                         BrandIconButton(
                             icon: "plus",
-                            contentDescription: "Next layer",
+                            contentDescription: String(localized: "Next layer"),
                             onClick: {
                                 vm.stopPlayback()
                                 vm.selectedLayer = Double(min(totalLayers, currentLayer + 1))
@@ -618,7 +618,7 @@ struct SliceFlowView: View {
                 HStack(spacing: 8) {
                     BrandIconButton(
                         icon: vm.playingPath ? "pause.fill" : "play.fill",
-                        contentDescription: vm.playingPath ? "Pause path playback" : "Play layer path",
+                        contentDescription: vm.playingPath ? String(localized: "Pause path playback") : String(localized: "Play layer path"),
                         onClick: { vm.togglePathPlayback() },
                         size: 34,
                         role: .Secondary
@@ -686,7 +686,7 @@ struct SliceFlowView: View {
                         .buttonStyle(.plain)
                     } else {
                         BrandButton(
-                            text: "Save G-code",
+                            text: String(localized: "Save G-code"),
                             onClick: {
                                 saveToHistory(gcodePath: gcodePath, stats: stats, toolpath: toolpath)
                             },
@@ -697,7 +697,7 @@ struct SliceFlowView: View {
                         )
                     }
                     BrandButton(
-                        text: "Print",
+                        text: String(localized: "Print"),
                         onClick: {
                             vm.stopPlayback()
                             if hasCriticalWarning {
@@ -812,7 +812,7 @@ struct SliceFlowView: View {
 
     private func speedLegendBar(minSpeed: Float, maxSpeed: Float) -> some View {
         HStack(spacing: 8) {
-            Text("\(Int(minSpeed.rounded())) mm/s")
+            Text(verbatim: "\(Int(minSpeed.rounded())) mm/s")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(colors.onSurface)
             LinearGradient(
@@ -828,7 +828,7 @@ struct SliceFlowView: View {
             )
             .frame(height: 8)
             .clipShape(Capsule())
-            Text("\(Int(maxSpeed.rounded())) mm/s")
+            Text(verbatim: "\(Int(maxSpeed.rounded())) mm/s")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(colors.onSurface)
         }
@@ -845,7 +845,7 @@ struct SliceFlowView: View {
                 .foregroundStyle(critical ? colors.error : Color.LanternGold)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
-                Text(warnings.count > 1 ? "\(first.title) (+\(warnings.count - 1) more)" : first.title)
+                Text(warnings.count > 1 ? String(localized: "\(first.title) (+\(warnings.count - 1) more)") : first.title)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(critical ? colors.onErrorContainer : colors.onSurface)
                 Text(first.detail)
@@ -878,7 +878,7 @@ struct SliceFlowView: View {
                 .padding(.horizontal, Space.lg)
             Spacer()
             BrandButton(
-                text: "Back",
+                text: String(localized: "Back"),
                 onClick: onClose,
                 role: .Secondary,
                 height: ButtonSize.Large,
@@ -957,7 +957,7 @@ private struct BambuAuthControlPrePrintBanner: View {
         if let printer = printerVM.selectedPrinter,
            printer.isBambuCloud,
            printerVM.printStatus?.authorizationControl == true || printerVM.bambuAuthControl[printer.id] == true {
-            let label = printer.name.isEmpty ? "this printer" : printer.name
+            let label = printer.name.isEmpty ? String(localized: "this printer") : printer.name
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "info.circle")
                     .font(.system(size: 13))

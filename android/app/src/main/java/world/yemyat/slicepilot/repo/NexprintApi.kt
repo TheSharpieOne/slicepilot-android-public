@@ -6,6 +6,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /** Nexprint (nexprint.com, by Elegoo) gateway API. */
 internal object NexprintApi {
@@ -29,7 +31,7 @@ internal object NexprintApi {
             }
 
             401 -> {
-                throw IOException("Sign in with your Elegoo account to download from Nexprint.")
+                throw IOException(AppStrings.get(R.string.cl_nexprint_sign_in_to_download))
             }
 
             else -> {
@@ -64,7 +66,7 @@ internal object NexprintApi {
                 ModelListing(
                     source = ModelSource.NEXPRINT.id,
                     id = o.getString("id"),
-                    name = o.optString("modelName", "Untitled"),
+                    name = o.optString("modelName", AppStrings.get(R.string.cl_untitled_model)),
                     author = o.optString("authorName", "").takeIf { it.isNotBlank() },
                     thumbnailUrl = o.optString("coverImgUrl", "").takeIf { it.isNotBlank() },
                     downloads =
@@ -215,7 +217,7 @@ internal object NexprintApi {
             author =
                 user?.optString("nickname", "")?.takeIf { it.isNotBlank() }
                     ?: user?.optString("userId", "")?.takeIf { it.isNotBlank() }
-                    ?: "Unknown",
+                    ?: AppStrings.get(R.string.cl_unknown_author),
             avatarUrl = user?.optString("avatarUrl", "")?.takeIf { it.startsWith("http") },
             createdAt =
                 optLong("createTime").takeIf { it > 0 }?.let {
@@ -238,7 +240,7 @@ internal object NexprintApi {
         token: String?,
     ): String {
         if (token.isNullOrBlank()) {
-            throw IOException("Sign in with your Elegoo account to download from Nexprint.")
+            throw IOException(AppStrings.get(R.string.cl_nexprint_sign_in_to_download))
         }
         val fileInfo =
             JSONObject()
@@ -251,7 +253,7 @@ internal object NexprintApi {
             0 -> {}
 
             401 -> {
-                throw IOException("Sign in with your Elegoo account to download from Nexprint.")
+                throw IOException(AppStrings.get(R.string.cl_nexprint_sign_in_to_download))
             }
 
             else -> {
@@ -267,6 +269,6 @@ internal object NexprintApi {
                 ?.let { return it }
         }
         android.util.Log.w("Nexprint", "presigned response contained no download url (code=${json.optInt("code", -1)})")
-        throw IOException("Nexprint returned no download link for this file.")
+        throw IOException(AppStrings.get(R.string.cl_nexprint_no_download_link))
     }
 }

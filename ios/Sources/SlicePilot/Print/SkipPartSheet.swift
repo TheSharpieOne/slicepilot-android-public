@@ -52,7 +52,7 @@ struct SkipPartSheet: View {
                     .aspectRatio(1.0, contentMode: .fit)
                 }
 
-                BrandSectionLabel(text: "Objects on plate")
+                BrandSectionLabel(text: String(localized: "Objects on plate"))
 
                 VStack(spacing: Space.xs) {
                     ForEach(status.objects) { obj in

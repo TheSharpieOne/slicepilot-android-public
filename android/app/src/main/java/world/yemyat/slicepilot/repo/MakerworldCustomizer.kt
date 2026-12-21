@@ -2,6 +2,8 @@ package world.yemyat.slicepilot.repo
 
 import android.content.SharedPreferences
 import android.util.Log
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -96,7 +98,7 @@ class MakerworldCustomizer(
         accept: String = "application/json",
     ): String {
         if (token.isBlank()) {
-            throw CustomizeError("Sign in with your Bambu Lab account to customize this model.")
+            throw CustomizeError(AppStrings.get(R.string.cz_err_sign_in))
         }
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = method
@@ -121,9 +123,7 @@ class MakerworldCustomizer(
                 401, 403 -> {
                     val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                     Log.w(TAG, "$method $url -> HTTP $code: ${errBody.take(300)}")
-                    throw CustomizeError(
-                        "MakerWorld refused the request (HTTP $code). Sign in again with your Bambu Lab account.",
-                    )
+                    throw CustomizeError(AppStrings.get(R.string.cz_err_refused, code))
                 }
 
                 in 200..299 -> conn.inputStream.bufferedReader().use { it.readText() }
@@ -131,7 +131,7 @@ class MakerworldCustomizer(
                 else -> {
                     val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                     Log.w(TAG, "$method $url -> HTTP $code: ${errBody.take(300)}")
-                    throw CustomizeError("MakerWorld returned HTTP $code.")
+                    throw CustomizeError(AppStrings.get(R.string.cz_err_http, code))
                 }
             }
         } finally {
@@ -504,7 +504,7 @@ class MakerworldCustomizer(
         Log.i(TAG, "modelv2 POST -> $first")
         val id = first.optString("id", "")
         var last = first
-        if (id.isBlank()) throw CustomizeError("MakerWorld did not accept the model for rendering.")
+        if (id.isBlank()) throw CustomizeError(AppStrings.get(R.string.cz_err_not_accepted))
         var obj = first.optString("objUrl", "").takeIf { it.isNotBlank() }
         var stl = first.optString("stlUrl", "").takeIf { it.isNotBlank() } ?: first.firstStlUrl()
         var status = first.optString("status", "waiting")
@@ -520,8 +520,8 @@ class MakerworldCustomizer(
             tries++
             onStatus(
                 when (status) {
-                    "waiting" -> "Queued at MakerWorld…"
-                    else -> "Generating model…"
+                    "waiting" -> AppStrings.get(R.string.cz_status_queued)
+                    else -> AppStrings.get(R.string.cz_status_generating_model)
                 },
             )
         }
@@ -530,10 +530,9 @@ class MakerworldCustomizer(
             Log.w(TAG, "modelv2 failed: status=$status id=$id response=${last.toString().take(400)}")
             val friendly =
                 if (why.contains("top level object is empty", true)) {
-                    "MakerWorld produced an empty model — with these values nothing is left to " +
-                        "print (e.g. text set to empty, a size of 0, or everything unchecked)."
+                    AppStrings.get(R.string.cz_err_empty_model)
                 } else {
-                    "MakerWorld failed to generate the model ($why)."
+                    AppStrings.get(R.string.cz_err_generate_failed_why, why)
                 }
             throw CustomizeError(friendly)
         }
@@ -556,7 +555,7 @@ class MakerworldCustomizer(
                 .put("designId", info.designId.toLongOrNull() ?: info.designId)
                 .put("uniqueKey", info.unikey)
                 .put("parameters", parametersJson)
-        onStatus("Submitting to MakerWorld…")
+        onStatus(AppStrings.get(R.string.cz_status_submitting))
         val first = JSONObject(authed("POST", "$GATEWAY/creation-service/fusion/stl", body.toString()))
         Log.i(TAG, "fusion/stl POST -> ${first.toString().take(300)}")
         val id = first.optString("id", "")
@@ -564,7 +563,7 @@ class MakerworldCustomizer(
         if (stl != null) {
             return Job(id.ifBlank { "fusion" }, objUrl = null, stlUrl = stl, mtlUrl = null)
         }
-        if (id.isBlank()) throw CustomizeError("MakerWorld did not accept the model for rendering.")
+        if (id.isBlank()) throw CustomizeError(AppStrings.get(R.string.cz_err_not_accepted))
 
         val encodedId = java.net.URLEncoder.encode(id, "UTF-8")
         var last = first
@@ -583,15 +582,18 @@ class MakerworldCustomizer(
             if (status == "failed" || status == "error" || status == "timeout") {
                 val why = last.optString("errMsg", "").ifBlank { status }
                 Log.w(TAG, "fusion/stl failed: status=$status id=$id response=${last.toString().take(300)}")
-                throw CustomizeError(
-                    "MakerWorld could not generate this Fusion variant ($why). " +
-                        "Try adjusting values closer to the defaults or open the MakerWorld editor.",
-                )
+                throw CustomizeError(AppStrings.get(R.string.cz_err_fusion_failed, why))
             }
             tries++
-            onStatus(if (tries < 4) "Generating model…" else "Generating model… (${tries * 2}s)")
+            onStatus(
+                if (tries < 4) {
+                    AppStrings.get(R.string.cz_status_generating_model)
+                } else {
+                    AppStrings.get(R.string.cz_status_generating_model_secs, tries * 2)
+                },
+            )
         }
-        throw CustomizeError("MakerWorld timed out while generating this Fusion model.")
+        throw CustomizeError(AppStrings.get(R.string.cz_err_fusion_timeout))
     }
 
     /** Downloads the generated mesh of a finished [job] and converts/unwraps it for SlicePilot. */
@@ -604,7 +606,7 @@ class MakerworldCustomizer(
             if (job.objUrl != null && job.mtlUrl != null) {
                 job.objUrl
             } else {
-                job.objUrl ?: job.stlUrl ?: throw CustomizeError("MakerWorld returned no model link.")
+                job.objUrl ?: job.stlUrl ?: throw CustomizeError(AppStrings.get(R.string.cz_err_no_model_link))
             }
         val raw = downloadBytes(url)
         val mtlText =
@@ -637,7 +639,7 @@ class MakerworldCustomizer(
         }
         try {
             val code = conn.responseCode
-            if (code !in 200..299) throw CustomizeError("Downloading the model failed (HTTP $code).")
+            if (code !in 200..299) throw CustomizeError(AppStrings.get(R.string.cz_err_download_http, code))
             return conn.inputStream.use { it.readBytes() }
         } finally {
             conn.disconnect()
@@ -779,7 +781,7 @@ class MakerworldCustomizer(
                     } else {
                         payload =
                             objToStlBytes(objText)
-                                ?: throw CustomizeError("MakerWorld's mesh could not be converted to STL.")
+                                ?: throw CustomizeError(AppStrings.get(R.string.cz_err_mesh_convert))
                         ext = "stl"
                     }
                 } else {

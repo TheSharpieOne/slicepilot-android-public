@@ -4,6 +4,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 internal const val USER_AGENT =
     "Mozilla/5.0 (Linux; Android 13) SlicePilot/1.0 AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
@@ -41,9 +43,9 @@ internal fun getJson(
     try {
         val code = conn.responseCode
         if (code == 401 || code == 403) {
-            throw IOException("Access denied (HTTP $code). Check the API token.")
+            throw IOException(AppStrings.get(R.string.cl_access_denied_check_token, code))
         }
-        if (code == 429) throw IOException("Rate limited by the site. Try again in a minute.")
+        if (code == 429) throw IOException(AppStrings.get(R.string.cl_rate_limited))
         if (code !in 200..299) throw IOException("HTTP $code from ${URL(url).host}")
         return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
     } finally {
@@ -72,7 +74,7 @@ internal fun postJson(
             (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()
                 ?.use { it.readText() } ?: ""
-        if (code == 401 || code == 403) throw IOException("Access denied (HTTP $code). Sign in again.")
+        if (code == 401 || code == 403) throw IOException(AppStrings.get(R.string.cl_access_denied_sign_in, code))
         if (code !in 200..299) throw IOException("HTTP $code from ${URL(url).host}")
         return JSONObject(text)
     } finally {

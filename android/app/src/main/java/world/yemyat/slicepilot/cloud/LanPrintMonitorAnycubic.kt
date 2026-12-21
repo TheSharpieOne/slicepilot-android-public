@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import com.hivemq.client.mqtt.MqttClient
 import com.hivemq.client.mqtt.MqttClientSslConfig
@@ -496,7 +498,7 @@ class LanPrintMonitorAnycubic : PrintMonitor {
         /** `/info` + `/ctrl` handshake -> decrypted MQTT credentials. Throws [AnycubicLanException] with a user-facing reason. */
         fun fetchCredentials(host: String, infoPort: Int = DEFAULT_INFO_PORT): LanCredentials {
             val info = fetchInfo(host, infoPort)
-                ?: throw AnycubicLanException("No Anycubic LAN Mode printer answered on $host:$infoPort. Turn on LAN Mode on the printer screen.")
+                ?: throw AnycubicLanException(AppStrings.get(R.string.lan_any_no_printer, host, infoPort))
             val token = info.optString("token")
 
             // `/ctrl` is always asked of the address we reached; only the path of `ctrlInfoUrl` is used.
@@ -511,20 +513,20 @@ class LanPrintMonitorAnycubic : PrintMonitor {
             val url = "http://$host:$infoPort$path?ts=$ts&nonce=$nonce&sign=${computeSign(token, ts, nonce)}&did=$did"
             val body = try {
                 http(5, 8).newCall(Request.Builder().url(url).post(ByteArray(0).toRequestBody(JSON_MEDIA)).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw AnycubicLanException("Anycubic LAN handshake refused (HTTP ${r.code}).")
+                    if (!r.isSuccessful) throw AnycubicLanException(AppStrings.get(R.string.lan_any_handshake_refused, r.code))
                     r.body?.string().orEmpty()
                 }
             } catch (e: AnycubicLanException) {
                 throw e
             } catch (e: Exception) {
-                throw AnycubicLanException("Anycubic LAN handshake failed: ${e.message ?: e.javaClass.simpleName}")
+                throw AnycubicLanException(AppStrings.get(R.string.lan_any_handshake_failed, e.message ?: e.javaClass.simpleName))
             }
             val root = try { JSONObject(body) } catch (_: Exception) {
-                throw AnycubicLanException("Anycubic LAN handshake answered with unreadable data.")
+                throw AnycubicLanException(AppStrings.get(R.string.lan_any_handshake_unreadable))
             }
             val code = root.optInt("code", 200)
             if (code == 19002) {
-                throw AnycubicLanException("The printer has too many LAN clients connected. Turn LAN Mode off and on again on the printer screen, then retry.")
+                throw AnycubicLanException(AppStrings.get(R.string.lan_any_too_many_clients))
             }
             val dObj = root.optJSONObject("data")
             val enc = dObj?.optString("info", "").orEmpty()
@@ -534,7 +536,10 @@ class LanPrintMonitorAnycubic : PrintMonitor {
             } catch (_: Exception) {
                 null
             } ?: throw AnycubicLanException(
-                "Anycubic LAN handshake was rejected (${root.optString("msg", "").ifBlank { root.optString("message", "").ifBlank { "code $code" } }}).",
+                AppStrings.get(
+                    R.string.lan_any_handshake_rejected,
+                    root.optString("msg", "").ifBlank { root.optString("message", "").ifBlank { "code $code" } },
+                ),
             )
             return credentialsFrom(host, infoPort, info, dec)
         }
@@ -543,9 +548,9 @@ class LanPrintMonitorAnycubic : PrintMonitor {
         internal fun credentialsFrom(host: String, infoPort: Int, info: JSONObject, dec: JSONObject): LanCredentials {
             fun s(o: JSONObject, k: String) = o.optString(k, "").takeIf { it.isNotBlank() && it != "null" }
             val deviceId = s(dec, "deviceId") ?: s(dec, "device_id") ?: s(info, "deviceId") ?: s(info, "cn")
-                ?: throw AnycubicLanException("Anycubic LAN handshake did not name the printer (deviceId missing).")
+                ?: throw AnycubicLanException(AppStrings.get(R.string.lan_any_no_device_id))
             val modelId = s(info, "modelId") ?: s(dec, "modeId") ?: s(dec, "modelId")
-                ?: throw AnycubicLanException("Anycubic LAN handshake did not name the printer model (modelId missing).")
+                ?: throw AnycubicLanException(AppStrings.get(R.string.lan_any_no_model_id))
             val modelName = s(info, "modelName") ?: s(dec, "modelName") ?: "Anycubic Kobra"
             return LanCredentials(
                 host = host,
@@ -647,12 +652,11 @@ class LanPrintMonitorAnycubic : PrintMonitor {
             val desc = lastError?.chainText()?.ifBlank { null } ?: lastError?.javaClass?.simpleName ?: "unknown error"
             if (desc.contains("refused", ignoreCase = true)) {
                 throw AnycubicLanException(
-                    "The printer refused the LAN connection on port ${cr.mqttPort}. Close Anycubic Slicer Next or other LAN apps, " +
-                        "turn LAN Mode off and on again on the printer, then retry. ($desc)",
+                    AppStrings.get(R.string.lan_any_connection_refused, cr.mqttPort, desc),
                 )
             }
-            if (identityError != null) throw AnycubicLanException("Anycubic LAN connection failed: $desc (client certificate: $identityError)")
-            throw AnycubicLanException("Anycubic LAN connection failed: $desc")
+            if (identityError != null) throw AnycubicLanException(AppStrings.get(R.string.lan_any_connection_failed_cert, desc, identityError))
+            throw AnycubicLanException(AppStrings.get(R.string.lan_any_connection_failed, desc))
         }
 
         // ---------------- Probe / discovery ----------------
@@ -660,12 +664,12 @@ class LanPrintMonitorAnycubic : PrintMonitor {
         suspend fun probe(rawHost: String): CloudResult<LanPrintManager.DiscoveredPrinter> =
             withContext(Dispatchers.IO) {
                 val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
-                if (host.isBlank()) return@withContext CloudResult.Err("Enter a printer IP address or hostname")
+                if (host.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
                 val port = explicitPort ?: DEFAULT_INFO_PORT
                 val cr = try {
                     fetchCredentials(host, port)
                 } catch (e: Exception) {
-                    return@withContext CloudResult.Err(e.message ?: "No Anycubic LAN Mode printer answered on $host:$port.")
+                    return@withContext CloudResult.Err(e.message ?: AppStrings.get(R.string.lan_any_no_printer, host, port))
                 }
                 CloudResult.Ok(
                     LanPrintManager.DiscoveredPrinter(
@@ -1002,7 +1006,7 @@ class LanPrintMonitorAnycubic : PrintMonitor {
             onStatus: (String) -> Unit,
         ): CloudResult<Unit> = withContext(Dispatchers.IO) {
             try {
-                if (!gcode.exists() || gcode.length() <= 0) return@withContext CloudResult.Err("Sliced G-code file is empty.")
+                if (!gcode.exists() || gcode.length() <= 0) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_sliced_gcode_empty))
                 val infoTopic = publishTopic(cr, "slicer", "info")
                 if (uploadUrl.get() == null) publish(c, infoTopic, envelope("info", "query", null))
                 val deadline = System.currentTimeMillis() + 10_000
@@ -1015,12 +1019,12 @@ class LanPrintMonitorAnycubic : PrintMonitor {
                     }
                 }
                 val rawUp = uploadUrl.get()
-                    ?: return@withContext CloudResult.Err("The Anycubic printer did not send its upload address. Make sure it is idle and in LAN Mode, then retry.")
+                    ?: return@withContext CloudResult.Err(AppStrings.get(R.string.lan_any_no_upload_address))
                 val target = rewriteHost(rawUp, cr.host)
 
                 val fname = gcode.name.replace(' ', '_')
                 val md5 = md5File(gcode)
-                onStatus("Uploading G-code to Anycubic LAN…")
+                onStatus(AppStrings.get(R.string.lan_status_uploading_to, "Anycubic LAN"))
                 val body = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
                     .addFormDataPart("filename", fname)
@@ -1043,11 +1047,17 @@ class LanPrintMonitorAnycubic : PrintMonitor {
                     val code = j?.optInt("code", resp.code) ?: resp.code
                     if (!resp.isSuccessful || (code != 0 && code != 200)) {
                         val msg = j?.optString("message", "")?.ifBlank { j.optString("msg", "") }.orEmpty()
-                        return@withContext CloudResult.Err("Anycubic upload failed (HTTP ${resp.code}, code $code)${if (msg.isBlank()) "" else ": $msg"}.")
+                        return@withContext CloudResult.Err(
+                            if (msg.isBlank()) {
+                                AppStrings.get(R.string.lan_any_upload_failed, resp.code, code)
+                            } else {
+                                AppStrings.get(R.string.lan_any_upload_failed_msg, resp.code, code, msg)
+                            },
+                        )
                     }
                 }
 
-                onStatus("Starting print…")
+                onStatus(AppStrings.get(R.string.cl_status_starting_print))
                 printReply.set(null)
                 publish(
                     c,
@@ -1061,7 +1071,10 @@ class LanPrintMonitorAnycubic : PrintMonitor {
                     if (r != null) {
                         if (r.state == "failed" || (r.code != 0 && r.code != 200)) {
                             return@withContext CloudResult.Err(
-                                "The Anycubic printer refused the print (code ${r.code}${if (r.state.isBlank()) "" else ", ${r.state}"}).",
+                                AppStrings.get(
+                                    R.string.lan_any_print_refused,
+                                    "${r.code}${if (r.state.isBlank()) "" else ", ${r.state}"}",
+                                ),
                             )
                         }
                         if (r.state != "stoped") break
@@ -1071,7 +1084,7 @@ class LanPrintMonitorAnycubic : PrintMonitor {
                 Log.d(TAG, "print/start sent for $fname (${gcode.length()} B), reply: ${printReply.get()}")
                 CloudResult.Ok(Unit)
             } catch (e: Exception) {
-                CloudResult.Err("Anycubic LAN print failed: ${e.message ?: e.javaClass.simpleName}")
+                CloudResult.Err(AppStrings.get(R.string.lan_any_print_failed, e.message ?: e.javaClass.simpleName))
             }
         }
 
@@ -1099,7 +1112,7 @@ class LanPrintMonitorAnycubic : PrintMonitor {
                     mqtt = c
                     runPrint(cr, c, uploadUrl, printReply, gcode, slots, bedLeveling, onStatus)
                 } catch (e: Exception) {
-                    CloudResult.Err(e.message ?: "Anycubic LAN print failed: ${e.javaClass.simpleName}")
+                    CloudResult.Err(e.message ?: AppStrings.get(R.string.lan_any_print_failed, e.javaClass.simpleName))
                 } finally {
                     try { mqtt?.disconnect() } catch (_: Exception) {}
                 }

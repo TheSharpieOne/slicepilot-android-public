@@ -190,7 +190,7 @@ struct ModelFindFeed: View {
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(label: "All", selected: selectedSourceId == nil) { selectedSourceId = nil }
+                chip(label: String(localized: "All"), selected: selectedSourceId == nil) { selectedSourceId = nil }
                 ForEach(filterSources, id: \.self) { source in
                     chip(label: source.label, selected: selectedSourceId == source.rawValue) {
                         // Tapping the selected chip again clears the filter, as Kotlin's
@@ -281,9 +281,9 @@ struct ModelFindFeed: View {
 
     /// The three empty-feed lines Kotlin picks between, in the same order.
     private var emptyFeedMessage: String {
-        if browser.state.hasSearched { return "No results." }
-        if browser.state.isHomeFeed { return "Couldn't load popular models. Search above." }
-        return "Search Printables, Thingiverse, Nexprint and MakerWorld without leaving the app."
+        if browser.state.hasSearched { return String(localized: "No results.") }
+        if browser.state.isHomeFeed { return String(localized: "Couldn't load popular models. Search above.") }
+        return String(localized: "Search Printables, Thingiverse, Nexprint and MakerWorld without leaving the app.")
     }
 
     /// `favEntries.mapNotNull { e -> e.listingId.takeIf { it.isNotBlank() }
@@ -369,7 +369,7 @@ private struct ThingiverseTokenField: View {
                         in: RoundedRectangle(cornerRadius: 12, style: .circular)
                     )
                     BrandButton(
-                        text: "Save",
+                        text: String(localized: "Save"),
                         onClick: { browser.setThingiverseToken(token) },
                         role: .Secondary,
                         height: ButtonSize.Small
@@ -404,7 +404,7 @@ private struct SourceSectionBlock: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             HStack {
                 BrandSectionLabel(
-                    text: popular ? "Popular on \(section.source.label)" : section.source.label
+                    text: popular ? String(localized: "Popular on \(section.source.label)") : section.source.label
                 )
                 Spacer()
                 // Kotlin shows the action when there are hidden results *or* another page to fetch,

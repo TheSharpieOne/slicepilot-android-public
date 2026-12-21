@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -111,7 +113,7 @@ object ThreeMFPlateReader {
                 }
             }
             if (indices.isNotEmpty()) {
-                val label = raw.name.trim().ifEmpty { "Plate ${raw.id}" }
+                val label = raw.name.trim().ifEmpty { AppStrings.get(R.string.sys_plate_n, raw.id) }
                 resolved.add(ThreeMFPlate(id = raw.id, name = label, partIndices = indices))
             }
         }

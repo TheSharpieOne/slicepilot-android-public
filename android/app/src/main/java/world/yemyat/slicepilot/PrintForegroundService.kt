@@ -71,9 +71,9 @@ internal class PrintNotificationTracker(
 
         if (state.isTerminal) {
             val text = when (state) {
-                PrintJobState.COMPLETED -> "Print completed"
-                PrintJobState.STOPPED -> "Print stopped"
-                else -> "Printer reported an error"
+                PrintJobState.COMPLETED -> AppStrings.get(R.string.ui_print_completed)
+                PrintJobState.STOPPED -> AppStrings.get(R.string.ui_print_stopped)
+                else -> AppStrings.get(R.string.ui_printer_reported_error)
             }
             reset()
             return Action.Finish(text)
@@ -84,9 +84,9 @@ internal class PrintNotificationTracker(
             return when {
                 sawActiveState -> {
                     val text = if (lastActiveState == PrintJobState.STOPPING) {
-                        "Print stopped"
+                        AppStrings.get(R.string.ui_print_stopped)
                     } else {
-                        "Print completed"
+                        AppStrings.get(R.string.ui_print_completed)
                     }
                     reset()
                     Action.Finish(text)
@@ -229,7 +229,7 @@ class PrintForegroundService : Service() {
             // ACTION_UPDATE carries the invalidated session token and self-terminates.
             runCatching { context.stopService(Intent(context, PrintForegroundService::class.java)) }
             runCatching { NotificationManagerCompat.from(context).cancel(PROGRESS_NOTIFICATION_ID) }
-            postDirectResultNotification(context, "Printing on $printer", text)
+            postDirectResultNotification(context, context.getString(R.string.sys_printing_on, printer), text)
         }
 
         /** Stop monitoring quietly (user left the monitor; the print itself continues). */
@@ -262,7 +262,7 @@ class PrintForegroundService : Service() {
                 )
             val n = NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle("Printing on $printer")
+                .setContentTitle(context.getString(R.string.sys_printing_on, printer))
                 .setContentText(body)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
@@ -316,29 +316,31 @@ class PrintForegroundService : Service() {
             if (isLeveling && state != PrintJobState.STOPPING.name && state != PrintJobState.PAUSING.name &&
                 state != PrintJobState.PAUSED.name && state != PrintJobState.ERROR.name
             ) {
-                "Leveling bed…"
+                AppStrings.get(R.string.ui_leveling_bed)
             } else {
                 when (state) {
-                    null -> "Starting print…"
-                    PrintJobState.PAUSED.name -> "Paused · $percent% · ${fmtRemaining(remainingSeconds)} left"
-                    PrintJobState.PRINTING.name -> "Printing $percent% · Layer $layer/$layers · ${fmtRemaining(remainingSeconds)} left"
-                    PrintJobState.COMPLETED.name -> "Print completed"
-                    PrintJobState.STOPPED.name -> "Print stopped"
-                    PrintJobState.ERROR.name -> "Printer reported an error"
-                    PrintJobState.PAUSING.name -> "Pausing…"
-                    PrintJobState.RESUMING.name -> "Resuming…"
-                    PrintJobState.STOPPING.name -> "Stopping…"
-                    PrintJobState.CONNECTING.name -> "Connecting to printer…"
-                    PrintJobState.IDLE.name -> "Printer idle"
-                    else -> "Monitoring print…"
+                    null -> AppStrings.get(R.string.cl_status_starting_print)
+                    PrintJobState.PAUSED.name ->
+                        AppStrings.get(R.string.sys_print_paused_body, percent, fmtRemaining(remainingSeconds))
+                    PrintJobState.PRINTING.name ->
+                        AppStrings.get(R.string.sys_print_printing_body, percent, layer, layers, fmtRemaining(remainingSeconds))
+                    PrintJobState.COMPLETED.name -> AppStrings.get(R.string.ui_print_completed)
+                    PrintJobState.STOPPED.name -> AppStrings.get(R.string.ui_print_stopped)
+                    PrintJobState.ERROR.name -> AppStrings.get(R.string.ui_printer_reported_error)
+                    PrintJobState.PAUSING.name -> AppStrings.get(R.string.ui_pausing)
+                    PrintJobState.RESUMING.name -> AppStrings.get(R.string.ui_resuming)
+                    PrintJobState.STOPPING.name -> AppStrings.get(R.string.ui_stopping)
+                    PrintJobState.CONNECTING.name -> AppStrings.get(R.string.ui_connecting_to_printer)
+                    PrintJobState.IDLE.name -> AppStrings.get(R.string.sys_printer_idle)
+                    else -> AppStrings.get(R.string.sys_monitoring_print)
                 }
             }
 
         private fun fmtRemaining(seconds: Int): String {
-            if (seconds <= 0) return "calculating"
+            if (seconds <= 0) return AppStrings.get(R.string.sys_calculating)
             val h = seconds / 3600
             val m = (seconds % 3600) / 60
-            return if (h > 0) "${h}h ${m}m" else "${m}m"
+            return if (h > 0) AppStrings.get(R.string.ui_duration_h_m, h, m) else AppStrings.get(R.string.ui_duration_m, m)
         }
 
         private fun startService(context: Context, intent: Intent) {
@@ -358,14 +360,14 @@ class PrintForegroundService : Service() {
         private fun ensureChannel(context: Context) {
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             mgr.createNotificationChannel(
-                NotificationChannel(PROGRESS_CHANNEL_ID, "Printing", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(PROGRESS_CHANNEL_ID, context.getString(R.string.sys_channel_printing), NotificationManager.IMPORTANCE_LOW),
             )
             mgr.createNotificationChannel(
                 NotificationChannel(
                     RESULT_CHANNEL_ID,
-                    "Print results",
+                    context.getString(R.string.sys_channel_print_results),
                     NotificationManager.IMPORTANCE_HIGH,
-                ).apply { description = "Completion, cancellation and failure of prints" },
+                ).apply { description = context.getString(R.string.sys_channel_print_results_desc) },
             )
         }
 
@@ -413,6 +415,11 @@ class PrintForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        AppStrings.init(this)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
@@ -449,9 +456,9 @@ class PrintForegroundService : Service() {
                 // (ForegroundServiceDidNotStartInTimeException).
                 beginForeground()
                 val printer = intent.getStringExtra(EX_PRINTER) ?: printerName
-                val text = intent.getStringExtra(EX_TEXT) ?: "Print finished"
+                val text = intent.getStringExtra(EX_TEXT) ?: getString(R.string.print_finished)
                 endForeground()
-                notifyResult("Printing on $printer", text)
+                notifyResult(getString(R.string.sys_printing_on, printer), text)
                 stopSelf()
             }
 
@@ -603,7 +610,7 @@ class PrintForegroundService : Service() {
         }
         val builder = NotificationCompat.Builder(this, PROGRESS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Printing on $printerName")
+            .setContentTitle(getString(R.string.sys_printing_on, printerName))
             .setContentText(body)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -614,10 +621,10 @@ class PrintForegroundService : Service() {
             .setContentIntent(contentIntent)
         if (st == null || st.state.showsControls()) {
             when (st?.state) {
-                PrintJobState.PAUSED.name -> builder.addAction(0, "Resume", actionIntent(ACTION_RESUME))
-                else -> builder.addAction(0, "Pause", actionIntent(ACTION_PAUSE))
+                PrintJobState.PAUSED.name -> builder.addAction(0, getString(R.string.resume), actionIntent(ACTION_RESUME))
+                else -> builder.addAction(0, getString(R.string.pause), actionIntent(ACTION_PAUSE))
             }
-            builder.addAction(0, "Stop", actionIntent(ACTION_STOP))
+            builder.addAction(0, getString(R.string.stop), actionIntent(ACTION_STOP))
         }
         return builder.build()
     }
@@ -664,10 +671,10 @@ class PrintForegroundService : Service() {
     }
 
     private fun fmtRemaining(seconds: Int): String {
-        if (seconds <= 0) return "calculating"
+        if (seconds <= 0) return AppStrings.get(R.string.sys_calculating)
         val h = seconds / 3600
         val m = (seconds % 3600) / 60
-        return if (h > 0) "${h}h ${m}m" else "${m}m"
+        return if (h > 0) AppStrings.get(R.string.ui_duration_h_m, h, m) else AppStrings.get(R.string.ui_duration_m, m)
     }
 
     private fun String.showsControls(): Boolean =

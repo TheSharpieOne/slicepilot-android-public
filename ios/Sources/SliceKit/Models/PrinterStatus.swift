@@ -294,16 +294,16 @@ public enum PrintJobState: String, CaseIterable, Hashable, Sendable {
     /// from the one place Kotlin says it should come from.
     public var label: String {
         switch self {
-        case .connecting: "Connecting…"
-        case .idle: "Idle — nothing printing right now"
-        case .printing: "Printing"
-        case .pausing: "Pausing…"
-        case .paused: "Paused"
-        case .resuming: "Resuming…"
-        case .stopping: "Stopping…"
-        case .stopped: "Stopped"
-        case .completed: "Completed"
-        case .error: "Error"
+        case .connecting: String(localized: "Connecting…")
+        case .idle: String(localized: "Idle — nothing printing right now")
+        case .printing: String(localized: "Printing")
+        case .pausing: String(localized: "Pausing…")
+        case .paused: String(localized: "Paused")
+        case .resuming: String(localized: "Resuming…")
+        case .stopping: String(localized: "Stopping…")
+        case .stopped: String(localized: "Stopped")
+        case .completed: String(localized: "Completed")
+        case .error: String(localized: "Error")
         }
     }
 }
@@ -466,15 +466,15 @@ public struct PrintStatus: Hashable, Sendable {
     /// (the hero then draws no detail line at all).
     public var jobDetail: String? {
         var parts: [String] = []
-        if currentLayer > 0 && totalLayer > 0 { parts.append("Layer \(currentLayer)/\(totalLayer)") }
+        if currentLayer > 0 && totalLayer > 0 { parts.append(String(localized: "Layer \(currentLayer)/\(totalLayer)")) }
         if let remainingSec, remainingSec > 0 {
             let roundedMin = (remainingSec + 30) / 60
             if roundedMin <= 0 {
-                parts.append("< 1m left")
+                parts.append(String(localized: "< 1m left"))
             } else if roundedMin >= 60 {
-                parts.append("\(roundedMin / 60)h \(roundedMin % 60)m left")
+                parts.append(String(localized: "\(roundedMin / 60)h \(roundedMin % 60)m left"))
             } else {
-                parts.append("\(roundedMin)m left")
+                parts.append(String(localized: "\(roundedMin)m left"))
             }
         }
         if !filename.isEmpty { parts.append(filename) }

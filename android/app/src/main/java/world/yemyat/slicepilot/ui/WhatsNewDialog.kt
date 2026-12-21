@@ -83,11 +83,11 @@ fun WhatsNewDialog(
         }
     val subtitle =
         if (presentation.isRecentHighlightsFallback) {
-            "Recent highlights you may have missed"
+            stringResource(R.string.ui_recent_highlights)
         } else if (presentation.entries.size == 1) {
-            "New in this update"
+            stringResource(R.string.ui_new_in_this_update)
         } else {
-            "Everything added since your last version"
+            stringResource(R.string.ui_everything_added_since)
         }
 
     Dialog(

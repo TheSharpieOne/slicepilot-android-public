@@ -15,35 +15,37 @@ import SwiftUI
 func advancedSummary(_ config: SliceConfig) -> String {
     var overrides: [String] = []
     if let lh = config.layerHeight { overrides.append(formatMm(lh)) }
-    if let wl = config.wallLoops { overrides.append("\(wl) walls") }
-    if let infill = config.infillDensity { overrides.append("\(infill)% infill") }
-    if let pattern = config.infillPattern { overrides.append(capitalizeFirst(pattern)) }
-    if config.ironing { overrides.append("Ironing") }
+    if let wl = config.wallLoops { overrides.append(String(localized: "\(wl) walls")) }
+    if let infill = config.infillDensity { overrides.append(String(localized: "\(infill)% infill")) }
+    if let pattern = config.infillPattern { overrides.append(infillPatternLabel(pattern)) }
+    if config.ironing { overrides.append(String(localized: "Ironing")) }
     switch config.adhesion {
-    case "brim": overrides.append("Brim \(config.brimWidth ?? 5) mm")
-    case "skirt": overrides.append("Skirt")
-    case "raft": overrides.append("Raft")
-    case "none": overrides.append("No adhesion")
+    case "brim": overrides.append(String(localized: "Brim \(config.brimWidth ?? 5) mm"))
+    case "skirt": overrides.append(String(localized: "Skirt"))
+    case "raft": overrides.append(String(localized: "Raft"))
+    case "none": overrides.append(String(localized: "No adhesion"))
     default: break
     }
     if config.seamPosition != "aligned", let seamLabel = seamOptions.first(where: { $0.key == config.seamPosition })?.label {
         overrides.append(seamLabel)
     }
     if config.wallSpeed != nil || config.infillSpeed != nil || config.travelSpeed != nil {
-        overrides.append("Custom speeds")
+        overrides.append(String(localized: "Custom speeds"))
     }
-    if let nt = config.nozzleTemp { overrides.append("Nozzle \(nt)°C") }
-    if let bt = config.bedTemp { overrides.append(bt == 0 ? "Bed off" : "Bed \(bt)°C") }
+    if let nt = config.nozzleTemp { overrides.append(String(localized: "Nozzle \(nt)°C")) }
+    if let bt = config.bedTemp { overrides.append(bt == 0 ? String(localized: "Bed off") : String(localized: "Bed \(bt)°C")) }
     if config.supportEnabled {
-        overrides.append("Support \(capitalizeFirst(config.supportStyle))")
+        overrides.append(String(localized: "Support \(supportStyleLabel(config.supportStyle))"))
     }
-    if let m = config.flushMultiplier { overrides.append("Flush \(flushMultiplierLabel(m))") }
+    if let m = config.flushMultiplier { overrides.append(String(localized: "Flush \(flushMultiplierLabel(m))")) }
     if let pairs = flushPairsLabel(config.flushPairs.count) { overrides.append(pairs) }
     if overrides.isEmpty {
-        return "Using preset defaults"
+        return String(localized: "Using preset defaults")
     }
-    let noun = overrides.count == 1 ? "override" : "overrides"
-    return "\(overrides.count) \(noun) · \(overrides.joined(separator: " · "))"
+    let joined = overrides.joined(separator: " · ")
+    return overrides.count == 1
+        ? String(localized: "1 override · \(joined)")
+        : String(localized: "\(overrides.count) overrides · \(joined)")
 }
 
 struct AdvancedSettingsSheet: View {
@@ -66,9 +68,9 @@ struct AdvancedSettingsSheet: View {
         let swapSet = vm.flushSwapSet()
         let flushSummary: String = {
             var parts: [String] = []
-            if let m = config.flushMultiplier { parts.append("Flush \(flushMultiplierLabel(m))") }
+            if let m = config.flushMultiplier { parts.append(String(localized: "Flush \(flushMultiplierLabel(m))")) }
             if let pairs = flushPairsLabel(config.flushPairs.count) { parts.append(pairs) }
-            return parts.isEmpty ? "Computed purge volumes" : parts.joined(separator: " · ")
+            return parts.isEmpty ? String(localized: "Computed purge volumes") : parts.joined(separator: " · ")
         }()
 
         let supportModified = config.supportEnabled
@@ -85,40 +87,40 @@ struct AdvancedSettingsSheet: View {
         let temperaturesModified = config.nozzleTemp != nil || config.bedTemp != nil
 
         let supportSummary: String = {
-            guard config.supportEnabled else { return "Off" }
-            var parts = ["On", capitalizeFirst(config.supportStyle)]
+            guard config.supportEnabled else { return String(localized: "Off") }
+            var parts = [String(localized: "On"), supportStyleLabel(config.supportStyle)]
             if config.supportFilamentPreset != nil && vm.supportMaterialAvailable() {
-                parts.append(config.supportInterfaceOnly ? "interface spool" : "full spool")
+                parts.append(config.supportInterfaceOnly ? String(localized: "interface spool") : String(localized: "full spool"))
             }
-            if config.supportOnPlateOnly { parts.append("plate only") }
+            if config.supportOnPlateOnly { parts.append(String(localized: "plate only")) }
             return parts.joined(separator: " · ")
         }()
 
         let strengthSummary: String = {
             var parts: [String] = []
-            if let wl = config.wallLoops { parts.append("\(wl) walls") }
-            if let infill = config.infillDensity { parts.append("\(infill)% infill") }
-            if let pattern = config.infillPattern { parts.append(capitalizeFirst(pattern)) }
-            return parts.isEmpty ? "Preset defaults" : parts.joined(separator: " · ")
+            if let wl = config.wallLoops { parts.append(String(localized: "\(wl) walls")) }
+            if let infill = config.infillDensity { parts.append(String(localized: "\(infill)% infill")) }
+            if let pattern = config.infillPattern { parts.append(infillPatternLabel(pattern)) }
+            return parts.isEmpty ? String(localized: "Preset defaults") : parts.joined(separator: " · ")
         }()
 
         let surfacesSummary: String = {
             var parts: [String] = []
             if let lh = config.layerHeight { parts.append(formatMm(lh)) }
-            if let top = config.topShellLayers { parts.append("\(top) top") }
-            if let bottom = config.bottomShellLayers { parts.append("\(bottom) bottom") }
-            if config.ironing { parts.append("Ironing") }
-            return parts.isEmpty ? "Preset defaults" : parts.joined(separator: " · ")
+            if let top = config.topShellLayers { parts.append(String(localized: "\(top) top")) }
+            if let bottom = config.bottomShellLayers { parts.append(String(localized: "\(bottom) bottom")) }
+            if config.ironing { parts.append(String(localized: "Ironing")) }
+            return parts.isEmpty ? String(localized: "Preset defaults") : parts.joined(separator: " · ")
         }()
 
         let adhesionSummary: String = {
             let adh: String
             switch config.adhesion {
-            case "brim": adh = "Brim \(config.brimWidth ?? 5) mm"
-            case "skirt": adh = "Skirt"
-            case "raft": adh = "Raft"
-            case "none": adh = "No adhesion"
-            default: adh = "Auto"
+            case "brim": adh = String(localized: "Brim \(config.brimWidth ?? 5) mm")
+            case "skirt": adh = String(localized: "Skirt")
+            case "raft": adh = String(localized: "Raft")
+            case "none": adh = String(localized: "No adhesion")
+            default: adh = String(localized: "Auto")
             }
             let seam = seamOptions.first(where: { $0.key == config.seamPosition })?.label ?? seamDefault
             return "\(adh) · \(seam)"
@@ -126,17 +128,17 @@ struct AdvancedSettingsSheet: View {
 
         let speedsSummary: String = {
             var parts: [String] = []
-            if let w = config.wallSpeed { parts.append("Wall \(w)") }
-            if let i = config.infillSpeed { parts.append("Infill \(i)") }
-            if let t = config.travelSpeed { parts.append("Travel \(t)") }
-            return parts.isEmpty ? "Preset defaults" : parts.joined(separator: " · ")
+            if let w = config.wallSpeed { parts.append(String(localized: "Wall \(w)")) }
+            if let i = config.infillSpeed { parts.append(String(localized: "Infill \(i)")) }
+            if let t = config.travelSpeed { parts.append(String(localized: "Travel \(t)")) }
+            return parts.isEmpty ? String(localized: "Preset defaults") : parts.joined(separator: " · ")
         }()
 
         let temperaturesSummary: String = {
             var parts: [String] = []
-            if let nt = config.nozzleTemp { parts.append("Nozzle \(nt) °C") }
-            if let bt = config.bedTemp { parts.append(bt == 0 ? "Bed Off" : "Bed \(bt) °C") }
-            return parts.isEmpty ? "Filament defaults" : parts.joined(separator: " · ")
+            if let nt = config.nozzleTemp { parts.append(String(localized: "Nozzle \(nt) °C")) }
+            if let bt = config.bedTemp { parts.append(bt == 0 ? String(localized: "Bed Off") : String(localized: "Bed \(bt) °C")) }
+            return parts.isEmpty ? String(localized: "Filament defaults") : parts.joined(separator: " · ")
         }()
 
         ScrollView {
@@ -146,8 +148,10 @@ struct AdvancedSettingsSheet: View {
                         Text("Advanced settings")
                             .styled(Typography.titleLarge)
                             .foregroundStyle(colors.onSurface)
+                        let qualityName = qualityTierLabel(quality)
                         let preset = vm.printSetupProcess(tier: quality)
-                        Text("Overrides the \(quality) preset" + (preset.map { " (\($0))" } ?? "") + ".")
+                        (preset.map { Text("Overrides the \(qualityName) preset (\($0)).") }
+                            ?? Text("Overrides the \(qualityName) preset."))
                             .styled(Typography.bodySmall)
                             .foregroundStyle(colors.onSurfaceVariant)
                     }
@@ -173,14 +177,14 @@ struct AdvancedSettingsSheet: View {
                 )
 
                 ExpandableFieldCard(
-                    label: "Support",
+                    label: String(localized: "Support"),
                     summary: supportSummary,
                     modified: supportModified,
                     initiallyExpanded: supportModified
                 ) {
                     SwitchRow(
                         icon: "wrench.and.screwdriver.fill",
-                        title: "Support",
+                        title: String(localized: "Support"),
                         subtitle: supportSummary,
                         checked: config.supportEnabled,
                         onCheckedChange: { enabled in
@@ -188,11 +192,14 @@ struct AdvancedSettingsSheet: View {
                         }
                     )
                     if config.supportEnabled {
+                        let styleLabels = supportStyles.map(supportStyleLabel)
                         OptionRow(
-                            label: "Style",
-                            options: supportStyles.map(capitalizeFirst),
-                            current: capitalizeFirst(config.supportStyle),
-                            onSelect: { vm.setSupportStyle($0.lowercased()) }
+                            label: String(localized: "Style"),
+                            options: styleLabels,
+                            current: supportStyleLabel(config.supportStyle),
+                            onSelect: { picked in
+                                if let i = styleLabels.firstIndex(of: picked) { vm.setSupportStyle(supportStyles[i]) }
+                            }
                         )
                         if vm.supportMaterialAvailable() {
                             let materials = vm.printSetupMaterials
@@ -209,29 +216,31 @@ struct AdvancedSettingsSheet: View {
                                     && $0?.trayId == config.supportFilamentTrayId
                             }) ?? nil
                             DropdownRow(
-                                label: "Support material",
+                                label: String(localized: "Support material"),
                                 options: menuOptions,
                                 selected: selected,
                                 onSelect: { vm.setSupportMaterial($0) }
                             )
                             if config.supportFilamentPreset != nil {
+                                let interfaceOnly = String(localized: "Interface only")
+                                let fullSupport = String(localized: "Full support")
                                 OptionRow(
-                                    label: "Support material on",
-                                    options: ["Interface only", "Full support"],
-                                    current: config.supportInterfaceOnly ? "Interface only" : "Full support",
-                                    onSelect: { vm.setSupportInterfaceOnly($0 == "Interface only") }
+                                    label: String(localized: "Support material on"),
+                                    options: [interfaceOnly, fullSupport],
+                                    current: config.supportInterfaceOnly ? interfaceOnly : fullSupport,
+                                    onSelect: { vm.setSupportInterfaceOnly($0 == interfaceOnly) }
                                 )
                             }
                         }
                         StepperRow(
-                            label: "Threshold angle",
+                            label: String(localized: "Threshold angle"),
                             options: supportAngles,
                             current: config.supportThresholdAngle,
                             format: { "\($0)°" },
                             onPick: { vm.setSupportThresholdAngle($0) }
                         )
                         StepperRow(
-                            label: "Nozzle Z distance",
+                            label: String(localized: "Nozzle Z distance"),
                             options: supportZDistances,
                             current: config.supportZDistance,
                             format: formatMm,
@@ -239,10 +248,10 @@ struct AdvancedSettingsSheet: View {
                         )
                         SwitchRow(
                             icon: "wrench.and.screwdriver.fill",
-                            title: "On build plate only",
+                            title: String(localized: "On build plate only"),
                             subtitle: config.supportOnPlateOnly
-                                ? "Supports the bed, not the model"
-                                : "Supports overhangs anywhere",
+                                ? String(localized: "Supports the bed, not the model")
+                                : String(localized: "Supports overhangs anywhere"),
                             checked: config.supportOnPlateOnly,
                             onCheckedChange: { plateOnly in
                                 Task { @MainActor in vm.setSupportOnPlateOnly(plateOnly) }
@@ -252,56 +261,56 @@ struct AdvancedSettingsSheet: View {
                 }
 
                 ExpandableFieldCard(
-                    label: "Strength",
+                    label: String(localized: "Strength"),
                     summary: strengthSummary,
                     modified: strengthModified,
                     initiallyExpanded: strengthModified
                 ) {
                     StepperRow(
-                        label: "Wall loops",
+                        label: String(localized: "Wall loops"),
                         options: wallLoopsOptions,
                         current: config.wallLoops,
                         format: { "\($0)" },
                         onPick: { vm.setWallLoops($0) }
                     )
                     StepperRow(
-                        label: "Infill density",
+                        label: String(localized: "Infill density"),
                         options: infillPercents,
                         current: config.infillDensity,
                         format: { "\($0)%" },
                         onPick: { vm.setInfillDensity($0) }
                     )
                     DropdownRow(
-                        label: "Infill pattern",
-                        options: infillPatterns.map { MenuOption(label: capitalizeFirst($0), value: $0) },
+                        label: String(localized: "Infill pattern"),
+                        options: infillPatterns.map { MenuOption(label: infillPatternLabel($0), value: $0) },
                         selected: config.infillPattern,
                         onSelect: { vm.setInfillPattern($0) },
-                        placeholder: "Preset"
+                        placeholder: String(localized: "Preset")
                     )
                 }
 
                 ExpandableFieldCard(
-                    label: "Surfaces",
+                    label: String(localized: "Surfaces"),
                     summary: surfacesSummary,
                     modified: surfacesModified,
                     initiallyExpanded: surfacesModified
                 ) {
                     StepperRow(
-                        label: "Layer height",
+                        label: String(localized: "Layer height"),
                         options: layerHeights,
                         current: config.layerHeight,
                         format: formatMm,
                         onPick: { vm.setLayerHeight($0) }
                     )
                     StepperRow(
-                        label: "Top shells",
+                        label: String(localized: "Top shells"),
                         options: shellLayers,
                         current: config.topShellLayers,
                         format: { "\($0)" },
                         onPick: { vm.setTopShellLayers($0) }
                     )
                     StepperRow(
-                        label: "Bottom shells",
+                        label: String(localized: "Bottom shells"),
                         options: shellLayers,
                         current: config.bottomShellLayers,
                         format: { "\($0)" },
@@ -309,8 +318,8 @@ struct AdvancedSettingsSheet: View {
                     )
                     SwitchRow(
                         icon: "wrench.and.screwdriver.fill",
-                        title: "Top surface ironing",
-                        subtitle: config.ironing ? "On" : "Off",
+                        title: String(localized: "Top surface ironing"),
+                        subtitle: config.ironing ? String(localized: "On") : String(localized: "Off"),
                         checked: config.ironing,
                         onCheckedChange: { ironing in
                             Task { @MainActor in vm.setIroning(ironing) }
@@ -319,20 +328,20 @@ struct AdvancedSettingsSheet: View {
                 }
 
                 ExpandableFieldCard(
-                    label: "Adhesion & seam",
+                    label: String(localized: "Adhesion & seam"),
                     summary: adhesionSummary,
                     modified: adhesionModified,
                     initiallyExpanded: adhesionModified
                 ) {
                     DropdownRow(
-                        label: "Adhesion",
-                        options: adhesionOptions.map { MenuOption(label: capitalizeFirst($0), value: $0) },
+                        label: String(localized: "Adhesion"),
+                        options: adhesionOptions.map { MenuOption(label: adhesionLabel($0), value: $0) },
                         selected: config.adhesion,
                         onSelect: { vm.setAdhesion($0) }
                     )
                     if config.adhesion == "brim" {
                         StepperRow(
-                            label: "Brim width",
+                            label: String(localized: "Brim width"),
                             options: brimWidths,
                             current: config.brimWidth,
                             format: { "\($0) mm" },
@@ -340,7 +349,7 @@ struct AdvancedSettingsSheet: View {
                         )
                     }
                     DropdownRow(
-                        label: "Seam position",
+                        label: String(localized: "Seam position"),
                         options: seamOptions.map { MenuOption(label: $0.label, value: $0.key) },
                         selected: config.seamPosition,
                         onSelect: { vm.setSeamPosition($0) },
@@ -349,27 +358,27 @@ struct AdvancedSettingsSheet: View {
                 }
 
                 ExpandableFieldCard(
-                    label: "Speeds",
+                    label: String(localized: "Speeds"),
                     summary: speedsSummary,
                     modified: speedsModified,
                     initiallyExpanded: speedsModified
                 ) {
                     StepperRow(
-                        label: "Wall speed",
+                        label: String(localized: "Wall speed"),
                         options: wallSpeeds,
                         current: config.wallSpeed,
                         format: { "\($0) mm/s" },
                         onPick: { vm.setWallSpeed($0) }
                     )
                     StepperRow(
-                        label: "Infill speed",
+                        label: String(localized: "Infill speed"),
                         options: infillSpeeds,
                         current: config.infillSpeed,
                         format: { "\($0) mm/s" },
                         onPick: { vm.setInfillSpeed($0) }
                     )
                     StepperRow(
-                        label: "Travel speed",
+                        label: String(localized: "Travel speed"),
                         options: travelSpeeds,
                         current: config.travelSpeed,
                         format: { "\($0) mm/s" },
@@ -378,13 +387,13 @@ struct AdvancedSettingsSheet: View {
                 }
 
                 ExpandableFieldCard(
-                    label: "Temperatures",
+                    label: String(localized: "Temperatures"),
                     summary: temperaturesSummary,
                     modified: temperaturesModified,
                     initiallyExpanded: temperaturesModified
                 ) {
                     TemperatureOverrideRow(
-                        label: "Nozzle temperature",
+                        label: String(localized: "Nozzle temperature"),
                         current: config.nozzleTemp,
                         presets: [190, 200, 210, 220, 240, 260],
                         minTemp: TemperatureBounds.sliceNozzleMin,
@@ -394,7 +403,7 @@ struct AdvancedSettingsSheet: View {
                         onChange: { vm.setNozzleTemp($0) }
                     )
                     TemperatureOverrideRow(
-                        label: "Bed temperature",
+                        label: String(localized: "Bed temperature"),
                         current: config.bedTemp,
                         presets: [0, 45, 60, 70, 80, 100],
                         minTemp: TemperatureBounds.bedMin,
@@ -410,7 +419,7 @@ struct AdvancedSettingsSheet: View {
 
                 if showFlush {
                     ExpandableFieldCard(
-                        label: "Colour changes",
+                        label: String(localized: "Colour changes"),
                         summary: flushSummary,
                         modified: flushModified,
                         initiallyExpanded: flushModified
@@ -418,7 +427,7 @@ struct AdvancedSettingsSheet: View {
                         // 1.0 is the floor and the default, so the stepper starts there instead of
                         // jumping to the middle of the ladder the way an unset field does.
                         StepperRow(
-                            label: "Flush multiplier",
+                            label: String(localized: "Flush multiplier"),
                             options: flushMultipliers,
                             current: config.flushMultiplier ?? flushMultipliers[0],
                             format: { flushMultiplierLabel($0) },
@@ -433,8 +442,8 @@ struct AdvancedSettingsSheet: View {
                                     .font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(colors.onSurface)
                                 Text(swapSet == nil
-                                    ? "Pick a multi-colour model or a support spool to edit pairs"
-                                    : (flushPairsLabel(config.flushPairs.count) ?? "Computed for each colour pair"))
+                                    ? String(localized: "Pick a multi-colour model or a support spool to edit pairs")
+                                    : (flushPairsLabel(config.flushPairs.count) ?? String(localized: "Computed for each colour pair")))
                                     .font(.system(size: 12))
                                     .foregroundStyle(colors.onSurfaceVariant)
                             }
@@ -452,7 +461,7 @@ struct AdvancedSettingsSheet: View {
                 Spacer().frame(height: Space.xs)
 
                 BrandButton(
-                    text: "Done",
+                    text: String(localized: "Done"),
                     onClick: onDismiss,
                     role: .Primary,
                     height: ButtonSize.Large,
@@ -513,7 +522,7 @@ private struct SavedPresetsStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(alignment: .center) {
-                BrandSectionLabel(text: "Saved presets")
+                BrandSectionLabel(text: String(localized: "Saved presets"))
                 Spacer()
                 Button(action: onSaveClick) {
                     HStack(spacing: 4) {
@@ -596,14 +605,14 @@ private let infillPatterns: [String] = [
 private let adhesionOptions: [String] = ["auto", "brim", "skirt", "raft", "none"]
 
 private let seamOptions: [(key: String, label: String)] = [
-    ("aligned", "Aligned"),
-    ("aligned_back", "Aligned back"),
-    ("back", "Back"),
-    ("nearest", "Nearest"),
-    ("random", "Random"),
+    ("aligned", String(localized: "Aligned")),
+    ("aligned_back", String(localized: "Aligned back")),
+    ("back", String(localized: "Back")),
+    ("nearest", String(localized: "Nearest")),
+    ("random", String(localized: "Random")),
 ]
 
-private let seamDefault = "Aligned"
+private let seamDefault = String(localized: "Aligned")
 private let supportStyles: [String] = ["grid", "snug", "trees"]
 
 private func formatMm(_ v: Float) -> String {
@@ -614,14 +623,51 @@ private func formatMm(_ v: Float) -> String {
 private func flushPairsLabel(_ count: Int) -> String? {
     switch count {
     case 0: return nil
-    case 1: return "1 flush pair edited"
-    default: return "\(count) flush pairs edited"
+    case 1: return String(localized: "1 flush pair edited")
+    default: return String(localized: "\(count) flush pairs edited")
     }
 }
 
 private func capitalizeFirst(_ value: String) -> String {
     guard let first = value.first else { return value }
     return first.uppercased() + value.dropFirst()
+}
+
+/// Display name of a support style key ("grid" / "snug" / "trees"); the key itself stays English.
+func supportStyleLabel(_ style: String) -> String {
+    switch style {
+    case "grid": return String(localized: "Grid")
+    case "snug": return String(localized: "Snug")
+    case "trees": return String(localized: "Trees")
+    default: return capitalizeFirst(style)
+    }
+}
+
+/// Display name of an infill pattern key; the key itself is what the engine gets.
+private func infillPatternLabel(_ pattern: String) -> String {
+    switch pattern {
+    case "grid": return String(localized: "Grid")
+    case "gyroid": return String(localized: "Gyroid")
+    case "lines": return String(localized: "Lines")
+    case "triangles": return String(localized: "Triangles")
+    case "honeycomb": return String(localized: "Honeycomb")
+    case "cubic": return String(localized: "Cubic")
+    case "concentric": return String(localized: "Concentric")
+    case "lightning": return String(localized: "Lightning")
+    default: return capitalizeFirst(pattern)
+    }
+}
+
+/// Display name of an adhesion key ("auto" / "brim" / "skirt" / "raft" / "none").
+private func adhesionLabel(_ adhesion: String) -> String {
+    switch adhesion {
+    case "auto": return String(localized: "Auto")
+    case "brim": return String(localized: "Brim")
+    case "skirt": return String(localized: "Skirt")
+    case "raft": return String(localized: "Raft")
+    case "none": return String(localized: "None")
+    default: return capitalizeFirst(adhesion)
+    }
 }
 
 // MARK: - Subcomponents (AdvancedSettings.kt:468-629)
@@ -641,8 +687,8 @@ private struct TemperatureOverrideRow: View {
     @State private var customInput = ""
 
     private var valueText: String {
-        guard let current else { return "Auto" }
-        if allowOff && current == 0 { return "Off (0 °C)" }
+        guard let current else { return String(localized: "Auto") }
+        if allowOff && current == 0 { return String(localized: "Off (0 °C)") }
         return "\(current) °C"
     }
 
@@ -668,10 +714,10 @@ private struct TemperatureOverrideRow: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    chip(title: "Auto", selected: current == nil) { onChange(nil) }
+                    chip(title: String(localized: "Auto"), selected: current == nil) { onChange(nil) }
                     ForEach(presets, id: \.self) { temp in
                         chip(
-                            title: allowOff && temp == 0 ? "Off" : "\(temp)°",
+                            title: allowOff && temp == 0 ? String(localized: "Off") : "\(temp)°",
                             selected: current == temp
                         ) { onChange(temp) }
                     }
@@ -679,7 +725,7 @@ private struct TemperatureOverrideRow: View {
             }
         }
         .alert(label, isPresented: $customOpen) {
-            TextField("\(minTemp)–\(maxTemp) °C", text: $customInput)
+            TextField(String("\(minTemp)–\(maxTemp) °C"), text: $customInput)
                 .keyboardType(.numberPad)
             Button("Set") {
                 if let parsed = Int(customInput.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -811,7 +857,7 @@ private struct StepperRow<T: Equatable>: View {
                 StepButton(icon: "minus") {
                     onPick(options[stepIndex(index, delta: -1, size: options.count)])
                 }
-                Text(current.map(format) ?? "Preset")
+                Text(current.map(format) ?? String(localized: "Preset"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(colors.onSurface)
                     .multilineTextAlignment(.center)

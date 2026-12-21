@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.annotation.StringRes
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +76,7 @@ import world.yemyat.slicepilot.ui.theme.Space
 import world.yemyat.slicepilot.ui.theme.SwatchDot
 import world.yemyat.slicepilot.ui.theme.filamentColor
 import java.io.File
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import world.yemyat.slicepilot.R
 
@@ -149,34 +151,48 @@ private val QUICK_FONTS =
 
 private val FONT_STYLES = listOf("All", "Script", "Bold", "Rounded", "Modern", "Classic", "Tech")
 
+/** Localized chip/list label for a [FONT_STYLES] id (the ids stay English for filtering). */
+@Composable
+private fun fontStyleLabel(style: String): String =
+    when (style) {
+        "All" -> stringResource(R.string.all)
+        "Script" -> stringResource(R.string.cz_font_style_script)
+        "Bold" -> stringResource(R.string.cz_font_style_bold)
+        "Rounded" -> stringResource(R.string.cz_font_style_rounded)
+        "Modern" -> stringResource(R.string.cz_font_style_modern)
+        "Classic" -> stringResource(R.string.cz_font_style_classic)
+        "Tech" -> stringResource(R.string.cz_font_style_tech)
+        else -> style
+    }
+
 private data class PresetColor(
-    val name: String,
+    @StringRes val nameRes: Int,
     val hex: String,
 )
 
 /** Popular 3D-printing filament colours for one-tap selection on parametric colour fields. */
 private val FILAMENT_PRESET_COLORS =
     listOf(
-        PresetColor("White", "#FFFFFF"),
-        PresetColor("Black", "#1A1A1A"),
-        PresetColor("Silver", "#9E9E9E"),
-        PresetColor("Red", "#E53935"),
-        PresetColor("Hot Pink", "#FF1493"),
-        PresetColor("Coral", "#FF6F61"),
-        PresetColor("Orange", "#FB8C00"),
-        PresetColor("Gold", "#FBC02D"),
-        PresetColor("Yellow", "#FFEB3B"),
-        PresetColor("Lime", "#8BC34A"),
-        PresetColor("Green", "#2E7D32"),
-        PresetColor("Mint", "#26A69A"),
-        PresetColor("Cyan", "#00ACC1"),
-        PresetColor("Sky Blue", "#29B6F6"),
-        PresetColor("Blue", "#1E88E5"),
-        PresetColor("Navy", "#283593"),
-        PresetColor("Purple", "#8E24AA"),
-        PresetColor("Lavender", "#CE93D8"),
-        PresetColor("Brown", "#6D4C41"),
-        PresetColor("Cream", "#F5E6CA"),
+        PresetColor(R.string.cn_color_white, "#FFFFFF"),
+        PresetColor(R.string.cn_color_black, "#1A1A1A"),
+        PresetColor(R.string.cz_color_silver, "#9E9E9E"),
+        PresetColor(R.string.cn_color_red, "#E53935"),
+        PresetColor(R.string.cz_color_hot_pink, "#FF1493"),
+        PresetColor(R.string.cz_color_coral, "#FF6F61"),
+        PresetColor(R.string.cn_color_orange, "#FB8C00"),
+        PresetColor(R.string.cn_color_gold, "#FBC02D"),
+        PresetColor(R.string.cn_color_yellow, "#FFEB3B"),
+        PresetColor(R.string.cz_color_lime, "#8BC34A"),
+        PresetColor(R.string.cn_color_green, "#2E7D32"),
+        PresetColor(R.string.cz_color_mint, "#26A69A"),
+        PresetColor(R.string.cn_color_cyan, "#00ACC1"),
+        PresetColor(R.string.cz_color_sky_blue, "#29B6F6"),
+        PresetColor(R.string.cn_color_blue, "#1E88E5"),
+        PresetColor(R.string.cz_color_navy, "#283593"),
+        PresetColor(R.string.cn_color_purple, "#8E24AA"),
+        PresetColor(R.string.cz_color_lavender, "#CE93D8"),
+        PresetColor(R.string.cn_color_brown, "#6D4C41"),
+        PresetColor(R.string.cz_color_cream, "#F5E6CA"),
     )
 
 /**
@@ -226,6 +242,8 @@ fun ParametricCustomizeScreen(
     var picked by remember(parametric) {
         mutableStateOf(if (parametric.sourceFiles.size == 1) parametric.sourceFiles.first() else null)
     }
+    val ctx = LocalContext.current
+    val parametersSection = stringResource(R.string.cz_parameters)
     val info =
         remember(parametric, picked) {
             if (picked == null) parametric else parametric.forFile(picked!!)
@@ -249,7 +267,7 @@ fun ParametricCustomizeScreen(
                             max = fp.max!!,
                             step = fp.step ?: if (fp.isInt) 1.0 else 0.1,
                             isInt = fp.isInt,
-                            section = "Parameters",
+                            section = parametersSection,
                         )
                     }
 
@@ -261,7 +279,7 @@ fun ParametricCustomizeScreen(
                             isFont = false,
                             isColor = false,
                             raw = fp.defaultValue,
-                            section = "Parameters",
+                            section = parametersSection,
                         )
                     }
 
@@ -270,7 +288,7 @@ fun ParametricCustomizeScreen(
                             name = fp.name,
                             value = fp.defaultValue,
                             isInt = fp.isInt,
-                            section = "Parameters",
+                            section = parametersSection,
                         )
                     }
                 }
@@ -361,7 +379,7 @@ fun ParametricCustomizeScreen(
                 } else {
                     customizer.render(edited, info) { status = it }
                 }
-            status = "Downloading preview…"
+            status = ctx.getString(R.string.cz_status_downloading_preview)
             val file = customizer.downloadMesh(job, "custom_${info.designId}.stl")
             val mesh =
                 NativeLib.parsePreviewMesh(
@@ -393,13 +411,13 @@ fun ParametricCustomizeScreen(
         val edited = currentEditedPayload() ?: return
         previewBusy = true
         error = null
-        status = "Generating 3D preview…"
+        status = ctx.getString(R.string.cz_status_generating_3d_preview)
         scope.launch {
             val res = runCatching { generateAndParsePreview(edited) }
             previewBusy = false
             res
                 .onSuccess { preview = it }
-                .onFailure { error = it.message ?: "Could not generate preview." }
+                .onFailure { error = it.message ?: ctx.getString(R.string.cz_err_preview_failed) }
         }
     }
 
@@ -407,7 +425,7 @@ fun ParametricCustomizeScreen(
         if (busy) return
         busy = true
         error = null
-        status = "Downloading custom model…"
+        status = ctx.getString(R.string.cz_status_downloading_custom_model)
         scope.launch {
             val result =
                 withContext(Dispatchers.IO) {
@@ -416,7 +434,7 @@ fun ParametricCustomizeScreen(
             busy = false
             result
                 .onSuccess { file: File -> onModel(file.absolutePath) }
-                .onFailure { error = it.message ?: "Could not download the generated model." }
+                .onFailure { error = it.message ?: ctx.getString(R.string.cz_err_download_generated) }
         }
     }
 
@@ -427,7 +445,7 @@ fun ParametricCustomizeScreen(
         if (busy) return
         busy = true
         error = null
-        status = "Downloading custom model…"
+        status = ctx.getString(R.string.cz_status_downloading_custom_model)
         scope.launch {
             val result =
                 withContext(Dispatchers.IO) {
@@ -438,7 +456,7 @@ fun ParametricCustomizeScreen(
             busy = false
             result
                 .onSuccess { file: File -> onModel(file.absolutePath) }
-                .onFailure { error = it.message ?: "Could not download the customized file." }
+                .onFailure { error = it.message ?: ctx.getString(R.string.cz_err_download_customized) }
         }
     }
 
@@ -451,7 +469,7 @@ fun ParametricCustomizeScreen(
                     title = { Text(stringResource(R.string.choose_version), fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                         }
                     },
                 )
@@ -479,13 +497,18 @@ fun ParametricCustomizeScreen(
                             .replace('-', ' ')
                             .trim()
                             .ifBlank { file.modelName }
+                    val typeLabel =
+                        stringResource(
+                            if (file.modelType == "f3d") R.string.cz_fusion_parametric else R.string.cz_openscad_parametric,
+                        )
+                    val editorLabel = stringResource(R.string.cz_makerworld_editor)
                     val subtitle =
                         buildString {
-                            append(if (file.modelType == "f3d") "Fusion parametric" else "OpenSCAD parametric")
+                            append(typeLabel)
                             val hasNativeFusion =
                                 file.modelType == "f3d" && FusionCustomizer.parse(file.fusionParameters).isNotEmpty()
                             if (file.isProtected || (file.modelType == "f3d" && !hasNativeFusion)) {
-                                append(" · MakerWorld editor")
+                                append(" · ").append(editorLabel)
                             }
                         }
                     SettingsRow(
@@ -550,9 +573,9 @@ fun ParametricCustomizeScreen(
             importing = busy,
             bannerHint =
                 if (info.modelType == "f3d") {
-                    "Customize your model below, generate it, and tap Download to load into SlicePilot."
+                    stringResource(R.string.cz_hint_fusion)
                 } else {
-                    "Edit your name or options below and tap Generate — then load it straight into SlicePilot."
+                    stringResource(R.string.cz_hint_scad)
                 },
         )
         return
@@ -573,15 +596,15 @@ fun ParametricCustomizeScreen(
                 if (src == null) {
                     loadError =
                         if (info.isProtected) {
-                            "This designer keeps the source private on MakerWorld. Open the in-app MakerWorld editor to customize it."
+                            ctx.getString(R.string.cz_err_source_private)
                         } else {
-                            "Could not load the parameters directly — open the in-app MakerWorld editor instead."
+                            ctx.getString(R.string.cz_err_params_not_loaded)
                         }
                 } else {
                     adoptSource(src, closeWeb = false)
                 }
             }.onFailure {
-                loadError = it.message ?: "Loading the parameter list failed."
+                loadError = it.message ?: ctx.getString(R.string.cz_err_params_load_failed)
             }
     }
 
@@ -608,7 +631,7 @@ fun ParametricCustomizeScreen(
                             if (parametric.sourceFiles.size > 1) picked = null else onBack()
                         },
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
                 },
                 actions = {
@@ -623,11 +646,11 @@ fun ParametricCustomizeScreen(
                                 }
                             },
                         ) {
-                            Icon(Icons.Filled.Refresh, "Reset parameters")
+                            Icon(Icons.Filled.Refresh, stringResource(R.string.cz_reset_parameters))
                         }
                     }
                     IconButton(onClick = { openWeb = true }) {
-                        Icon(Icons.Filled.OpenInBrowser, "Open MakerWorld editor")
+                        Icon(Icons.Filled.OpenInBrowser, stringResource(R.string.open_makerworld_editor))
                     }
                 },
             )
@@ -657,9 +680,9 @@ fun ParametricCustomizeScreen(
                         BrandButton(
                             text =
                                 when {
-                                    busy -> status.ifBlank { "Generating…" }
-                                    previewIsCurrent -> "Use preview & slice"
-                                    else -> "Generate & slice"
+                                    busy -> status.ifBlank { stringResource(R.string.cz_generating) }
+                                    previewIsCurrent -> stringResource(R.string.cz_use_preview_and_slice)
+                                    else -> stringResource(R.string.cz_generate_and_slice)
                                 },
                             onClick = {
                                 val existing = preview
@@ -669,7 +692,7 @@ fun ParametricCustomizeScreen(
                                 }
                                 busy = true
                                 error = null
-                                status = "Sending to MakerWorld…"
+                                status = ctx.getString(R.string.cz_status_sending)
                                 scope.launch {
                                     val res =
                                         withContext(Dispatchers.IO) {
@@ -681,7 +704,7 @@ fun ParametricCustomizeScreen(
                                                     } else {
                                                         customizer.render(edited, info) { status = it }
                                                     }
-                                                status = "Downloading model…"
+                                                status = ctx.getString(R.string.cz_status_downloading_model)
                                                 customizer.downloadMesh(job, "custom_${info.designId}.stl")
                                             }
                                         }
@@ -689,7 +712,7 @@ fun ParametricCustomizeScreen(
                                     res
                                         .onSuccess { file: File? -> if (file != null) onModel(file.absolutePath) }
                                         .onFailure {
-                                            error = it.message ?: "MakerWorld could not generate the model."
+                                            error = it.message ?: ctx.getString(R.string.cz_err_generate_failed)
                                         }
                                 }
                             },
@@ -833,7 +856,7 @@ fun ParametricCustomizeScreen(
                         TextButton(onClick = { showSource = !showSource }) {
                             Icon(Icons.Filled.Code, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (showSource) "Hide OpenSCAD source" else "Inspect OpenSCAD source")
+                            Text(stringResource(if (showSource) R.string.cz_hide_source else R.string.cz_inspect_source))
                         }
                         if (showSource) {
                             BrandCard(modifier = Modifier.fillMaxWidth(), contentPadding = Space.md) {
@@ -938,7 +961,7 @@ private fun CustomizerPreviewCard(
                             SwatchDot(filamentColor(hex), modifier = Modifier.size(12.dp))
                         }
                         Text(
-                            "${preview.filamentColors.size} colours",
+                            pluralStringResource(R.plurals.cz_n_colours, preview.filamentColors.size, preview.filamentColors.size),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -984,7 +1007,7 @@ private fun CustomizerPreviewCard(
                     ) {
                         WavyDots()
                         Text(
-                            status.ifBlank { "Generating 3D preview…" },
+                            status.ifBlank { stringResource(R.string.cz_status_generating_3d_preview) },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White,
@@ -994,9 +1017,9 @@ private fun CustomizerPreviewCard(
             } else {
                 val label =
                     when {
-                        preview == null -> "Preview 3D"
-                        !previewIsCurrent -> "Update preview"
-                        else -> "Refresh"
+                        preview == null -> stringResource(R.string.cz_preview_3d)
+                        !previewIsCurrent -> stringResource(R.string.cz_update_preview)
+                        else -> stringResource(R.string.refresh)
                     }
                 val highlighted = preview == null || !previewIsCurrent
                 Surface(
@@ -1229,14 +1252,14 @@ private fun FontPickerControl(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    selectedFont.ifBlank { "Choose a font…" },
+                    selectedFont.ifBlank { stringResource(R.string.cz_choose_a_font) },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "Tap to browse all ${MAKERWORLD_FONTS.size}+ fonts",
+                    stringResource(R.string.cz_browse_all_fonts, MAKERWORLD_FONTS.size),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1345,7 +1368,7 @@ private fun FontPickerDialog(
                             if (query.isNotEmpty()) {
                                 {
                                     IconButton(onClick = { query = "" }) {
-                                        Icon(Icons.Filled.Close, "Clear")
+                                        Icon(Icons.Filled.Close, stringResource(R.string.clear))
                                     }
                                 }
                             } else {
@@ -1364,14 +1387,14 @@ private fun FontPickerDialog(
                             FilterChip(
                                 selected = selectedStyle == style,
                                 onClick = { selectedStyle = style },
-                                label = { Text(style, fontSize = 12.sp) },
+                                label = { Text(fontStyleLabel(style), fontSize = 12.sp) },
                             )
                         }
                     }
 
                     if (trimmedQuery.isNotEmpty() && !exactMatch) {
                         BrandButton(
-                            text = "Use custom font \"$trimmedQuery\"",
+                            text = stringResource(R.string.cz_use_custom_font, trimmedQuery),
                             onClick = { onPick(trimmedQuery) },
                             role = ButtonRole.Tonal,
                             modifier = Modifier.fillMaxWidth(),
@@ -1409,7 +1432,7 @@ private fun FontPickerDialog(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        font.style,
+                                        fontStyleLabel(font.style),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1443,7 +1466,8 @@ private fun ColorPickerControl(
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val normalized = selectedHex.trim().uppercase()
-    val presetName = FILAMENT_PRESET_COLORS.firstOrNull { it.hex.equals(normalized, ignoreCase = true) }?.name
+    val presetName =
+        FILAMENT_PRESET_COLORS.firstOrNull { it.hex.equals(normalized, ignoreCase = true) }?.let { stringResource(it.nameRes) }
     val activeColor = filamentColor(normalized) ?: MaterialTheme.colorScheme.outline
     val shape = RoundedCornerShape(Radius.sm)
 
@@ -1469,13 +1493,17 @@ private fun ColorPickerControl(
             SwatchDot(activeColor, modifier = Modifier.size(28.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    presetName ?: normalized.ifBlank { "Pick colour" },
+                    presetName ?: normalized.ifBlank { stringResource(R.string.cz_pick_colour) },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
                 Text(
-                    if (presetName != null) "$normalized · Tap to customize" else "Tap for custom colour",
+                    if (presetName != null) {
+                        stringResource(R.string.cz_hex_tap_to_customize, normalized)
+                    } else {
+                        stringResource(R.string.cz_tap_for_custom_colour)
+                    },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1500,7 +1528,7 @@ private fun ColorPickerControl(
                 ColorSwatchButton(
                     color = c,
                     selected = isSelected,
-                    contentDescription = preset.name,
+                    contentDescription = stringResource(preset.nameRes),
                     onClick = { onSelectHex(preset.hex) },
                 )
             }
@@ -1623,9 +1651,9 @@ private fun ColorPickerDialog(
                         )
                         Column(Modifier.weight(1f)) {
                             val matchedName =
-                                FILAMENT_PRESET_COLORS.firstOrNull { it.hex.equals(currentHex, true) }?.name
+                                FILAMENT_PRESET_COLORS.firstOrNull { it.hex.equals(currentHex, true) }?.let { stringResource(it.nameRes) }
                             Text(
-                                matchedName ?: "Custom colour",
+                                matchedName ?: stringResource(R.string.cz_custom_colour),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -1650,7 +1678,7 @@ private fun ColorPickerDialog(
                                     ColorSwatchButton(
                                         color = c,
                                         selected = currentHex.equals(preset.hex, ignoreCase = true),
-                                        contentDescription = preset.name,
+                                        contentDescription = stringResource(preset.nameRes),
                                         sizeDp = 42,
                                         onClick = {
                                             red = (c.red * 255f).toInt().coerceIn(0, 255)
@@ -1665,13 +1693,13 @@ private fun ColorPickerDialog(
 
                     // Fine-tune RGB sliders.
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        RgbSliderRow("Red", red, Color(0xFFE53935)) { red = it }
-                        RgbSliderRow("Green", green, Color(0xFF43A047)) { green = it }
-                        RgbSliderRow("Blue", blue, Color(0xFF1E88E5)) { blue = it }
+                        RgbSliderRow(stringResource(R.string.cz_rgb_red), red, Color(0xFFE53935)) { red = it }
+                        RgbSliderRow(stringResource(R.string.cz_rgb_green), green, Color(0xFF43A047)) { green = it }
+                        RgbSliderRow(stringResource(R.string.cz_rgb_blue), blue, Color(0xFF1E88E5)) { blue = it }
                     }
 
                     BrandButton(
-                        text = "Use $currentHex",
+                        text = stringResource(R.string.cz_use_hex, currentHex),
                         onClick = { onPick(currentHex) },
                         role = ButtonRole.Primary,
                         modifier = Modifier.fillMaxWidth(),

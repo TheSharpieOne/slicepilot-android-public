@@ -25,7 +25,7 @@ public final class PrinterViewModel: ObservableObject {
     @Published public var printStatus: PrintStatus? {
         didSet {
             if let status = printStatus {
-                let name = selectedPrinter.map { $0.name.isEmpty ? $0.model : $0.name } ?? "Printer"
+                let name = selectedPrinter.map { $0.name.isEmpty ? $0.model : $0.name } ?? String(localized: "Printer")
                 printNotifications.onStatus(printerName: name, status: status)
             }
         }
@@ -294,7 +294,7 @@ public final class PrinterViewModel: ObservableObject {
             throw CloudClientError.message(err)
         }
         guard let token = CloudSocialLogin.token(from: callbackURL), !token.isEmpty else {
-            throw CloudClientError.message("Google sign-in didn't return a token. Please try again.")
+            throw CloudClientError.message(String(localized: "Google sign-in didn't return a token. Please try again."))
         }
         let user = try await cloudClient.loginWithSocial(provider: provider, providerToken: token)
         recordCloudLogin(method: CloudSocialLogin.normalizeProvider(provider))
@@ -336,7 +336,7 @@ public final class PrinterViewModel: ObservableObject {
     /// signing in elsewhere (Matrix, desktop) kills this one. Sign out locally and say why.
     private func handleCloudSessionEvicted() {
         guard cloudClient.isLoggedIn, !demoMode else { return }
-        let message = "Elegoo ended your cloud session — sign in again to keep printing"
+        let message = String(localized: "Elegoo ended your cloud session — sign in again to keep printing")
         FirebaseTelemetry.logEvent(
             "cloud_signed_out",
             parameters: [
@@ -571,7 +571,7 @@ public final class PrinterViewModel: ObservableObject {
         } catch {
             if BambuCloudClient.isAuthFailure(error.localizedDescription) {
                 bambuCloudLogout()
-                cloudMessage = "Bambu Lab session expired — please sign in again."
+                cloudMessage = String(localized: "Bambu Lab session expired — please sign in again.")
             } else {
                 bambuCloudError = error.localizedDescription
             }
@@ -641,7 +641,7 @@ public final class PrinterViewModel: ObservableObject {
         serialNo: String = ""
     ) async throws -> CloudPrinter {
         guard let initial = PairingCode.typed(pincode: pincode, pcode: pcode, serialNo: serialNo) else {
-            throw CloudClientError.message("Enter a valid 4–8 character PIN code.")
+            throw CloudClientError.message(String(localized: "Enter a valid 4–8 character PIN code."))
         }
         var resolved = initial
         if resolved.pcode.isEmpty || resolved.serialNo.isEmpty {
@@ -693,7 +693,7 @@ public final class PrinterViewModel: ObservableObject {
     ) async throws -> ConnectedPrinter {
         let (host, explicitPort) = LanPrinterClient.parseHostAndPort(rawHost)
         guard !host.isEmpty else {
-            throw LanPrinterError.message("Enter a printer IP address or hostname.")
+            throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname."))
         }
         let cleanSerial = serial.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedSerial = cleanSerial.isEmpty ? host : cleanSerial
@@ -750,7 +750,7 @@ public final class PrinterViewModel: ObservableObject {
             let ok = await probe.start()
             probe.shutdown()
             guard ok else {
-                throw LanPrinterError.message("Couldn't connect to CC1 SDCP WebSocket on \(host):\(wsPort).")
+                throw LanPrinterError.message(String(localized: "Couldn't connect to CC1 SDCP WebSocket on \(host):\(String(wsPort))."))
             }
             if let idx = lanPrinters.firstIndex(where: { $0.id == discovered.id }) {
                 lanPrinters[idx] = discovered
@@ -776,7 +776,7 @@ public final class PrinterViewModel: ObservableObject {
             case .anycubicLan:
                 discovered = try await AnycubicLanMonitor.probe(rawHost: rawHost)
             default:
-                throw LanPrinterError.message("Unsupported protocol.")
+                throw LanPrinterError.message(String(localized: "Unsupported protocol."))
             }
             if let idx = lanPrinters.firstIndex(where: { $0.id == discovered.id }) {
                 lanPrinters[idx] = discovered
@@ -800,7 +800,7 @@ public final class PrinterViewModel: ObservableObject {
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
         guard let printer = selectedPrinter else {
-            throw LanPrinterError.message("No printer connected.")
+            throw LanPrinterError.message(String(localized: "No printer connected."))
         }
         printNotifications.begin(justStarted: true)
         if demoMode {
@@ -814,7 +814,7 @@ public final class PrinterViewModel: ObservableObject {
         if printer.isLocal {
             switch printer.lanProtocol {
             case .moonraker:
-                onStatus?("Uploading G-code…")
+                onStatus?(String(localized: "Uploading G-code…"))
                 try await LanPrinterClient.uploadAndPrintMoonraker(
                     printer: printer,
                     gcodeURL: gcodeURL,
@@ -872,7 +872,7 @@ public final class PrinterViewModel: ObservableObject {
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
 
             case .octoprint:
-                onStatus?("Uploading G-code to OctoPrint…")
+                onStatus?(String(localized: "Uploading G-code to OctoPrint…"))
                 try await OctoPrintLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL)
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
@@ -880,7 +880,7 @@ public final class PrinterViewModel: ObservableObject {
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
 
             case .prusalink:
-                onStatus?("Uploading G-code to PrusaLink…")
+                onStatus?(String(localized: "Uploading G-code to PrusaLink…"))
                 try await PrusaLinkLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL)
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
@@ -888,7 +888,7 @@ public final class PrinterViewModel: ObservableObject {
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
 
             case .flashforge:
-                onStatus?("Uploading G-code to FlashForge…")
+                onStatus?(String(localized: "Uploading G-code to FlashForge…"))
                 try await FlashForgeLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling)
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
@@ -896,7 +896,7 @@ public final class PrinterViewModel: ObservableObject {
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
 
             case .crealityWs:
-                onStatus?("Uploading G-code to Creality OS…")
+                onStatus?(String(localized: "Uploading G-code to Creality OS…"))
                 try await CrealityLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL)
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
@@ -904,7 +904,7 @@ public final class PrinterViewModel: ObservableObject {
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
 
             case .bambuLan:
-                onStatus?("Uploading G-code via FTPS to Bambu Lab…")
+                onStatus?(String(localized: "Uploading G-code via FTPS to Bambu Lab…"))
                 try await BambuLanMonitor.uploadAndPrint(printer: printer, gcodeURL: gcodeURL, slots: slots, bedLeveling: bedLeveling)
                 justStartedPrintUntil = Date().addingTimeInterval(30)
                 remainingTimeEstimator.reset(filename: gcodeURL.lastPathComponent, estimatedSeconds: estimatedSeconds)
@@ -912,7 +912,7 @@ public final class PrinterViewModel: ObservableObject {
                 printStatus = optimisticPrintStatus(file: gcodeURL.lastPathComponent, totalLayers: totalLayers, estimatedSeconds: estimatedSeconds)
 
             case .anycubicLan:
-                onStatus?("Uploading G-code to Anycubic LAN…")
+                onStatus?(String(localized: "Uploading G-code to Anycubic LAN…"))
                 var sentOverLiveSession = false
                 if let monitor = activeLanMonitor as? AnycubicLanMonitor {
                     sentOverLiveSession = try await monitor.uploadAndPrint(
@@ -929,10 +929,10 @@ public final class PrinterViewModel: ObservableObject {
             }
         } else if printer.isBambuCloud {
             guard bambuCloud.isLoggedIn else {
-                throw LanPrinterError.message("Sign in to Bambu Lab Cloud to print on \(printer.name).")
+                throw LanPrinterError.message(String(localized: "Sign in to Bambu Lab Cloud to print on \(printer.name)."))
             }
             guard printer.online else {
-                throw LanPrinterError.message("Printer is offline — power it on and wait for it to reconnect.")
+                throw LanPrinterError.message(String(localized: "Printer is offline — power it on and wait for it to reconnect."))
             }
             let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
             _ = try await bambuCloudPrint.sendPrintJob(
@@ -959,12 +959,12 @@ public final class PrinterViewModel: ObservableObject {
             )
         } else {
             guard printer.online else {
-                throw LanPrinterError.message("Printer is offline — power it on and wait for it to reconnect.")
+                throw LanPrinterError.message(String(localized: "Printer is offline — power it on and wait for it to reconnect."))
             }
             guard let serial = printer.serial, !serial.isEmpty else {
-                throw LanPrinterError.message("Printer serial number missing.")
+                throw LanPrinterError.message(String(localized: "Printer serial number missing."))
             }
-            onStatus?("Requesting Elegoo Cloud credentials…")
+            onStatus?(String(localized: "Requesting Elegoo Cloud credentials…"))
             let cred = try await cloudClient.getAgoraCredential()
             let oss = try await cloudClient.uploadGcodeToOss(
                 deviceCode: serial,
@@ -1441,7 +1441,7 @@ public final class PrinterViewModel: ObservableObject {
         if printer.isLocal {
             guard let ip = printer.ip, !ip.isEmpty else {
                 cameraOn = false
-                cameraError = "Printer IP address is missing."
+                cameraError = String(localized: "Printer IP address is missing.")
                 return
             }
             let monitor = activeLanMonitor
@@ -1480,14 +1480,14 @@ public final class PrinterViewModel: ObservableObject {
                 case .anycubicLan:
                     guard let anycubic = monitor as? AnycubicLanMonitor else {
                         self.cameraOn = false
-                        self.cameraError = "Printer is not connected yet."
+                        self.cameraError = String(localized: "Printer is not connected yet.")
                         return
                     }
                     anycubic.setCamera(enable: true)
                     guard let streamURL = await anycubic.awaitCameraURL(timeout: 8) else {
                         if !Task.isCancelled && self.cameraGen == gen {
                             self.cameraOn = false
-                            self.cameraError = anycubic.lastError ?? "The printer did not announce a camera stream."
+                            self.cameraError = anycubic.lastError ?? String(localized: "The printer did not announce a camera stream.")
                         }
                         return
                     }
@@ -1502,7 +1502,7 @@ public final class PrinterViewModel: ObservableObject {
             }
         } else if printer.isBambuCloud {
             cameraOn = false
-            cameraError = "Live camera is not supported over Bambu Cloud. Use LAN Developer Mode for camera streaming."
+            cameraError = String(localized: "Live camera is not supported over Bambu Cloud. Use LAN Developer Mode for camera streaming.")
         } else {
             startCloudCamera(printer: printer, gen: gen)
         }
@@ -1529,7 +1529,7 @@ public final class PrinterViewModel: ObservableObject {
             }
             if !Task.isCancelled && cameraGen == gen && cameraFrameData == nil {
                 cameraOn = false
-                cameraError = "Camera snapshot closed before delivering a frame."
+                cameraError = String(localized: "Camera snapshot closed before delivering a frame.")
             }
         } catch {
             if !Task.isCancelled && cameraGen == gen {
@@ -1550,7 +1550,7 @@ public final class PrinterViewModel: ObservableObject {
             }
             if !Task.isCancelled && cameraGen == gen && cameraFrameData == nil {
                 cameraOn = false
-                cameraError = "Camera stream closed before delivering a frame."
+                cameraError = String(localized: "Camera stream closed before delivering a frame.")
             }
         } catch {
             if !Task.isCancelled && cameraGen == gen {
@@ -1594,7 +1594,7 @@ public final class PrinterViewModel: ObservableObject {
             startSnapmakerWakeHeartbeatIfNeeded(printer: printer, gen: gen)
         }
 
-        var lastError: String = "Couldn't load camera stream."
+        var lastError: String = String(localized: "Couldn't load camera stream.")
         var snapmakerMonitorWarmupRetries = 0
         var targetIndex = 0
         var pass = 0
@@ -1675,13 +1675,13 @@ public final class PrinterViewModel: ObservableObject {
         let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
         guard !serial.isEmpty else {
             cameraOn = false
-            cameraError = "Cloud printer serial is missing."
+            cameraError = String(localized: "Cloud printer serial is missing.")
             return
         }
         let appId = BuildSecrets.shared.agoraAppId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !appId.isEmpty else {
             cameraOn = false
-            cameraError = "Agora App ID is not configured in this build."
+            cameraError = String(localized: "Agora App ID is not configured in this build.")
             return
         }
         activeCameraURL = "agora://\(serial)"
@@ -1699,13 +1699,13 @@ public final class PrinterViewModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled, self.cameraGen == gen, self.cameraOn else { return }
                 self.cameraOn = false
-                self.cameraError = "Couldn't get cloud camera credentials — \(error.localizedDescription)"
+                self.cameraError = String(localized: "Couldn't get cloud camera credentials — \(error.localizedDescription)")
                 return
             }
             guard !Task.isCancelled, self.cameraGen == gen, self.cameraOn else { return }
             guard let rtcToken = cred.rtcToken, !rtcToken.isEmpty, let rtcUid = cred.rtcUserId else {
                 self.cameraOn = false
-                self.cameraError = "Cloud camera credentials are missing RTC access — try again."
+                self.cameraError = String(localized: "Cloud camera credentials are missing RTC access — try again.")
                 return
             }
 
@@ -1758,7 +1758,7 @@ public final class PrinterViewModel: ObservableObject {
                     self.cameraVideoReady = false
                     self.cameraOn = false
                     if self.cameraError == nil {
-                        self.cameraError = "Couldn't start cloud camera — try again."
+                        self.cameraError = String(localized: "Couldn't start cloud camera — try again.")
                     }
                 }
                 return

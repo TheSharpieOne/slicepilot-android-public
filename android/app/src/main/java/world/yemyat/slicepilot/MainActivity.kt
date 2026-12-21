@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
         val appContext = applicationContext
         NativeLib.init(appContext)
         TrackingBootstrap.ensure(appContext)
+        AppStrings.init(appContext)
         CloudRemoteConfig.ensure(BuildConfig.DEBUG)
         EventNotifier.trackEvent("app_opened")
         cloud = ElegooCloudClient(appContext)
@@ -367,10 +369,10 @@ class MainActivity : ComponentActivity() {
                             "model_import_access_denied",
                             mapOf("uri_authority" to uri.authority.orEmpty(), "error" to e.javaClass.simpleName),
                         )
-                        vm.showMessage("Couldn't open that file — the source app denied access or it was moved")
+                        vm.showMessage(getString(R.string.sys_couldnt_open_file_access))
                     } else {
                         EventNotifier.trackError("model_load_failed", e, mapOf("uri" to uri.toString()))
-                        vm.showMessage("Couldn't open that file")
+                        vm.showMessage(getString(R.string.sys_couldnt_open_file))
                     }
                 }
             }
@@ -475,7 +477,7 @@ class MainActivity : ComponentActivity() {
                     val name = queryName(this@MainActivity, uri) ?: uri.lastPathSegment.orEmpty()
                     if (!name.endsWith(".stl", ignoreCase = true) && !name.endsWith(".3mf", ignoreCase = true)) {
                         scope.launch {
-                            snackbarHostState.showSnackbar("Only STL and 3MF files are supported")
+                            snackbarHostState.showSnackbar(getString(R.string.sys_only_stl_3mf))
                         }
                         return@rememberLauncherForActivityResult
                     }
@@ -490,10 +492,10 @@ class MainActivity : ComponentActivity() {
                                     "model_import_access_denied",
                                     mapOf("uri_authority" to uri.authority.orEmpty(), "error" to e.javaClass.simpleName),
                                 )
-                                snackbarHostState.showSnackbar("Couldn't read that file — permission denied or file was moved")
+                                snackbarHostState.showSnackbar(getString(R.string.sys_couldnt_read_file_permission))
                             } else {
                                 EventNotifier.trackError("model_import_failed", e, mapOf("uri" to uri.toString()))
-                                snackbarHostState.showSnackbar("Couldn't import that file")
+                                snackbarHostState.showSnackbar(getString(R.string.sys_couldnt_import_file))
                             }
                         }
                     }
@@ -712,24 +714,24 @@ class MainActivity : ComponentActivity() {
             val busy = slicing || screen == Screen.Printing
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { vm.dismissPendingModel() },
-                title = { androidx.compose.material3.Text("Load new model?") },
+                title = { androidx.compose.material3.Text(stringResource(R.string.sys_load_new_model_title)) },
                 text = {
                     androidx.compose.material3.Text(
                         if (busy) {
-                            "A slicing or print job is active. Cancel it and load the new model?"
+                            stringResource(R.string.sys_load_new_model_busy)
                         } else {
-                            "Loading this model will leave the current screen. Continue?"
+                            stringResource(R.string.sys_load_new_model_body)
                         },
                     )
                 },
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = { vm.confirmPendingModel() }) {
-                        androidx.compose.material3.Text(if (busy) "Cancel & load" else "Load")
+                        androidx.compose.material3.Text(stringResource(if (busy) R.string.sys_cancel_and_load else R.string.sys_load))
                     }
                 },
                 dismissButton = {
                     androidx.compose.material3.TextButton(onClick = { vm.dismissPendingModel() }) {
-                        androidx.compose.material3.Text("Keep current")
+                        androidx.compose.material3.Text(stringResource(R.string.sys_keep_current))
                     }
                 },
             )
@@ -740,26 +742,23 @@ class MainActivity : ComponentActivity() {
         discardOnExitModel?.let { model ->
             val name = File(model).name
             val body =
-                (
-                    if (vm.gcodePath != null) {
-                        "$name is sliced but not printed — discarding it loses that g-code."
-                    } else {
-                        "$name is not sliced yet."
-                    }
-                ) +
-                    " You'd have to pick the file again to print it."
+                if (vm.gcodePath != null) {
+                    stringResource(R.string.sys_discard_sliced_body, name)
+                } else {
+                    stringResource(R.string.sys_discard_unsliced_body, name)
+                }
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { vm.dismissDiscardPrompt() },
-                title = { androidx.compose.material3.Text("Discard this model?") },
+                title = { androidx.compose.material3.Text(stringResource(R.string.sys_discard_model_title)) },
                 text = { androidx.compose.material3.Text(body) },
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = { vm.confirmDiscardModel() }) {
-                        androidx.compose.material3.Text("Discard")
+                        androidx.compose.material3.Text(stringResource(R.string.discard))
                     }
                 },
                 dismissButton = {
                     androidx.compose.material3.TextButton(onClick = { vm.dismissDiscardPrompt() }) {
-                        androidx.compose.material3.Text("Keep editing")
+                        androidx.compose.material3.Text(stringResource(R.string.sys_keep_editing))
                     }
                 },
             )
@@ -833,7 +832,7 @@ class MainActivity : ComponentActivity() {
             accessCodePrompt == null
         ) {
             world.yemyat.slicepilot.ui.components.OwnedPrinterDialog(
-                options = OWNED_PRINTER_OPTIONS,
+                options = ownedPrinterOptions(),
                 onAnswer = { vm.answerOwnedPrinter(it) },
                 onSkip = { vm.answerOwnedPrinter("skipped") },
             )
@@ -866,7 +865,7 @@ class MainActivity : ComponentActivity() {
                     showBambuCloudWebSignIn = false
                     showConnect = true
                 },
-                bannerHint = "Sign in to your Bambu Lab account to connect your printers.",
+                bannerHint = stringResource(R.string.sys_bambu_signin_banner),
                 signInMode = true,
             )
         }
@@ -912,9 +911,10 @@ class MainActivity : ComponentActivity() {
         }
 
         // Shown from the root so it also appears over the print screen when a print is rejected.
+        val thePrinterFallback = stringResource(R.string.sys_the_printer)
         accessCodePrompt?.let { printer ->
             AccessCodeDialog(
-                printerName = printer.name.ifBlank { printer.model.ifBlank { "the printer" } },
+                printerName = printer.name.ifBlank { printer.model.ifBlank { thePrinterFallback } },
                 initialCode = vm.storedAccessCode(printer),
                 isMoonraker = printer.protocol == world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER,
                 onDismiss = { vm.dismissAccessCodePrompt() },
@@ -929,7 +929,7 @@ class MainActivity : ComponentActivity() {
                     if (cloudReconnectNeeded) {
                         snackbarHostState.showSnackbar(
                             message = msg,
-                            actionLabel = "Sign in",
+                            actionLabel = getString(R.string.sign_in),
                             duration = androidx.compose.material3.SnackbarDuration.Long,
                         )
                     } else {
@@ -951,8 +951,8 @@ class MainActivity : ComponentActivity() {
             if (updateReadyToInstall && !busy) {
                 val result =
                     snackbarHostState.showSnackbar(
-                        message = "An update is ready to install",
-                        actionLabel = "Restart",
+                        message = getString(R.string.sys_update_ready),
+                        actionLabel = getString(R.string.sys_restart),
                         withDismissAction = true,
                         duration = androidx.compose.material3.SnackbarDuration.Indefinite,
                     )
@@ -1143,16 +1143,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val OWNED_PRINTER_OPTIONS =
+private fun ownedPrinterOptions() =
     listOf(
         world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_CC2, "Elegoo Centauri Carbon 2"),
         world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_CC1, "Elegoo Centauri Carbon"),
         world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_CENTAURI, "Elegoo Centauri 2"),
-        world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_OTHER_ELEGOO, "Another Elegoo printer"),
+        world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_OTHER_ELEGOO, AppStrings.get(R.string.sys_owned_other_elegoo)),
         world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_BAMBU, "Bambu Lab"),
         world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_PRUSA, "Prusa"),
         world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_CREALITY, "Creality"),
         world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_ANYCUBIC, "Anycubic"),
-        world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_OTHER, "Another brand"),
-        world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_NONE, "I don't have one yet"),
+        world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_OTHER, AppStrings.get(R.string.sys_owned_other_brand)),
+        world.yemyat.slicepilot.ui.components.OwnedPrinterOption(world.yemyat.slicepilot.ui.OWNED_NONE, AppStrings.get(R.string.sys_owned_none)),
     )

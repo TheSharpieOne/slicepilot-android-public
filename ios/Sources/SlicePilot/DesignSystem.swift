@@ -765,7 +765,7 @@ public struct BrandWordmark: View {
             // Compose: 8.dp, LanternGold 0.35 ambient + Vermillion 0.35 spot.
             .shadow(color: Color.Vermillion.opacity(0.35), radius: 8)
 
-            Text("SLICEPILOT")
+            Text(verbatim: "SLICEPILOT")
                 .font(.system(size: 15, weight: .black))
                 .tracking(1.2)
                 .foregroundStyle(isDark ? Color.PaperCream : Color.BrandInk)
@@ -871,7 +871,7 @@ public struct DropdownRow<Value: Hashable>: View {
     public var selected: Value?
     public var onSelect: (Value) -> Void
     public var enabled: Bool = true
-    public var placeholder: String = "Not set"
+    public var placeholder: String = String(localized: "Not set")
 
     @Environment(\.appColorScheme) private var colors
 

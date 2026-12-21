@@ -44,6 +44,8 @@ targets:
     sources:
       - path: Sources/SlicePilot
       - path: Assets.xcassets
+      - path: Localization
+        buildPhase: resources
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: GoogleService-Info.plist

@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -338,7 +340,7 @@ class LanPrintMonitorPrusaLink : PrintMonitor {
         ): CloudResult<LanPrintManager.DiscoveredPrinter> =
             withContext(Dispatchers.IO) {
                 val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
-                if (host.isBlank()) return@withContext CloudResult.Err("Enter a printer IP address or hostname")
+                if (host.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
                 val port = explicitPort ?: DEFAULT_PORT
                 val base = if (port == 80) "http://$host" else "http://$host:$port"
                 val client = SharedHttpClient.base.newBuilder()
@@ -354,7 +356,7 @@ class LanPrintMonitorPrusaLink : PrintMonitor {
                 }
                 if (info == null && status == null) {
                     return@withContext CloudResult.Err(
-                        "Couldn't authenticate with PrusaLink at $host:$port. Check the IP address and PrusaLink password/API key.",
+                        AppStrings.get(R.string.lan_prusa_auth_failed, host, port),
                     )
                 }
                 val name = info?.optString("name", "").orEmpty().ifBlank { info?.optString("hostname", "").orEmpty() }
@@ -416,7 +418,7 @@ class LanPrintMonitorPrusaLink : PrintMonitor {
                 val encodedName = URLEncoder.encode(safeName, "UTF-8").replace("+", "%20")
                 val putPath = "/api/v1/files/$encodedStorage/$encodedName"
 
-                onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
+                onStatus(AppStrings.get(R.string.lan_status_uploading_to, printer.name.ifBlank { printer.ip }))
                 val (user, pass) = parseCredential(credential)
                 // Probe /api/v1/status first to obtain a fresh Digest challenge before streaming the file body.
                 var digestHeader: String? = null
@@ -449,15 +451,15 @@ class LanPrintMonitorPrusaLink : PrintMonitor {
                     client.newCall(req).execute().use { resp ->
                         val text = resp.body?.string().orEmpty()
                         if (resp.code == 401 || resp.code == 403) {
-                            return@withContext CloudResult.Err("PrusaLink rejected the password/API key.")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_prusa_rejected))
                         }
                         if (!resp.isSuccessful) {
-                            return@withContext CloudResult.Err("PrusaLink upload failed (HTTP ${resp.code}): ${text.take(120)}")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_upload_http, "PrusaLink", resp.code, text.take(120)))
                         }
                         CloudResult.Ok(Unit)
                     }
                 } catch (e: Exception) {
-                    CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: "upload failed"))
+                    CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: AppStrings.get(R.string.lan_err_upload_failed)))
                 }
             }
     }

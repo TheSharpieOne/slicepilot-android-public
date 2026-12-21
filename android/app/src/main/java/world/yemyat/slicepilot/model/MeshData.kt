@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -49,7 +51,7 @@ class MeshData(
             parts.ifEmpty {
                 listOf(
                     MeshPart(
-                        name = "Model",
+                        name = AppStrings.get(R.string.model),
                         vertexOffset = 0,
                         vertexCount = positions.size / 3,
                         indexOffset = 0,

@@ -11,6 +11,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicReference
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /** One OAuth2 token answer, plus the moment the access token stops being usable. */
 data class PrintablesTokens(
@@ -211,7 +213,7 @@ class PrintablesAuth(
             runCatching { postRaw(TOKEN_URL, passwordForm(clientId, email, password)) }
                 .fold(
                     onSuccess = { (status, body) -> loginResultFrom(status, body, now()) },
-                    onFailure = { PrintablesLogin.Failure(it.message ?: "account.prusa3d.com could not be reached") },
+                    onFailure = { PrintablesLogin.Failure(it.message ?: AppStrings.get(R.string.cl_host_unreachable, "account.prusa3d.com")) },
                 )
         when (result) {
             is PrintablesLogin.Success -> {

@@ -24,6 +24,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import world.yemyat.slicepilot.BuildConfig
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /**
  * Cloud printing via Elegoo's matrix cloud:
@@ -122,9 +124,9 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
         withContext(Dispatchers.IO) {
             try {
                 Log.i(TAG, "print start: printer=${printer.name} file=${gcode.name} size=${gcode.length()}")
-                if (!gcode.exists()) return@withContext CloudResult.Err("Sliced file not found")
-                if (gcode.length() <= 0L) return@withContext CloudResult.Err("Sliced G-code file is empty — please slice again")
-                onStatus("Requesting cloud credentials…")
+                if (!gcode.exists()) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_sliced_file_not_found))
+                if (gcode.length() <= 0L) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_sliced_gcode_empty))
+                onStatus(AppStrings.get(R.string.cl_status_requesting_cloud_credentials))
                 val cred = when (val r = cloud.getAgoraCredential()) {
                     is CloudResult.Ok -> r.value
                     is CloudResult.Err -> return@withContext CloudResult.Err(r.message)
@@ -141,7 +143,7 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
                 val serverName = "${cred.userId.takeLast(6)}_${serial.takeLast(6)}_${md5Hex}.$ext"
                 val originalName = gcode.name
 
-                onStatus("Uploading G-code…")
+                onStatus(AppStrings.get(R.string.cl_status_uploading_gcode))
                 val oss = when (val r = cloud.getOssEntrypoint(serverName, md5B64)) {
                     is CloudResult.Ok -> r.value
                     is CloudResult.Err -> return@withContext CloudResult.Err(r.message)
@@ -153,7 +155,7 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
 
                 val channel = cred.userId + serial
                 client?.let { subscribeChannel(it, channel) }
-                onStatus("Sending to printer…")
+                onStatus(AppStrings.get(R.string.cl_status_sending_to_printer))
 
                 downloadTaskId = serial
                 downloadStatus = 0
@@ -170,14 +172,14 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
                     20_000,
                 )
                 Log.i(TAG, "download(1057) result ok=${dl.ok} msg=${dl.message}")
-                if (!dl.ok) return@withContext CloudResult.Err("Download request failed: ${dl.message}")
+                if (!dl.ok) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_download_request_failed, dl.message))
 
-                onStatus("Printer downloading…")
+                onStatus(AppStrings.get(R.string.cl_status_printer_downloading))
                 val completed = latch.await(180, TimeUnit.SECONDS)
-                if (!completed) return@withContext CloudResult.Err("Printer download timed out")
-                if (downloadStatus != 1) return@withContext CloudResult.Err("Printer download failed (status $downloadStatus)")
+                if (!completed) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_printer_download_timed_out))
+                if (downloadStatus != 1) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_printer_download_failed_status, downloadStatus))
 
-                onStatus("Starting print…")
+                onStatus(AppStrings.get(R.string.cl_status_starting_print))
                 val start = send(
                     channel, 1020,
                     JSONObject()
@@ -187,7 +189,7 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
                     20_000,
                 )
                 Log.i(TAG, "start(1020) result ok=${start.ok} msg=${start.message}")
-                if (!start.ok) return@withContext CloudResult.Err("Start print failed: ${start.message}")
+                if (!start.ok) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_start_print_failed, start.message))
                 CloudResult.Ok(Unit)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -600,23 +602,25 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
 
         internal fun friendlyErrorCode(code: Int): String =
             when (code) {
-                1009 -> "Printer is busy — finish or stop the current job first (code 1009)"
-                1010 -> "Command isn't available in the printer's current state (code 1010)"
-                else -> "printer error code $code"
+                1009 -> AppStrings.get(R.string.cl_printer_busy_code, code)
+                1010 -> AppStrings.get(R.string.cl_command_unavailable_state_code, code)
+                else -> AppStrings.get(R.string.cl_printer_error_code, code)
             }
 
         internal fun friendlyRtmError(raw: String): String =
             if (isPrinterOfflineError(raw)) {
-                "Printer is offline — check that it's powered on and connected to Wi-Fi"
+                AppStrings.get(R.string.cl_printer_offline)
             } else {
                 raw
             }
 
         internal fun isPrinterOfflineError(message: String): Boolean {
             val m = message.lowercase()
+            val friendly = AppStrings.get(R.string.cl_printer_offline)
             return m.contains("channel_receiver_offline") ||
                 m.contains("user now is offline") ||
-                m.contains("printer is offline")
+                m.contains("printer is offline") ||
+                (friendly.isNotEmpty() && message.contains(friendly))
         }
 
         /**
@@ -626,7 +630,9 @@ class CloudPrintManager(private val cloud: ElegooCloudClient) {
          */
         internal fun isNonRetryablePrinterError(message: String): Boolean {
             val m = message.lowercase()
-            return m.contains("code 1009") || m.contains("code 1010") || isPrinterOfflineError(message)
+            return m.contains("code 1009") || m.contains("code 1010") ||
+                message.contains(friendlyErrorCode(1009)) || message.contains(friendlyErrorCode(1010)) ||
+                isPrinterOfflineError(message)
         }
 
         internal fun buildSlotMapJson(slots: List<PrintSlot>): org.json.JSONArray =

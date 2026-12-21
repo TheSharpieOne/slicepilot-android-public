@@ -69,7 +69,7 @@ fun PrinterProfileSelectorRow(
         BrandSectionLabel(label)
         Box(modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
-                value = selected ?: "Not set",
+                value = selected ?: stringResource(R.string.ui_not_set),
                 onValueChange = {},
                 readOnly = true,
                 enabled = enabled,
@@ -77,7 +77,7 @@ fun PrinterProfileSelectorRow(
                 trailingIcon = {
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "Choose $label",
+                        contentDescription = stringResource(R.string.ui_choose_named, label),
                     )
                 },
                 shape = RoundedCornerShape(Radius.md),
@@ -194,7 +194,7 @@ fun PrinterProfilePickerSheet(
                 if (filteredRecommended.isNotEmpty() && filteredRecommended.size < allProfiles.size) {
                     item(key = "hdr_recommended") {
                         BrandSectionLabel(
-                            "For this printer",
+                            stringResource(R.string.for_this_printer),
                             modifier = Modifier.padding(vertical = 6.dp),
                         )
                     }
@@ -209,7 +209,7 @@ fun PrinterProfilePickerSheet(
                         item(key = "hdr_other") {
                             Spacer(Modifier.height(10.dp))
                             BrandSectionLabel(
-                                "All profiles",
+                                stringResource(R.string.all_profiles),
                                 modifier = Modifier.padding(vertical = 6.dp),
                             )
                         }
@@ -231,7 +231,7 @@ fun PrinterProfilePickerSheet(
                 if (filteredRecommended.isEmpty() && filteredOther.isEmpty()) {
                     item(key = "empty") {
                         Text(
-                            "No profiles matching \"$trimmed\"",
+                            stringResource(R.string.ui_no_profiles_matching, trimmed),
                             fontSize = 14.sp,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 24.dp),

@@ -25,13 +25,13 @@ public enum CameraStreamError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidURL(let raw):
-            return "Invalid camera stream URL (\(raw))."
+            return String(localized: "Invalid camera stream URL (\(raw)).")
         case .httpError(let code, let detail):
-            return detail.isEmpty ? "Camera returned HTTP \(code)." : "Camera HTTP \(code): \(detail)"
+            return detail.isEmpty ? String(localized: "Camera returned HTTP \(code).") : String(localized: "Camera HTTP \(code): \(detail)")
         case .unsupportedContentType(let ct):
-            return "Unsupported camera format (\(ct))."
+            return String(localized: "Unsupported camera format (\(ct)).")
         case .eofNoFrames:
-            return "Camera stream closed before sending any frames."
+            return String(localized: "Camera stream closed before sending any frames.")
         case .connectionFailed(let msg):
             return msg
         }
@@ -221,7 +221,7 @@ public enum CameraStreamClient {
                         }
                     }
                     guard isLikelyImageContentType(contentType) else {
-                        continuation.finish(throwing: CameraStreamError.unsupportedContentType(contentType ?? "unknown"))
+                        continuation.finish(throwing: CameraStreamError.unsupportedContentType(contentType ?? String(localized: "unknown")))
                         return
                     }
 
@@ -318,7 +318,7 @@ public enum CameraStreamClient {
                             Int(UInt32(littleEndian: raw.load(as: UInt32.self)))
                         }
                         guard len >= 4 && len <= maxFrameBytes else {
-                            continuation.finish(throwing: CameraStreamError.connectionFailed("Invalid Bambu camera frame length (\(len))."))
+                            continuation.finish(throwing: CameraStreamError.connectionFailed(String(localized: "Invalid Bambu camera frame length (\(len)).")))
                             return
                         }
                         let jpeg = try sock.readExact(len, timeoutSeconds: 15)
@@ -383,7 +383,7 @@ public enum CameraStreamClient {
                         }
                     }
                     guard let http = response as? HTTPURLResponse else {
-                        continuation.finish(throwing: CameraStreamError.connectionFailed("No HTTP response from camera."))
+                        continuation.finish(throwing: CameraStreamError.connectionFailed(String(localized: "No HTTP response from camera.")))
                         return
                     }
                     guard (200...299).contains(http.statusCode) else {
@@ -392,7 +392,7 @@ public enum CameraStreamClient {
                     }
                     let ct = http.value(forHTTPHeaderField: "Content-Type")
                     guard isLikelyImageContentType(ct) else {
-                        continuation.finish(throwing: CameraStreamError.unsupportedContentType(ct ?? "unknown"))
+                        continuation.finish(throwing: CameraStreamError.unsupportedContentType(ct ?? String(localized: "unknown")))
                         return
                     }
 
@@ -498,7 +498,7 @@ public enum CameraStreamClient {
                             }
                         }
                         guard let http = response as? HTTPURLResponse else {
-                            continuation.finish(throwing: CameraStreamError.connectionFailed("No HTTP response from camera."))
+                            continuation.finish(throwing: CameraStreamError.connectionFailed(String(localized: "No HTTP response from camera.")))
                             return
                         }
                         guard (200...299).contains(http.statusCode) else {
@@ -507,7 +507,7 @@ public enum CameraStreamClient {
                         }
                         let ct = http.value(forHTTPHeaderField: "Content-Type")
                         guard isLikelyImageContentType(ct) else {
-                            continuation.finish(throwing: CameraStreamError.unsupportedContentType(ct ?? "unknown"))
+                            continuation.finish(throwing: CameraStreamError.unsupportedContentType(ct ?? String(localized: "unknown")))
                             return
                         }
                         if let lastMod = http.value(forHTTPHeaderField: "Last-Modified")?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -623,7 +623,7 @@ public final class LanBlockingSocket: @unchecked Sendable {
                 guard !done.get() else { return }
                 done.set(true)
                 self?.close()
-                cont.resume(throwing: CameraStreamError.connectionFailed("Connection timed out"))
+                cont.resume(throwing: CameraStreamError.connectionFailed(String(localized: "Connection timed out")))
             }
             timer.resume()
 
@@ -698,9 +698,9 @@ public final class LanBlockingSocket: @unchecked Sendable {
         cond.lock()
         defer { cond.unlock() }
         while buf.isEmpty {
-            if closed { throw CameraStreamError.connectionFailed(failure ?? "closed") }
+            if closed { throw CameraStreamError.connectionFailed(failure ?? String(localized: "closed")) }
             if !cond.wait(until: Date().addingTimeInterval(timeoutSeconds)), buf.isEmpty {
-                throw CameraStreamError.connectionFailed("Read timed out")
+                throw CameraStreamError.connectionFailed(String(localized: "Read timed out"))
             }
         }
         let n = min(maxBytes, buf.count)
@@ -713,10 +713,10 @@ public final class LanBlockingSocket: @unchecked Sendable {
         cond.lock()
         defer { cond.unlock() }
         while buf.count < count {
-            if closed { throw CameraStreamError.connectionFailed(failure ?? "closed") }
+            if closed { throw CameraStreamError.connectionFailed(failure ?? String(localized: "closed")) }
             let before = buf.count
             if !cond.wait(until: Date().addingTimeInterval(timeoutSeconds)), buf.count == before {
-                throw CameraStreamError.connectionFailed("Read timed out")
+                throw CameraStreamError.connectionFailed(String(localized: "Read timed out"))
             }
         }
         let d = Data(buf.prefix(count))
@@ -732,7 +732,7 @@ public final class LanBlockingSocket: @unchecked Sendable {
             sem.signal()
         })
         if sem.wait(timeout: .now() + 30) == .timedOut {
-            throw CameraStreamError.connectionFailed("Write timed out")
+            throw CameraStreamError.connectionFailed(String(localized: "Write timed out"))
         }
         if let e = errBox.get() {
             throw CameraStreamError.connectionFailed("\(e)")

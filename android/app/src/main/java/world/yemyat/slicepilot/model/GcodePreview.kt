@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
@@ -115,7 +117,11 @@ class GcodeStats(
             val h = s / 3600
             val m = (s % 3600) / 60
             val sec = s % 60
-            return if (h > 0) "${h}h ${m}m ${sec}s" else if (m > 0) "${m}m ${sec}s" else "${sec}s"
+            return when {
+                h > 0 -> world.yemyat.slicepilot.AppStrings.get(world.yemyat.slicepilot.R.string.ui_duration_h_m_s, h, m, sec)
+                m > 0 -> world.yemyat.slicepilot.AppStrings.get(world.yemyat.slicepilot.R.string.ui_duration_m_s, m, sec)
+                else -> world.yemyat.slicepilot.AppStrings.get(world.yemyat.slicepilot.R.string.ui_duration_s, sec)
+            }
         }
 }
 
@@ -926,17 +932,17 @@ object GcodePreviewParser {
 
     fun lineTypeLabel(part: GcodePart): String =
         when (part) {
-            GcodePart.PERIMETER -> "Outer wall"
-            GcodePart.INNER_WALL -> "Inner wall"
-            GcodePart.OVERHANG -> "Overhang"
-            GcodePart.BRIDGE -> "Bridge"
-            GcodePart.INFILL -> "Infill"
-            GcodePart.TOP_SHELL -> "Top"
-            GcodePart.BOTTOM_SHELL -> "Bottom"
-            GcodePart.SUPPORT -> "Support"
-            GcodePart.SUPPORT_INTERFACE -> "Interface"
-            GcodePart.TRAVEL -> "Travel"
-            GcodePart.OTHER -> "Other"
+            GcodePart.PERIMETER -> AppStrings.get(R.string.sys_line_outer_wall)
+            GcodePart.INNER_WALL -> AppStrings.get(R.string.sys_line_inner_wall)
+            GcodePart.OVERHANG -> AppStrings.get(R.string.sys_line_overhang)
+            GcodePart.BRIDGE -> AppStrings.get(R.string.sys_line_bridge)
+            GcodePart.INFILL -> AppStrings.get(R.string.sys_line_infill)
+            GcodePart.TOP_SHELL -> AppStrings.get(R.string.sys_line_top)
+            GcodePart.BOTTOM_SHELL -> AppStrings.get(R.string.sys_line_bottom)
+            GcodePart.SUPPORT -> AppStrings.get(R.string.support)
+            GcodePart.SUPPORT_INTERFACE -> AppStrings.get(R.string.sys_line_interface)
+            GcodePart.TRAVEL -> AppStrings.get(R.string.travel)
+            GcodePart.OTHER -> AppStrings.get(R.string.sys_line_other)
         }
 
     /**

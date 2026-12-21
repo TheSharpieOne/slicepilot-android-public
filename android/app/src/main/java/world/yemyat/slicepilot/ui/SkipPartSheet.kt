@@ -54,6 +54,7 @@ import world.yemyat.slicepilot.ui.theme.BrandCyan
 import world.yemyat.slicepilot.ui.theme.BrandSectionLabel
 import world.yemyat.slicepilot.ui.theme.LanternGold
 import world.yemyat.slicepilot.ui.theme.Radius
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import world.yemyat.slicepilot.R
 
@@ -79,10 +80,7 @@ fun SkipPartSheet(
             onDismissRequest = { pendingSkip = null },
             title = { Text(stringResource(R.string.skip_this_part)) },
             text = {
-                Text(
-                    "The printer will stop printing \"${target.name}\" and continue with the remaining parts. " +
-                        "A skipped part cannot be resumed during this print.",
-                )
+                Text(stringResource(R.string.ps_skip_part_confirm, target.name))
             },
             confirmButton = {
                 TextButton(
@@ -128,7 +126,7 @@ fun SkipPartSheet(
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.skip_a_part), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "$remainingCount of ${status.objects.size} parts active",
+                        pluralStringResource(R.plurals.ps_parts_active, status.objects.size, remainingCount, status.objects.size),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -143,7 +141,7 @@ fun SkipPartSheet(
 
             val hasGeometry = status.objects.any { it.polygon.isNotEmpty() || it.center != null }
             if (hasGeometry) {
-                BrandSectionLabel("Build plate map")
+                BrandSectionLabel(stringResource(R.string.ps_build_plate_map))
                 ExcludeObjectBedMap(
                     objects = status.objects,
                     excluded = status.excludedObjects,
@@ -155,7 +153,7 @@ fun SkipPartSheet(
                 )
             }
 
-            BrandSectionLabel("Parts")
+            BrandSectionLabel(stringResource(R.string.parts))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 status.objects.forEachIndexed { idx, obj ->
                     val isExcluded = obj.name in status.excludedObjects
@@ -229,11 +227,11 @@ fun SkipPartSheet(
                                 )
                                 val subtitle =
                                     when {
-                                        isExcluded -> "Skipped"
-                                        isCurrent -> "Printing now"
+                                        isExcluded -> stringResource(R.string.skipped)
+                                        isCurrent -> stringResource(R.string.printing_now)
                                         obj.center != null ->
                                             "X ${obj.center.first.toInt()} mm · Y ${obj.center.second.toInt()} mm"
-                                        else -> "Active"
+                                        else -> stringResource(R.string.ps_active)
                                     }
                                 Text(
                                     subtitle,

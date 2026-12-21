@@ -409,7 +409,7 @@ fun SlicePreviewScreen(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
-                        "Back to ${vm.previewReturnTo.backLabel}",
+                        backToLabel(vm.previewReturnTo),
                     )
                 }
                 FilledIconButton(
@@ -426,7 +426,7 @@ fun SlicePreviewScreen(
                 ) {
                     Icon(
                         if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                        if (fullscreen) "Exit fullscreen" else "Fullscreen",
+                        stringResource(if (fullscreen) R.string.ui_exit_fullscreen else R.string.ui_fullscreen),
                     )
                 }
 
@@ -483,7 +483,7 @@ fun SlicePreviewScreen(
                                 val supportsHidden =
                                     GcodePart.SUPPORT in hiddenParts && GcodePart.SUPPORT_INTERFACE in hiddenParts
                                 PreviewFilterChip(
-                                    label = if (supportsHidden) "Supports hidden" else "Supports",
+                                    label = stringResource(if (supportsHidden) R.string.ui_supports_hidden else R.string.supports),
                                     dotColor = Color(0.18f, 0.72f, 0.35f),
                                     hidden = supportsHidden,
                                     onClick = {
@@ -580,10 +580,10 @@ fun SlicePreviewScreen(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                StatCell("Time", s.estimatedTimeLabel ?: "—")
-                                StatCell("Filament", s.filamentGrams?.let { String.format("%.1f g", it) } ?: "—")
-                                StatCell("Length", s.filamentMm?.let { String.format("%.1f m", it / 1000f) } ?: "—")
-                                StatCell("Layers", (s.layerCount ?: total).toString())
+                                StatCell(stringResource(R.string.ui_time), s.estimatedTimeLabel ?: "—")
+                                StatCell(stringResource(R.string.filament), s.filamentGrams?.let { String.format("%.1f g", it) } ?: "—")
+                                StatCell(stringResource(R.string.ui_length), s.filamentMm?.let { String.format("%.1f m", it / 1000f) } ?: "—")
+                                StatCell(stringResource(R.string.layers), (s.layerCount ?: total).toString())
                             }
                             Spacer(Modifier.height(2.dp))
                         }
@@ -638,7 +638,7 @@ fun SlicePreviewScreen(
                                     " · ${String.format("%.2f", it)} mm"
                                 }.orEmpty()
                             Text(
-                                "Layer $currentLayer of $total$zLabel",
+                                stringResource(R.string.ui_layer_of, currentLayer, total, zLabel),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,
                                 style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
@@ -731,7 +731,7 @@ fun SlicePreviewScreen(
                             ) {
                                 BrandIconButton(
                                     icon = if (playingNozzle) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (playingNozzle) "Pause nozzle path" else "Play nozzle path",
+                                    contentDescription = stringResource(if (playingNozzle) R.string.ui_pause_nozzle_path else R.string.ui_play_nozzle_path),
                                     onClick = { playingNozzle = !playingNozzle },
                                     size = 34.dp,
                                     role = ButtonRole.Secondary,
@@ -786,7 +786,7 @@ fun SlicePreviewScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        if (bedLeveling) "Probe bed before printing (~3 min)" else "Skip · use saved bed mesh",
+                                        stringResource(if (bedLeveling) R.string.ui_probe_bed_before_printing else R.string.ui_skip_use_saved_mesh),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -820,7 +820,10 @@ fun SlicePreviewScreen(
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Text(
-                                            "Bambu Authorization Control is active on ${selectedPrinter?.name.orEmpty().ifBlank { "this printer" }} — cloud printing may be rejected unless LAN-Only Developer Mode is enabled.",
+                                            stringResource(
+                                                R.string.ui_bambu_auth_control_active,
+                                                selectedPrinter?.name.orEmpty().ifBlank { stringResource(R.string.ui_this_printer) },
+                                            ),
                                             fontSize = 11.sp,
                                             lineHeight = 14.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1149,7 +1152,7 @@ private fun GcodeSafetyBanner(
                 }
                 if (warnings.size > 1) {
                     Text(
-                        if (expanded) "Hide" else "+${warnings.size - 1}",
+                        if (expanded) stringResource(R.string.ui_hide) else "+${warnings.size - 1}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
@@ -1202,7 +1205,22 @@ fun FullscreenViewer(
                 ),
             modifier = Modifier.align(Alignment.TopEnd).padding(24.dp),
         ) {
-            Icon(Icons.Filled.Close, "Close")
+            Icon(Icons.Filled.Close, stringResource(R.string.close))
         }
     }
+}
+
+/** Accessibility label of the preview's back arrow: where it returns to. */
+@Composable
+private fun backToLabel(target: Screen): String {
+    val name =
+        when (target) {
+            Screen.Library -> R.string.files
+            Screen.Printer -> R.string.printer
+            Screen.PrintSetup -> R.string.print_setup
+            Screen.Slice -> R.string.slice
+            Screen.Home -> R.string.home
+            else -> null
+        }
+    return if (name == null) stringResource(R.string.back) else stringResource(R.string.ui_back_to, stringResource(name))
 }

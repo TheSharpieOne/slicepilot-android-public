@@ -39,8 +39,10 @@ struct FlushMatrixEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.md) {
                     Text(
-                        "mm³ purged when changing from a row colour to a column colour. Tap a value to change it."
-                            + (vm.config.flushMultiplier.map { " The \(flushMultiplierLabel($0)) multiplier applies on top." } ?? "")
+                        String(localized: "mm³ purged when changing from a row colour to a column colour. Tap a value to change it.")
+                            + (vm.config.flushMultiplier.map {
+                                " " + String(localized: "The \(flushMultiplierLabel($0)) multiplier applies on top.")
+                            } ?? "")
                     )
                     .styled(Typography.bodySmall)
                     .foregroundStyle(colors.onSurfaceVariant)
@@ -160,7 +162,11 @@ struct FlushMatrixEditor: View {
                     )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Tool \(r + 1) to tool \(c + 1), \(override ?? computed) cubic millimetres\(override != nil ? ", edited" : "")")
+            .accessibilityLabel(
+                override != nil
+                    ? "Tool \(r + 1) to tool \(c + 1), \(override ?? computed) cubic millimetres, edited"
+                    : "Tool \(r + 1) to tool \(c + 1), \(computed) cubic millimetres"
+            )
         }
     }
 

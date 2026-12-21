@@ -1031,7 +1031,7 @@ bool parse_3mf(const std::string &path, int target, Preview &out, std::string &e
             const auto oit = name_fit->second.objects.find(it.objectid);
             if (oit != name_fit->second.objects.end()) part.name = oit->second.name;
         }
-        if (part.name.empty()) part.name = "Part " + std::to_string(i + 1);
+        // An unnamed part stays empty: MeshPart.fromRows names it with the localized "Part N".
         out.parts.push_back(std::move(part));
         prog(82 + (int) (10.0 * (i + 1) / items.size()));
     }

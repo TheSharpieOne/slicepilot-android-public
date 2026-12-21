@@ -19,6 +19,8 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /**
  * Cloud printing to Bambu Lab printers through Bambu Cloud REST + S3 storage:
@@ -59,18 +61,18 @@ class BambuCloudPrintManager(
     ): CloudResult<String> =
         withContext(Dispatchers.IO) {
             if (!gcode.exists() || gcode.length() <= 0L) {
-                return@withContext CloudResult.Err("Sliced file not found or empty — please slice again")
+                return@withContext CloudResult.Err(AppStrings.get(R.string.cl_bambu_sliced_file_missing))
             }
             val token = cloud.accessToken
             if (token.isBlank()) {
-                return@withContext CloudResult.Err("Sign in to Bambu Lab Cloud to print on ${printer.name}")
+                return@withContext CloudResult.Err(AppStrings.get(R.string.cl_bambu_sign_in_to_print_on, printer.name))
             }
             val uid = cloud.resolveUidAndProfile()
             val api = cloud.apiHost
 
             val baseName = sanitizeBaseName(gcode.name)
 
-            onStatus("Preparing 3MF package…")
+            onStatus(AppStrings.get(R.string.cl_bambu_status_preparing_3mf))
             val packed =
                 try {
                     prepareBambuPackages(
@@ -84,14 +86,14 @@ class BambuCloudPrintManager(
                         filamentInfo = filamentInfo,
                     )
                 } catch (e: Exception) {
-                    return@withContext CloudResult.Err("Failed to package 3MF: ${e.message ?: e.javaClass.simpleName}")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.cl_bambu_package_3mf_failed, e.message ?: e.javaClass.simpleName))
                 }
 
             try {
                 val md5Upper = md5HexUpper(packed.main3mf)
 
                 // [A] Create cloud project
-                onStatus("Creating Bambu Cloud project…")
+                onStatus(AppStrings.get(R.string.cl_bambu_status_creating_project))
                 val project =
                     when (val r = createProject(api, token, uid, baseName)) {
                         is CloudResult.Ok -> r.value
@@ -99,7 +101,7 @@ class BambuCloudPrintManager(
                     }
 
                 // [B] Upload lightweight config 3MF to S3 (SigV2: omit Content-Type)
-                onStatus("Uploading project metadata…")
+                onStatus(AppStrings.get(R.string.cl_bambu_status_uploading_metadata))
                 when (val r = s3PutFile(project.uploadUrl, packed.config3mf)) {
                     is CloudResult.Ok -> {}
                     is CloudResult.Err -> return@withContext r
@@ -118,7 +120,7 @@ class BambuCloudPrintManager(
                 }
 
                 // [G] Request presigned S3 URL for full sliced 3MF
-                onStatus("Uploading sliced file to Bambu Cloud…")
+                onStatus(AppStrings.get(R.string.cl_bambu_status_uploading_file))
                 val modelSlot = "${project.modelId}_${project.profileId}_1.3mf"
                 val mainS3Url =
                     when (val r = getUploadUrl(api, token, uid, modelSlot)) {
@@ -133,7 +135,7 @@ class BambuCloudPrintManager(
                 }
 
                 // [I] Register uploaded S3 URL + MD5 on the project
-                onStatus("Registering print job…")
+                onStatus(AppStrings.get(R.string.cl_bambu_status_registering_job))
                 when (
                     val r =
                         patchProject(
@@ -152,7 +154,7 @@ class BambuCloudPrintManager(
                 }
 
                 // [J] Dispatch cloud print task (`POST /v1/user-service/my/task`)
-                onStatus("Starting print on ${printer.name}…")
+                onStatus(AppStrings.get(R.string.cl_bambu_status_starting_print_on, printer.name))
                 val taskBody =
                     buildTaskBody(
                         deviceId = printer.id,
@@ -167,7 +169,7 @@ class BambuCloudPrintManager(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Bambu cloud print failed", e)
-                CloudResult.Err(e.message ?: "Bambu Cloud print failed")
+                CloudResult.Err(e.message ?: AppStrings.get(R.string.cl_bambu_print_failed))
             } finally {
                 if (packed.deleteMain) runCatching { packed.main3mf.delete() }
                 if (packed.deleteConfig) runCatching { packed.config3mf.delete() }
@@ -200,7 +202,7 @@ class BambuCloudPrintManager(
             val text = resp.body?.string().orEmpty()
             if (resp.code !in 200..299) {
                 return@use CloudResult.Err(
-                    BambuCloudClient.extractErrorMessage(text, "Could not create Bambu Cloud project (HTTP ${resp.code})"),
+                    BambuCloudClient.extractErrorMessage(text, AppStrings.get(R.string.cl_bambu_create_project_failed_http, resp.code)),
                 )
             }
             val j = JSONObject(text)
@@ -210,7 +212,7 @@ class BambuCloudPrintManager(
             val url = j.optString("upload_url", "").trim()
             val ticket = j.optString("upload_ticket", "").trim()
             if (pid.isBlank() || url.isBlank()) {
-                return@use CloudResult.Err("Bambu Cloud did not return an upload URL for this project.")
+                return@use CloudResult.Err(AppStrings.get(R.string.cl_bambu_no_project_upload_url))
             }
             CloudResult.Ok(ProjectInfo(pid, mid, prof, url, ticket))
         }
@@ -245,7 +247,7 @@ class BambuCloudPrintManager(
                 CloudResult.Ok(Unit)
             } else {
                 val errBody = resp.body?.string().orEmpty().take(200)
-                CloudResult.Err("Bambu Cloud upload failed (HTTP ${resp.code})${if (errBody.isNotBlank()) ": $errBody" else ""}")
+                CloudResult.Err(AppStrings.get(R.string.cl_bambu_upload_failed_http, resp.code) + if (errBody.isNotBlank()) ": $errBody" else "")
             }
         }
     }
@@ -278,7 +280,7 @@ class BambuCloudPrintManager(
             } else {
                 val text = resp.body?.string().orEmpty()
                 CloudResult.Err(
-                    BambuCloudClient.extractErrorMessage(text, "Bambu upload notification failed (HTTP ${resp.code})"),
+                    BambuCloudClient.extractErrorMessage(text, AppStrings.get(R.string.cl_bambu_upload_notification_failed_http, resp.code)),
                 )
             }
         }
@@ -308,12 +310,12 @@ class BambuCloudPrintManager(
                 val msg = runCatching { JSONObject(text).optString("message", "") }.getOrDefault("")
                 if (msg.equals("success", ignoreCase = true)) return CloudResult.Ok(Unit)
                 if (!msg.equals("running", ignoreCase = true) && msg.isNotBlank()) {
-                    return CloudResult.Err("Bambu Cloud upload processing failed: $msg")
+                    return CloudResult.Err(AppStrings.get(R.string.cl_bambu_upload_processing_failed, msg))
                 }
             }
             delay(500L)
         }
-        return CloudResult.Err("Timed out waiting for Bambu Cloud to process the uploaded file.")
+        return CloudResult.Err(AppStrings.get(R.string.cl_bambu_upload_processing_timeout))
     }
 
     private fun getUploadUrl(
@@ -334,14 +336,14 @@ class BambuCloudPrintManager(
             val text = resp.body?.string().orEmpty()
             if (resp.code !in 200..299) {
                 return@use CloudResult.Err(
-                    BambuCloudClient.extractErrorMessage(text, "Could not request Bambu upload slot (HTTP ${resp.code})"),
+                    BambuCloudClient.extractErrorMessage(text, AppStrings.get(R.string.cl_bambu_upload_slot_failed_http, resp.code)),
                 )
             }
             val j = JSONObject(text)
             val urls = j.optJSONArray("urls")
             val first = urls?.optJSONObject(0)?.optString("url", "").orEmpty()
             if (first.isBlank()) {
-                return@use CloudResult.Err("Bambu Cloud did not return a file upload URL.")
+                return@use CloudResult.Err(AppStrings.get(R.string.cl_bambu_no_file_upload_url))
             }
             CloudResult.Ok(first)
         }
@@ -382,7 +384,7 @@ class BambuCloudPrintManager(
             } else {
                 val text = resp.body?.string().orEmpty()
                 CloudResult.Err(
-                    BambuCloudClient.extractErrorMessage(text, "Failed to register print file (HTTP ${resp.code})"),
+                    BambuCloudClient.extractErrorMessage(text, AppStrings.get(R.string.cl_bambu_register_file_failed_http, resp.code)),
                 )
             }
         }
@@ -405,12 +407,12 @@ class BambuCloudPrintManager(
             val text = resp.body?.string().orEmpty()
             if (resp.code == 403) {
                 return@use CloudResult.Err(
-                    "Bambu Cloud rejected the remote print start (HTTP 403). Newer Bambu firmware with Authorization Control requires Bambu Connect or LAN-Only Developer Mode.",
+                    AppStrings.get(R.string.cl_bambu_start_rejected_auth_control),
                 )
             }
             if (resp.code !in 200..299) {
                 return@use CloudResult.Err(
-                    BambuCloudClient.extractErrorMessage(text, "Bambu Cloud could not start the print (HTTP ${resp.code})"),
+                    BambuCloudClient.extractErrorMessage(text, AppStrings.get(R.string.cl_bambu_start_failed_http, resp.code)),
                 )
             }
             val taskId =

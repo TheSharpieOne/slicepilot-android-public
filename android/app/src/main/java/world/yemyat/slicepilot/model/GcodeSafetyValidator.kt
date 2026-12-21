@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import kotlin.math.roundToInt
 
 enum class GcodeSafetySeverity {
@@ -38,8 +40,8 @@ object GcodeSafetyValidator {
             out.add(
                 GcodeSafetyWarning(
                     severity = GcodeSafetySeverity.CRITICAL,
-                    title = "No printable layers found",
-                    detail = "This G-code contains no extruded toolpaths.",
+                    title = AppStrings.get(R.string.sys_safety_no_layers_title),
+                    detail = AppStrings.get(R.string.sys_safety_no_layers_detail),
                 ),
             )
             return out
@@ -54,13 +56,33 @@ object GcodeSafetyValidator {
             if (outX || outY) {
                 val axes =
                     buildList {
-                        if (outX) add("X ${preview.minX.roundToInt()}..${preview.maxX.roundToInt()} mm (bed 0..${bedWidthMm.roundToInt()})")
-                        if (outY) add("Y ${preview.minY.roundToInt()}..${preview.maxY.roundToInt()} mm (bed 0..${bedDepthMm.roundToInt()})")
+                        if (outX) {
+                            add(
+                                AppStrings.get(
+                                    R.string.sys_safety_axis_out,
+                                    "X",
+                                    preview.minX.roundToInt(),
+                                    preview.maxX.roundToInt(),
+                                    bedWidthMm.roundToInt(),
+                                ),
+                            )
+                        }
+                        if (outY) {
+                            add(
+                                AppStrings.get(
+                                    R.string.sys_safety_axis_out,
+                                    "Y",
+                                    preview.minY.roundToInt(),
+                                    preview.maxY.roundToInt(),
+                                    bedDepthMm.roundToInt(),
+                                ),
+                            )
+                        }
                     }.joinToString(", ")
                 out.add(
                     GcodeSafetyWarning(
                         severity = GcodeSafetySeverity.CRITICAL,
-                        title = "Exceeds build plate",
+                        title = AppStrings.get(R.string.sys_safety_exceeds_plate_title),
                         detail = axes,
                     ),
                 )
@@ -70,8 +92,13 @@ object GcodeSafetyValidator {
             out.add(
                 GcodeSafetyWarning(
                     severity = GcodeSafetySeverity.CRITICAL,
-                    title = "Exceeds max print height",
-                    detail = "Top layer reaches ${String.format("%.1f", preview.maxZ)} mm (limit ${bedHeightMm.roundToInt()} mm).",
+                    title = AppStrings.get(R.string.sys_safety_exceeds_height_title),
+                    detail =
+                        AppStrings.get(
+                            R.string.sys_safety_exceeds_height_detail,
+                            String.format("%.1f", preview.maxZ),
+                            bedHeightMm.roundToInt(),
+                        ),
                 ),
             )
         }
@@ -83,16 +110,21 @@ object GcodeSafetyValidator {
                 out.add(
                     GcodeSafetyWarning(
                         severity = GcodeSafetySeverity.CRITICAL,
-                        title = "Nozzle temperature too high",
-                        detail = "Commands ${nozzleMax.roundToInt()}°C (safe limit ${maxNozzleTempC.roundToInt()}°C).",
+                        title = AppStrings.get(R.string.sys_safety_nozzle_high_title),
+                        detail =
+                            AppStrings.get(
+                                R.string.sys_safety_temp_over_detail,
+                                nozzleMax.roundToInt(),
+                                maxNozzleTempC.roundToInt(),
+                            ),
                     ),
                 )
             } else if (nozzleMax < MIN_PLAUSIBLE_NOZZLE_C) {
                 out.add(
                     GcodeSafetyWarning(
                         severity = GcodeSafetySeverity.WARNING,
-                        title = "Unusually low nozzle temperature",
-                        detail = "Highest nozzle target is ${nozzleMax.roundToInt()}°C.",
+                        title = AppStrings.get(R.string.sys_safety_nozzle_low_title),
+                        detail = AppStrings.get(R.string.sys_safety_nozzle_low_detail, nozzleMax.roundToInt()),
                     ),
                 )
             }
@@ -100,8 +132,8 @@ object GcodeSafetyValidator {
             out.add(
                 GcodeSafetyWarning(
                     severity = GcodeSafetySeverity.WARNING,
-                    title = "No nozzle heating command found",
-                    detail = "No M104/M109 target detected; confirm your printer heats automatically.",
+                    title = AppStrings.get(R.string.sys_safety_no_heat_title),
+                    detail = AppStrings.get(R.string.sys_safety_no_heat_detail),
                 ),
             )
         }
@@ -111,8 +143,8 @@ object GcodeSafetyValidator {
             out.add(
                 GcodeSafetyWarning(
                     severity = GcodeSafetySeverity.CRITICAL,
-                    title = "Bed temperature too high",
-                    detail = "Commands ${bedMax.roundToInt()}°C (safe limit ${maxBedTempC.roundToInt()}°C).",
+                    title = AppStrings.get(R.string.sys_safety_bed_high_title),
+                    detail = AppStrings.get(R.string.sys_safety_temp_over_detail, bedMax.roundToInt(), maxBedTempC.roundToInt()),
                 ),
             )
         }
@@ -121,8 +153,13 @@ object GcodeSafetyValidator {
             out.add(
                 GcodeSafetyWarning(
                     severity = GcodeSafetySeverity.WARNING,
-                    title = "Skipped malformed coordinates",
-                    detail = "${metrics.malformedCoordCount} invalid coordinate token(s) were ignored during preview.",
+                    title = AppStrings.get(R.string.sys_safety_malformed_title),
+                    detail =
+                        AppStrings.plural(
+                            R.plurals.sys_safety_malformed_detail,
+                            metrics.malformedCoordCount,
+                            metrics.malformedCoordCount,
+                        ),
                 ),
             )
         }

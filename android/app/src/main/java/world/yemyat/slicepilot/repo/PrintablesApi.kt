@@ -6,6 +6,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /** Printables.com GraphQL API (unofficial, used by the site's own frontend). */
 internal object PrintablesApi {
@@ -159,7 +161,7 @@ internal object PrintablesApi {
             if (text.isEmpty() && pics.isEmpty()) return null
             return ModelComment(
                 id = id,
-                author = author?.optString("publicUsername", "").orEmpty().takeIf { it.isNotBlank() } ?: "Unknown",
+                author = author?.optString("publicUsername", "").orEmpty().takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.cl_unknown_author),
                 avatarUrl = mediaUrl(author?.optString("avatarFilePath")),
                 createdAt = o.optString("created", "").takeIf { it.isNotBlank() },
                 text = text,
@@ -225,7 +227,7 @@ internal object PrintablesApi {
                 ModelListing(
                     source = ModelSource.PRINTABLES.id,
                     id = o.getString("id"),
-                    name = o.optString("name", "Untitled"),
+                    name = o.optString("name", AppStrings.get(R.string.cl_untitled_model)),
                     author = o.optJSONObject("user")?.optString("publicUsername", "")?.takeIf { it.isNotBlank() },
                     thumbnailUrl = image,
                     downloads = if (o.has("downloadCount")) o.optInt("downloadCount") else null,
@@ -332,7 +334,7 @@ internal object PrintablesApi {
                     ?.optJSONObject(0)
                     ?.optJSONArray("messages")
                     ?.optString(0)
-            throw IOException(msg?.takeIf { it.isNotBlank() } ?: "Printables has no download link for this file.")
+            throw IOException(msg?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.cl_printables_no_download_link))
         }
         return link
     }

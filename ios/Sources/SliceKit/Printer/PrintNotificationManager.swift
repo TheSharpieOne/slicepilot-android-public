@@ -87,17 +87,17 @@ public final class PrintNotificationManager {
 
         let pauseAction = UNNotificationAction(
             identifier: PrintNotificationAction.pause.rawValue,
-            title: "Pause",
+            title: String(localized: "Pause"),
             options: []
         )
         let resumeAction = UNNotificationAction(
             identifier: PrintNotificationAction.resume.rawValue,
-            title: "Resume",
+            title: String(localized: "Resume"),
             options: []
         )
         let stopAction = UNNotificationAction(
             identifier: PrintNotificationAction.stop.rawValue,
-            title: "Stop",
+            title: String(localized: "Stop"),
             options: [.destructive]
         )
 
@@ -156,21 +156,21 @@ public final class PrintNotificationManager {
 
         if state.isTerminal {
             let text: String = switch state {
-            case .completed: "Print completed"
-            case .stopped: "Print stopped"
-            default: "Printer reported an error"
+            case .completed: String(localized: "Print completed")
+            case .stopped: String(localized: "Print stopped")
+            default: String(localized: "Printer reported an error")
             }
             reset(clearDelivered: true)
-            postResult(title: "Printing on \(printerName)", body: text)
+            postResult(title: String(localized: "Printing on \(printerName)"), body: text)
             return
         }
 
         if state == .idle {
             guard status.live else { return }
             if sawActiveState {
-                let text = (lastActiveState == .stopping) ? "Print stopped" : "Print completed"
+                let text = (lastActiveState == .stopping) ? String(localized: "Print stopped") : String(localized: "Print completed")
                 reset(clearDelivered: true)
-                postResult(title: "Printing on \(printerName)", body: text)
+                postResult(title: String(localized: "Printing on \(printerName)"), body: text)
             } else if !justStarted || Date().timeIntervalSince(startedAt) >= Self.graceSeconds {
                 reset(clearDelivered: true)
             }
@@ -203,7 +203,7 @@ public final class PrintNotificationManager {
 
     private func postProgress(printerName: String, status: PrintStatus) {
         let content = UNMutableNotificationContent()
-        content.title = "Printing on \(printerName)"
+        content.title = String(localized: "Printing on \(printerName)")
         content.body = formatBody(status)
         content.categoryIdentifier = status.state.isPaused ? Self.pausedCategoryId : Self.activeCategoryId
         content.interruptionLevel = .passive
@@ -234,16 +234,16 @@ public final class PrintNotificationManager {
     private func formatBody(_ st: PrintStatus) -> String {
         var parts: [String] = []
         if st.state.isPaused {
-            parts.append("Paused")
+            parts.append(String(localized: "Paused"))
         }
         parts.append("\(st.progress)%")
         if st.totalLayer > 0 {
-            parts.append("Layer \(st.currentLayer)/\(st.totalLayer)")
+            parts.append(String(localized: "Layer \(st.currentLayer)/\(st.totalLayer)"))
         }
         if let rem = st.remainingSec, rem > 0 {
             let h = rem / 3600
             let m = (rem % 3600) / 60
-            parts.append(h > 0 ? "\(h)h \(m)m left" : "\(max(1, m))m left")
+            parts.append(h > 0 ? String(localized: "\(h)h \(m)m left") : String(localized: "\(max(1, m))m left"))
         }
         return parts.joined(separator: " · ")
     }

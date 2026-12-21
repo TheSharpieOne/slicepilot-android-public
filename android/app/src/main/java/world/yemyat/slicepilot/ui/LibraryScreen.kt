@@ -205,7 +205,16 @@ private fun SegmentedShelf(
 ) {
     val shelves = LibraryTab.values().toList()
     SegmentedControl(
-        options = shelves.map { "${it.label} · ${counts[it] ?: 0}" },
+        options =
+            shelves.map {
+                val label =
+                    when (it) {
+                        LibraryTab.MODELS -> stringResource(R.string.br_shelf_models)
+                        LibraryTab.GCODE -> stringResource(R.string.br_shelf_gcode)
+                        LibraryTab.PHOTOS -> stringResource(R.string.br_shelf_photos)
+                    }
+                "$label · ${counts[it] ?: 0}"
+            },
         selectedIndex = shelves.indexOf(selected),
         onSelect = { onSelect(shelves[it]) },
     )
@@ -228,7 +237,7 @@ private fun SavedModels(
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
             title = { Text(stringResource(R.string.remove_from_my_models)) },
-            text = { Text("\"${removing.name}\" will be deleted from the app.") },
+            text = { Text(stringResource(R.string.ui_photo_delete_app, removing.name)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = null
@@ -245,8 +254,8 @@ private fun SavedModels(
         EmptyShelf(
             icon = Icons.Filled.CollectionsBookmark,
             title = stringResource(R.string.nothing_kept_yet),
-            body = "Star a model's download button in the feed to save it here.",
-            action = "Find models" to onFindModels,
+            body = stringResource(R.string.br_star_to_save),
+            action = stringResource(R.string.br_find_models) to onFindModels,
             compact = compact,
         )
     } else if (columns > 1) {
@@ -294,7 +303,7 @@ private fun ModelRow(
         title = entry.name,
         detail =
             if (missing) {
-                "File missing — download it again"
+                stringResource(R.string.br_file_missing_redownload)
             } else {
                 "${entry.source.replaceFirstChar { it.uppercase() }} · " +
                     "${fileSize(entry.sizeBytes)} · ${fileDate(entry.addedAt)}"
@@ -407,8 +416,7 @@ private fun SlicedGcode(
             title = { Text(stringResource(R.string.delete_this_g_code)) },
             text = {
                 Text(
-                    "Sliced from \"${pending.modelName}\" " +
-                        "${fileDate(pending.slicedAt)} — it cannot be printed after this.",
+                    stringResource(R.string.br_sliced_from_confirm, pending.modelName, fileDate(pending.slicedAt)),
                 )
             },
             confirmButton = {
@@ -427,8 +435,8 @@ private fun SlicedGcode(
         EmptyShelf(
             icon = Icons.Filled.Print,
             title = stringResource(R.string.nothing_sliced_yet),
-            body = "Slice a model and its g-code is filed here until it prints.",
-            action = "Find models" to onFindModels,
+            body = stringResource(R.string.br_slice_to_file_here),
+            action = stringResource(R.string.br_find_models) to onFindModels,
             compact = compact,
         )
     } else if (columns > 1) {
@@ -483,7 +491,7 @@ private fun GcodeRow(
         title = entry.modelName,
         detail =
             if (missing) {
-                "File missing"
+                stringResource(R.string.br_file_missing)
             } else {
                 "${fileSize(entry.sizeBytes)} · ${fileDate(entry.slicedAt)}"
             },
@@ -563,7 +571,7 @@ private fun CameraPhotos(
         EmptyShelf(
             icon = Icons.Filled.PhotoCamera,
             title = stringResource(R.string.no_photos_yet),
-            body = "Take one with the shutter on the printer camera.",
+            body = stringResource(R.string.take_one_with_the_shutter_on_the_printer_camera),
             action = null,
             compact = compact,
         )

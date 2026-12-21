@@ -169,9 +169,6 @@ let package = Package(
                 "AgoraRtmKit",
             ],
             path: "Sources/SlicePilot",
-            resources: [
-                .process("Resources"),
-            ],
             swiftSettings: [.interoperabilityMode(.Cxx)],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-ObjC"]),

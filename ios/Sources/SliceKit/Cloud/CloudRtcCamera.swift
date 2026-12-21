@@ -96,7 +96,7 @@ public final class CloudRtcCamera: @unchecked Sendable {
     ) async -> Bool {
         let cleanAppId = appId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanAppId.isEmpty else {
-            onError("Agora App ID is not configured in this build.")
+            onError(String(localized: "Agora App ID is not configured in this build."))
             return false
         }
 
@@ -141,9 +141,9 @@ public final class CloudRtcCamera: @unchecked Sendable {
             print("CloudRtc: error code=\(code.rawValue)")
             switch code {
             case .invalidAppId:
-                onError("Invalid Agora App ID (\(code.rawValue))")
+                onError(String(localized: "Invalid Agora App ID (\(Int(code.rawValue)))"))
             case .invalidToken, .tokenExpired:
-                onError("Camera token expired — tap Retry camera (\(code.rawValue))")
+                onError(String(localized: "Camera token expired — tap Retry camera (\(Int(code.rawValue)))"))
             default:
                 break
             }
@@ -208,7 +208,7 @@ public final class CloudRtcCamera: @unchecked Sendable {
                 return true
             }
             if !joined {
-                onError("Couldn't join printer camera channel.")
+                onError(String(localized: "Couldn't join printer camera channel."))
             }
             return joined
         } catch {

@@ -98,7 +98,7 @@ struct ConnectSheet: View {
                     }
 
                     SegmentedControl(
-                        options: ["Cloud", "Local Network"],
+                        options: [String(localized: "Cloud"), String(localized: "Local Network")],
                         selectedIndex: selectedTab,
                         onSelect: { selectedTab = $0 }
                     )
@@ -146,10 +146,10 @@ struct ConnectSheet: View {
         .fullScreenCover(isPresented: $showBambuWebSignIn) {
             MakerWorldWebViewScreen(
                 url: printerVM.bambuCloud.signInPageURL,
-                title: "Sign in to Bambu Lab",
+                title: String(localized: "Sign in to Bambu Lab"),
                 bannerHint: bambuWebSignInFromCaptcha
-                    ? "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically."
-                    : "Sign in to Bambu Lab with Google, Apple, or email — your printers load automatically.",
+                    ? String(localized: "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically.")
+                    : String(localized: "Sign in to Bambu Lab with Google, Apple, or email — your printers load automatically."),
                 signInMode: true,
                 customizer: home.browser.customizer,
                 onCookies: { home.browser.customizer.setWebCookies($0) },
@@ -197,7 +197,9 @@ struct ConnectSheet: View {
             Text("Manage printer")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(colors.onSurface)
-            Text("Connected over \(printer.isLocal ? "local Wi-Fi" : "cloud") — switch printers or disconnect below.")
+            Text(printer.isLocal
+                ? "Connected over local Wi-Fi — switch printers or disconnect below."
+                : "Connected over cloud — switch printers or disconnect below.")
                 .font(.system(size: 14))
                 .foregroundStyle(colors.onSurfaceVariant)
 
@@ -240,14 +242,14 @@ struct ConnectSheet: View {
 
             HStack(spacing: 10) {
                 BrandButton(
-                    text: "Done",
+                    text: String(localized: "Done"),
                     onClick: onDismiss,
                     role: .Primary,
                     height: ButtonSize.Medium,
                     fullWidth: true
                 )
                 BrandButton(
-                    text: "Disconnect",
+                    text: String(localized: "Disconnect"),
                     onClick: { printerVM.clearSelectedPrinter() },
                     role: .Secondary,
                     height: ButtonSize.Medium,
@@ -257,7 +259,7 @@ struct ConnectSheet: View {
 
             if printer.isLocal {
                 BrandButton(
-                    text: "Change loaded filament",
+                    text: String(localized: "Change loaded filament"),
                     onClick: { showFilamentPicker = true },
                     role: .Secondary,
                     icon: "slider.horizontal.3",
@@ -278,11 +280,11 @@ struct ConnectSheet: View {
             // ---- Elegoo Cloud account card ----
             cloudProviderCard(
                 monogram: "E",
-                title: "Elegoo Cloud",
+                title: String(localized: "Elegoo Cloud"),
                 subtitle: printerVM.demoMode
-                    ? "Demo mode — printing is simulated"
+                    ? String(localized: "Demo mode — printing is simulated")
                     : (printerVM.cloudLoggedIn
-                        ? (printerVM.cloudEmail.isEmpty ? "Signed in" : printerVM.cloudEmail)
+                        ? (printerVM.cloudEmail.isEmpty ? String(localized: "Signed in") : printerVM.cloudEmail)
                         : "Centauri Carbon & Elegoo"),
                 signedIn: elegooSignedIn,
                 onSignIn: { activeSignInProvider = .elegoo },
@@ -327,7 +329,7 @@ struct ConnectSheet: View {
                             .font(.system(size: 13))
                             .foregroundStyle(colors.onSurfaceVariant)
                         BrandButton(
-                            text: "Add printer (PIN / QR)",
+                            text: String(localized: "Add printer (PIN / QR)"),
                             onClick: { showAddPrinter = true },
                             role: .Secondary,
                             icon: "qrcode.viewfinder",
@@ -349,7 +351,7 @@ struct ConnectSheet: View {
                                             Text(cp.name.isEmpty ? cp.model : cp.name)
                                                 .font(.system(size: 15, weight: .semibold))
                                                 .foregroundStyle(colors.onSurface)
-                                            Text("\(cp.model) · \(cp.online ? "Online" : "Offline")")
+                                            Text(verbatim: "\(cp.model) · \(cp.online ? String(localized: "Online") : String(localized: "Offline"))")
                                                 .font(.system(size: 12))
                                                 .foregroundStyle(colors.onSurfaceVariant)
                                         }
@@ -405,18 +407,18 @@ struct ConnectSheet: View {
             }
 
             // ---- Bambu Lab Cloud account card ----
-            let regionLabel = printerVM.bambuCloudRegion == BambuCloudClient.regionChina ? "China" : "Global"
+            let regionLabel = printerVM.bambuCloudRegion == BambuCloudClient.regionChina ? String(localized: "China") : String(localized: "Global")
             let bambuSubtitle: String = {
                 if bambuSignedIn {
-                    let user = printerVM.bambuCloudUser.isEmpty ? "Bambu Lab account" : printerVM.bambuCloudUser
-                    return "\(user) · \(regionLabel)\(printerVM.bambuCloudMqttConnected ? " · Live" : "")"
+                    let user = printerVM.bambuCloudUser.isEmpty ? String(localized: "Bambu Lab account") : printerVM.bambuCloudUser
+                    return "\(user) · \(regionLabel)\(printerVM.bambuCloudMqttConnected ? " · " + String(localized: "Live") : "")"
                 }
-                return "X1, P1, A1, P2S & H2D cloud printers"
+                return String(localized: "X1, P1, A1, P2S & H2D cloud printers")
             }()
 
             cloudProviderCard(
                 monogram: "B",
-                title: "Bambu Lab Cloud",
+                title: String(localized: "Bambu Lab Cloud"),
                 subtitle: bambuSubtitle,
                 signedIn: bambuSignedIn,
                 onSignIn: { activeSignInProvider = .bambu },
@@ -462,7 +464,7 @@ struct ConnectSheet: View {
                                             Text(cp.name.isEmpty ? cp.model : cp.name)
                                                 .font(.system(size: 15, weight: .semibold))
                                                 .foregroundStyle(colors.onSurface)
-                                            Text("\(cp.model) · \(cp.online ? "Online" : "Offline")")
+                                            Text(verbatim: "\(cp.model) · \(cp.online ? String(localized: "Online") : String(localized: "Offline"))")
                                                 .font(.system(size: 12))
                                                 .foregroundStyle(colors.onSurfaceVariant)
                                         }
@@ -561,7 +563,7 @@ struct ConnectSheet: View {
         .sheet(isPresented: $showAddPrinter) {
             AddPrinterSheet(
                 printerVM: printerVM,
-                accountLabel: printerVM.cloudEmail.isEmpty ? "your Elegoo account" : printerVM.cloudEmail,
+                accountLabel: printerVM.cloudEmail.isEmpty ? String(localized: "your Elegoo account") : printerVM.cloudEmail,
                 onPaired: {
                     showAddPrinter = false
                     onDismiss()
@@ -683,7 +685,7 @@ struct ConnectSheet: View {
 
             if printerVM.socialSignInAvailable {
                 GoogleSignInButton(
-                    title: "Sign in with Google",
+                    title: String(localized: "Sign in with Google"),
                     loading: googleBusy,
                     enabled: !cloudBusy && !googleBusy
                 ) {
@@ -762,7 +764,7 @@ struct ConnectSheet: View {
                         .onChange(of: emailCode) { _, next in
                             emailCode = String(next.filter(\.isNumber).prefix(6))
                         }
-                    Button(codeCooldown > 0 ? "Resend (\(codeCooldown)s)" : (codeSending ? "Sending…" : "Send code")) {
+                    Button(codeCooldown > 0 ? "Resend (\(codeCooldown)s)" : codeSending ? "Sending…" : "Send code") {
                         sendEmailCode()
                     }
                     .disabled(codeSending || codeCooldown > 0 || email.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -816,7 +818,7 @@ struct ConnectSheet: View {
             }
 
             BrandButton(
-                text: cloudBusy ? "Signing in…" : "Sign in",
+                text: cloudBusy ? String(localized: "Signing in…") : String(localized: "Sign in"),
                 onClick: { performCloudSignIn() },
                 role: .Primary,
                 enabled: canSignIn && agreedToTerms && !cloudBusy && !googleBusy,
@@ -894,7 +896,7 @@ struct ConnectSheet: View {
             if !printerVM.bambuCloudNeedsCode {
                 if !isChina {
                     GoogleSignInButton(
-                        title: "Sign in with Google",
+                        title: String(localized: "Sign in with Google"),
                         loading: bambuGoogleBusy,
                         enabled: !printerVM.bambuCloudSigningIn && !bambuGoogleBusy
                     ) {
@@ -945,7 +947,7 @@ struct ConnectSheet: View {
                 }
 
                 BrandButton(
-                    text: printerVM.bambuCloudSigningIn ? "Signing in…" : "Sign in",
+                    text: printerVM.bambuCloudSigningIn ? String(localized: "Signing in…") : String(localized: "Sign in"),
                     onClick: {
                         Task { await printerVM.bambuCloudLogin(email: bambuEmail, password: bambuPassword) }
                     },
@@ -957,7 +959,7 @@ struct ConnectSheet: View {
                 )
 
                 BrandButton(
-                    text: "Sign in via browser (Apple / Facebook / SSO)",
+                    text: String(localized: "Sign in via browser (Apple / Facebook / SSO)"),
                     onClick: {
                         bambuWebSignInFromCaptcha = false
                         showBambuWebSignIn = true
@@ -982,7 +984,7 @@ struct ConnectSheet: View {
                             bambuCode = String(next.filter(\.isNumber).prefix(8))
                         }
                     if !isTfa {
-                        Button(bambuCodeCooldown > 0 ? "Resend (\(bambuCodeCooldown)s)" : (bambuCodeSending ? "Sending…" : "Resend")) {
+                        Button(bambuCodeCooldown > 0 ? "Resend (\(bambuCodeCooldown)s)" : bambuCodeSending ? "Sending…" : "Resend") {
                             sendBambuEmailCode()
                         }
                         .disabled(bambuCodeSending || bambuCodeCooldown > 0)
@@ -1005,7 +1007,7 @@ struct ConnectSheet: View {
                 }
 
                 BrandButton(
-                    text: printerVM.bambuCloudSigningIn ? "Verifying…" : "Verify & Sign in",
+                    text: printerVM.bambuCloudSigningIn ? String(localized: "Verifying…") : String(localized: "Verify & Sign in"),
                     onClick: {
                         Task { await printerVM.bambuCloudVerifyCode(bambuCode) }
                     },
@@ -1059,7 +1061,7 @@ struct ConnectSheet: View {
             defer { server.close() }
 
             guard let startURL = BambuSocialLogin.thirdPartySignInURL(loopbackBaseURL: server.baseURL) else {
-                printerVM.bambuCloudError = "Unable to build Bambu Google sign-in URL."
+                printerVM.bambuCloudError = String(localized: "Unable to build Bambu Google sign-in URL.")
                 return
             }
 
@@ -1074,7 +1076,7 @@ struct ConnectSheet: View {
                     captured = server.latestResult()
                 }
                 guard let result = captured else {
-                    printerVM.bambuCloudError = "Google sign-in didn't return a ticket. Please try again."
+                    printerVM.bambuCloudError = String(localized: "Google sign-in didn't return a ticket. Please try again.")
                     return
                 }
                 await printerVM.bambuCompleteSocialCallback(result)
@@ -1102,7 +1104,7 @@ struct ConnectSheet: View {
                 .foregroundStyle(colors.onSurfaceVariant)
 
             BrandButton(
-                text: printerVM.scanningLan ? "Scanning Wi-Fi…" : "Scan for printers",
+                text: printerVM.scanningLan ? String(localized: "Scanning Wi-Fi…") : String(localized: "Scan for printers"),
                 onClick: {
                     lanError = nil
                     lanHasScanned = true
@@ -1170,7 +1172,7 @@ struct ConnectSheet: View {
                 .background(colors.surfaceVariant.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .circular))
             }
 
-            BrandSectionLabel(text: "Connect by IP / Protocol")
+            BrandSectionLabel(text: String(localized: "Connect by IP / Protocol"))
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -1248,7 +1250,7 @@ struct ConnectSheet: View {
 
                 HStack(spacing: 8) {
                     BrandButton(
-                        text: moonrakerBusy ? "Connecting…" : "Connect",
+                        text: moonrakerBusy ? String(localized: "Connecting…") : String(localized: "Connect"),
                         onClick: { connectDirectLan() },
                         role: .Primary,
                         enabled: !moonrakerHost.trimmingCharacters(in: .whitespaces).isEmpty && !moonrakerBusy,
@@ -1318,57 +1320,60 @@ struct ConnectSheet: View {
 
     private var directSerialPlaceholder: String {
         switch selectedDirectProtocol {
-        case .cc1Sdcp: return "Mainboard ID"
-        case .flashforge: return "Serial number"
-        case .bambuLan: return "Serial number (optional — auto-detected)"
-        default: return "Serial number"
+        case .cc1Sdcp: return String(localized: "Mainboard ID")
+        case .flashforge: return String(localized: "Serial number")
+        case .bambuLan: return String(localized: "Serial number (optional — auto-detected)")
+        default: return String(localized: "Serial number")
         }
     }
 
     private var directCredentialPlaceholder: String {
         switch selectedDirectProtocol {
-        case .cc2Mqtt: return "Access code (default 123456)"
-        case .octoprint: return "OctoPrint API key"
-        case .prusalink: return "PrusaLink password or API key"
-        case .flashforge: return "Check code"
-        case .bambuLan: return "LAN Access Code (8 chars)"
-        default: return "Moonraker API key (optional)"
+        case .cc2Mqtt: return String(localized: "Access code (default 123456)")
+        case .octoprint: return String(localized: "OctoPrint API key")
+        case .prusalink: return String(localized: "PrusaLink password or API key")
+        case .flashforge: return String(localized: "Check code")
+        case .bambuLan: return String(localized: "LAN Access Code (8 chars)")
+        default: return String(localized: "Moonraker API key (optional)")
         }
     }
 
     private var directProtocolHint: String {
         switch selectedDirectProtocol {
         case .cc2Mqtt:
-            return "Enter your Centauri Carbon 2 IP address and optional access code — serial number is detected automatically."
+            return String(localized: "Enter your Centauri Carbon 2 IP address and optional access code — serial number is detected automatically.")
         case .cc1Sdcp:
-            return "Connect directly to an Elegoo Centauri Carbon 1 over SDCP WebSocket (port 3030) and HTTP upload."
+            return String(localized: "Connect directly to an Elegoo Centauri Carbon 1 over SDCP WebSocket (port 3030) and HTTP upload.")
         case .octoprint:
-            return "Connect to OctoPrint over HTTP (port 80 or 5000) using your Application API key."
+            return String(localized: "Connect to OctoPrint over HTTP (port 80 or 5000) using your Application API key.")
         case .prusalink:
-            return "Prusa MK4 / CORE One / XL / MINI+ with PrusaLink. Enter your PrusaLink password (or user:password)."
+            return String(localized: "Prusa MK4 / CORE One / XL / MINI+ with PrusaLink. Enter your PrusaLink password (or user:password).")
         case .flashforge:
-            return "FlashForge Adventurer 5M / 5M Pro / AD5X / Creator 5 LAN mode (port 8898). Enter Serial Number and Check Code."
+            return String(localized: "FlashForge Adventurer 5M / 5M Pro / AD5X / Creator 5 LAN mode (port 8898). Enter Serial Number and Check Code.")
         case .crealityWs:
-            return "Unrooted Creality OS (K1 / K2 / Hi / Ender-3 V3 / K3) over WebSocket port 9999."
+            return String(localized: "Unrooted Creality OS (K1 / K2 / Hi / Ender-3 V3 / K3) over WebSocket port 9999.")
         case .bambuLan:
-            return "Bambu Lab LAN-Only Developer Mode (P1 / A1 / X1 / H2 / P2S). Serial auto-detects from the printer if left blank."
+            return String(localized: "Bambu Lab LAN-Only Developer Mode (P1 / A1 / X1 / H2 / P2S). Serial auto-detects from the printer if left blank.")
         case .anycubicLan:
-            return "Anycubic LAN Mode (Kobra 3 / S1 / X stock firmware) on port 18910."
+            return String(localized: "Anycubic LAN Mode (Kobra 3 / S1 / X stock firmware) on port 18910.")
         case .moonraker:
-            return "OpenCentauri COSMOS, Snapmaker U1, or any Klipper / Moonraker printer (ports 80 or 7125)."
+            return String(localized: "OpenCentauri COSMOS, Snapmaker U1, or any Klipper / Moonraker printer (ports 80 or 7125).")
         }
     }
 
     private var directHostPlaceholder: String {
+        let ip = "192.168.1.42"
+        func or(_ alternative: String) -> String { String(localized: "\(ip) or \(alternative)") }
+        func port(_ number: Int) -> String { String(localized: "\(ip) (port \(number))") }
         switch selectedDirectProtocol {
-        case .cc2Mqtt: return "192.168.1.42 or 192.168.1.42:1883"
-        case .cc1Sdcp: return "192.168.1.42 or 192.168.1.42:3030"
-        case .octoprint: return "192.168.1.42 or octopi.local:5000"
-        case .flashforge: return "192.168.1.42 (port 8898)"
-        case .crealityWs: return "192.168.1.42 (port 9999)"
-        case .bambuLan: return "192.168.1.42 (port 8883)"
-        case .anycubicLan: return "192.168.1.42 (port 18910)"
-        default: return "192.168.1.42 or printer.local"
+        case .cc2Mqtt: return or("\(ip):1883")
+        case .cc1Sdcp: return or("\(ip):3030")
+        case .octoprint: return or("octopi.local:5000")
+        case .flashforge: return port(8898)
+        case .crealityWs: return port(9999)
+        case .bambuLan: return port(8883)
+        case .anycubicLan: return port(18910)
+        default: return or("printer.local")
         }
     }
 
@@ -1384,7 +1389,7 @@ struct ConnectSheet: View {
             do {
                 let secs = try await printerVM.cloudSendEmailCode(email: addr)
                 codeSending = false
-                cloudInfo = "Verification code sent to \(addr)."
+                cloudInfo = String(localized: "Verification code sent to \(addr).")
                 codeCooldown = secs
                 while codeCooldown > 0 {
                     try? await Task.sleep(for: .seconds(1))
@@ -1399,7 +1404,7 @@ struct ConnectSheet: View {
 
     private func performGoogleCloudSignIn() {
         guard let url = printerVM.cloudSocialSignInURL() else {
-            cloudError = "Google sign-in is not configured for this region."
+            cloudError = String(localized: "Google sign-in is not configured for this region.")
             return
         }
         googleBusy = true
@@ -1482,18 +1487,18 @@ private struct FilamentPickerSheet: View {
 
     private let materials = ["PLA", "PETG", "ABS", "TPU", "PLA+", "PLA-CF", "PETG-CF", "ASA", "PC", "PA"]
     private let palette: [(hex: String, name: String)] = [
-        ("#FFFFFF", "White"),
-        ("#212121", "Black"),
-        ("#9E9E9E", "Grey"),
-        ("#E53935", "Red"),
-        ("#1E88E5", "Blue"),
-        ("#43A047", "Green"),
-        ("#FB8C00", "Orange"),
-        ("#FDD835", "Yellow"),
-        ("#8E24AA", "Purple"),
-        ("#00ACC1", "Cyan"),
-        ("#D4AF37", "Gold"),
-        ("#A1887F", "Brown"),
+        ("#FFFFFF", String(localized: "White")),
+        ("#212121", String(localized: "Black")),
+        ("#9E9E9E", String(localized: "Grey")),
+        ("#E53935", String(localized: "Red")),
+        ("#1E88E5", String(localized: "Blue")),
+        ("#43A047", String(localized: "Green")),
+        ("#FB8C00", String(localized: "Orange")),
+        ("#FDD835", String(localized: "Yellow")),
+        ("#8E24AA", String(localized: "Purple")),
+        ("#00ACC1", String(localized: "Cyan")),
+        ("#D4AF37", String(localized: "Gold")),
+        ("#A1887F", String(localized: "Brown")),
     ]
 
     init(
@@ -1528,7 +1533,7 @@ private struct FilamentPickerSheet: View {
                         .buttonStyle(.plain)
                 }
 
-                BrandSectionLabel(text: "Material type")
+                BrandSectionLabel(text: String(localized: "Material type"))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 8) {
                     ForEach(materials, id: \.self) { mat in
                         let active = selectedMaterial.caseInsensitiveCompare(mat) == .orderedSame
@@ -1553,7 +1558,7 @@ private struct FilamentPickerSheet: View {
                     }
                 }
 
-                BrandSectionLabel(text: "Spool color")
+                BrandSectionLabel(text: String(localized: "Spool color"))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 10)], spacing: 12) {
                     ForEach(palette, id: \.hex) { swatch in
                         let active = selectedColorHex.caseInsensitiveCompare(swatch.hex) == .orderedSame
@@ -1589,7 +1594,7 @@ private struct FilamentPickerSheet: View {
                     }
                 }
 
-                BrandSectionLabel(text: "Printer spool")
+                BrandSectionLabel(text: String(localized: "Printer spool"))
                 HStack(spacing: 8) {
                     ForEach(slotOptions, id: \.0) { trayId, trayColor in
                         let active = selectedTrayId == trayId
@@ -1620,7 +1625,7 @@ private struct FilamentPickerSheet: View {
                 }
 
                 BrandButton(
-                    text: "Save",
+                    text: String(localized: "Save"),
                     onClick: { onConfirm(selectedMaterial, selectedColorHex, selectedTrayId) },
                     role: .Primary,
                     height: ButtonSize.Large,

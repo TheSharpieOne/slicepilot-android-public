@@ -161,7 +161,7 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
             if !isSlotFull || attempt == retryDelaysSec.count {
                 let raw: String
                 if let regErr {
-                    raw = "Printer registration failed: \(regErr)"
+                    raw = String(localized: "Printer registration failed: \(regErr)")
                 } else if let connErr, !connErr.isEmpty {
                     raw = connErr
                 } else {
@@ -169,9 +169,9 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
                 }
                 throw LanPrinterError.message(LanPrinterClient.friendlyLanError(ip: ip, raw: raw))
             }
-            onStatus?("Waiting for a printer connection slot…")
+            onStatus?(String(localized: "Waiting for a printer connection slot…"))
             try? await Task.sleep(for: .seconds(retryDelaysSec[attempt]))
-            onStatus?("Starting print…")
+            onStatus?(String(localized: "Starting print…"))
         }
     }
 
@@ -233,14 +233,14 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
                     code = -1
                 }
                 if code == 0 { return }
-                throw LanPrinterError.message("Printer rejected start (error \(code)).")
+                throw LanPrinterError.message(String(localized: "Printer rejected start (error \(code))."))
             }
             if !isConnected {
-                throw LanPrinterError.message("Printer disconnected while starting print.")
+                throw LanPrinterError.message(String(localized: "Printer disconnected while starting print."))
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        throw LanPrinterError.message("Printer did not respond to start command.")
+        throw LanPrinterError.message(String(localized: "Printer did not respond to start command."))
     }
 
     private func connectAndRegister() async -> Bool {

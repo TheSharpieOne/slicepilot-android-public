@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.content.SharedPreferences
 import java.io.File
 
@@ -65,7 +67,7 @@ object NextPlateStore {
         val path = prefs.getString(KEY_MODEL_PATH, null)?.takeIf { it.isNotBlank() } ?: return null
         val idx = prefs.getInt(KEY_INDEX, -1)
         val total = prefs.getInt(KEY_TOTAL, 0)
-        val name = prefs.getString(KEY_NAME, null)?.takeIf { it.isNotBlank() } ?: "Plate ${idx + 1}"
+        val name = prefs.getString(KEY_NAME, null)?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.sys_plate_n, idx + 1)
         if (idx < 1 || total < 2 || idx >= total) return null
         if (!File(path).isFile) return null
         return NextPlateAction(

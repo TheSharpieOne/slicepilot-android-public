@@ -300,7 +300,7 @@ public enum LanStatusMerger {
                 let type = ModelBrowserHTTP.stringValue(t["filament_type"])
                     ?? ModelBrowserHTTP.stringValue(t["filament_name"]) ?? ""
                 let name = ModelBrowserHTTP.stringValue(t["filament_name"])
-                    ?? (type.isEmpty ? "Filament \(j + 1)" : type)
+                    ?? (type.isEmpty ? String(localized: "Filament \(j + 1)") : type)
                 let color = normalizeHexColor(ModelBrowserHTTP.stringValue(t["filament_color"]))
                 let tray = LoadedTray(
                     trayId: ModelBrowserHTTP.intValue(t["tray_id"]) ?? j,
@@ -353,7 +353,7 @@ public enum LanStatusMerger {
             let fColor = ModelBrowserHTTP.stringValue(obj["filament_color"]) ?? ModelBrowserHTTP.stringValue(obj["filamentColor"]) ?? ""
             let status = ModelBrowserHTTP.intValue(obj["status"]) ?? 1
             if status == 0 && fType.isEmpty && fName.isEmpty && fColor.isEmpty { return nil }
-            let name = !fName.isEmpty ? fName : (!fType.isEmpty ? fType : "Filament \(trayId + 1)")
+            let name = !fName.isEmpty ? fName : (!fType.isEmpty ? fType : String(localized: "Filament \(trayId + 1)"))
             let type = !fType.isEmpty ? fType : (!fName.isEmpty ? fName : "PLA")
             return LoadedTray(trayId: trayId, name: name, type: type, colorHex: normalizeHexColor(fColor), canvasId: canvasId)
         }
@@ -498,7 +498,7 @@ public enum LanStatusMerger {
             let resolvedName: String = {
                 if !filamentName.isEmpty { return filamentName }
                 if !material.isEmpty { return material }
-                return "Slot \(trayId + 1)"
+                return String(localized: "Slot \(trayId + 1)")
             }()
 
             let tray = LoadedTray(
@@ -723,12 +723,12 @@ public enum LanPrinterClient {
     public static func probeMoonraker(rawHost: String, apiKey: String = "") async throws -> DiscoveredPrinter {
         let (host, explicitPort) = parseHostAndPort(rawHost)
         guard !host.isEmpty else {
-            throw LanPrinterError.message("Enter a printer IP address or hostname.")
+            throw LanPrinterError.message(String(localized: "Enter a printer IP address or hostname."))
         }
         let ports = explicitPort.map { [$0] } ?? [80, 7125]
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         var authRequired = false
-        var lastError = "No Moonraker or COSMOS printer answered at \(host)."
+        var lastError = String(localized: "No Moonraker or COSMOS printer answered at \(host).")
 
         for port in ports {
             let base = baseURL(host: host, port: port)
@@ -741,11 +741,11 @@ public enum LanPrinterClient {
                 )
                 if code == 401 || code == 403 {
                     authRequired = true
-                    lastError = "Moonraker at \(host):\(port) requires an API key."
+                    lastError = String(localized: "Moonraker at \(host):\(port) requires an API key.")
                     continue
                 }
                 guard (200...299).contains(code) else {
-                    lastError = "HTTP \(code) from \(host):\(port)"
+                    lastError = String(localized: "HTTP \(code) from \(host):\(port)")
                     continue
                 }
                 guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -794,11 +794,11 @@ public enum LanPrinterClient {
                     apiKey: trimmedKey
                 )
             } catch {
-                lastError = "Couldn't reach \(host):\(port) — \(error.localizedDescription)"
+                lastError = String(localized: "Couldn't reach \(host):\(port) — \(error.localizedDescription)")
             }
         }
         if authRequired {
-            throw LanPrinterError.message("API key rejected by \(host). Check your Moonraker API key.")
+            throw LanPrinterError.message(String(localized: "API key rejected by \(host). Check your Moonraker API key."))
         }
         throw LanPrinterError.message(lastError)
     }
@@ -909,7 +909,7 @@ public enum LanPrinterClient {
         // 1. Unicast UDP 52700 discovery (returns sn, model, host_name, lan_status, token_status).
         if let udpFound = await probeCC2UnicastUDP(host: host, mqttPort: mqttPort, token: token) {
             if !udpFound.lanMode {
-                throw LanPrinterError.message("Centauri Carbon 2 at \(host) is in Cloud mode — switch the printer to LAN-only mode to connect.")
+                throw LanPrinterError.message(String(localized: "Centauri Carbon 2 at \(host) is in Cloud mode — switch the printer to LAN-only mode to connect."))
             }
             return udpFound
         }
@@ -945,11 +945,11 @@ public enum LanPrinterClient {
             try? await Task.sleep(for: .milliseconds(300))
         } catch {
             mqtt.disconnect()
-            throw LanPrinterError.message("Could not reach Centauri Carbon 2 at \(host):\(mqttPort) (\(error.localizedDescription)). Check the IP, access code, and LAN-only mode.")
+            throw LanPrinterError.message(String(localized: "Could not reach Centauri Carbon 2 at \(host):\(Int(mqttPort)) (\(error.localizedDescription)). Check the IP, access code, and LAN-only mode."))
         }
 
         guard let serial = serialBox.get(), !serial.isEmpty else {
-            throw LanPrinterError.message("Connected to \(host):\(mqttPort) but did not receive printer status. Make sure LAN-only mode is enabled on the printer.")
+            throw LanPrinterError.message(String(localized: "Connected to \(host):\(Int(mqttPort)) but did not receive printer status. Make sure LAN-only mode is enabled on the printer."))
         }
         return DiscoveredPrinter(
             id: serial,
@@ -1155,15 +1155,15 @@ public enum LanPrinterClient {
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
         guard let ip = printer.ip, !ip.isEmpty else {
-            throw LanPrinterError.message("Missing printer IP address.")
+            throw LanPrinterError.message(String(localized: "Missing printer IP address."))
         }
         let fileData = try Data(contentsOf: gcodeURL)
         guard !fileData.isEmpty else {
-            throw LanPrinterError.message("Sliced G-code file is empty.")
+            throw LanPrinterError.message(String(localized: "Sliced G-code file is empty."))
         }
         let base = baseURL(host: ip, port: printer.port)
         guard let url = URL(string: "\(base)/server/files/upload") else {
-            throw LanPrinterError.message("Invalid Moonraker upload URL.")
+            throw LanPrinterError.message(String(localized: "Invalid Moonraker upload URL."))
         }
         let isU1 = printer.model.lowercased().contains("snapmaker u1")
 
@@ -1194,19 +1194,19 @@ public enum LanPrinterClient {
 
         let progress = UploadProgressDelegate { sent, total in
             if sent >= total {
-                onStatus?("Upload complete — waiting for the printer to process the file…")
+                onStatus?(String(localized: "Upload complete — waiting for the printer to process the file…"))
             } else {
-                onStatus?("Uploading G-code… \(Int(sent * 100 / max(total, 1)))%")
+                onStatus?(String(localized: "Uploading G-code… \(Int(sent * 100 / max(total, 1)))%"))
             }
         }
         let (respData, resp) = try await URLSession.shared.upload(for: req, from: body, delegate: progress)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 {
-            throw LanPrinterError.message("API key rejected by \(ip). Check your Moonraker API key.")
+            throw LanPrinterError.message(String(localized: "API key rejected by \(ip). Check your Moonraker API key."))
         }
         guard (200...299).contains(code) else {
             let preview = String(data: respData, encoding: .utf8)?.prefix(140) ?? ""
-            throw LanPrinterError.message("Moonraker upload failed (HTTP \(code)): \(preview)")
+            throw LanPrinterError.message(String(localized: "Moonraker upload failed (HTTP \(code)): \(String(preview))"))
         }
 
         if isU1 {
@@ -1515,7 +1515,7 @@ public enum LanPrinterClient {
 
     public static let cc2DefaultToken = "123456"
     public static let accessCodeRejectedMessage =
-        "The printer rejected the access code. Enter the code shown on its screen."
+        String(localized: "The printer rejected the access code. Enter the code shown on its screen.")
 
     public static func isTransientRegistrationSlotError(_ raw: String) -> Bool {
         let lower = raw.lowercased()
@@ -1527,10 +1527,10 @@ public enum LanPrinterClient {
     public static func friendlyLanError(ip: String, raw: String) -> String {
         let lower = raw.lowercased()
         if lower.contains("too many clients") {
-            return "Printer reached its max LAN connections (too many clients). Close ElegooSlicer or Matrix on other devices, or restart the printer."
+            return String(localized: "Printer reached its max LAN connections (too many clients). Close ElegooSlicer or Matrix on other devices, or restart the printer.")
         }
         if lower.contains("failed to connect") || lower.contains("timed out") || lower.contains("econnrefused") || lower.contains("connection refused") {
-            return "Couldn't reach printer on Wi-Fi (\(ip)). Check that your device and printer are on the same network."
+            return String(localized: "Couldn't reach printer on Wi-Fi (\(ip)). Check that your device and printer are on the same network.")
         }
         return raw
     }
@@ -1548,14 +1548,14 @@ public enum LanPrinterClient {
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
         guard let ip = printer.ip, !ip.isEmpty else {
-            throw LanPrinterError.message("Missing printer IP address.")
+            throw LanPrinterError.message(String(localized: "Missing printer IP address."))
         }
         guard let serial = printer.serial, !serial.isEmpty else {
-            throw LanPrinterError.message("Missing printer serial number.")
+            throw LanPrinterError.message(String(localized: "Missing printer serial number."))
         }
         let fileData = try Data(contentsOf: gcodeURL)
         guard !fileData.isEmpty else {
-            throw LanPrinterError.message("Sliced G-code file is empty.")
+            throw LanPrinterError.message(String(localized: "Sliced G-code file is empty."))
         }
         let token = printer.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? cc2DefaultToken
@@ -1566,10 +1566,10 @@ public enum LanPrinterClient {
         let chunkSize = 1024 * 1024
         let uploadBase = baseURL(host: ip, port: httpPort ?? printer.port)
         guard let uploadURL = URL(string: "\(uploadBase)/upload") else {
-            throw LanPrinterError.message("Invalid CC2 upload URL.")
+            throw LanPrinterError.message(String(localized: "Invalid CC2 upload URL."))
         }
 
-        onStatus?("Uploading G-code to \(printer.name.isEmpty ? ip : printer.name)…")
+        onStatus?(String(localized: "Uploading G-code to \(printer.name.isEmpty ? ip : printer.name)…"))
         var offset = 0
         while offset < total {
             let len = min(chunkSize, total - offset)
@@ -1597,14 +1597,14 @@ public enum LanPrinterClient {
                         break
                     }
                     let body = String(data: respData, encoding: .utf8)?.prefix(180) ?? ""
-                    chunkErr = "CC2 upload failed (HTTP \(code)): \(body)"
+                    chunkErr = String(localized: "CC2 upload failed (HTTP \(code)): \(String(body))")
                     if (400...499).contains(code) {
                         throw LanPrinterError.message(chunkErr!)
                     }
                 } catch let e as LanPrinterError {
                     throw e
                 } catch {
-                    chunkErr = "Couldn't reach printer on Wi-Fi (\(ip)): \(error.localizedDescription)"
+                    chunkErr = String(localized: "Couldn't reach printer on Wi-Fi (\(ip)): \(error.localizedDescription)")
                 }
                 if attempt < 2 {
                     try? await Task.sleep(for: .milliseconds(500 * (attempt + 1)))
@@ -1615,10 +1615,10 @@ public enum LanPrinterClient {
             }
             offset += len
             let pct = Int(Double(offset) * 100.0 / Double(total))
-            onStatus?("Uploading G-code… \(pct)%")
+            onStatus?(String(localized: "Uploading G-code… \(pct)%"))
         }
 
-        onStatus?("Starting print…")
+        onStatus?(String(localized: "Starting print…"))
         if let monitor, monitor.matches(ip: ip, serial: serial, accessCode: token) {
             try await monitor.startPrint(
                 fileName: fileName,
@@ -1646,9 +1646,9 @@ public enum LanPrinterClient {
                 if !isTransientRegistrationSlotError(msg) || attempt == retryDelaysSec.count {
                     throw LanPrinterError.message(friendlyLanError(ip: ip, raw: msg))
                 }
-                onStatus?("Waiting for a printer connection slot…")
+                onStatus?(String(localized: "Waiting for a printer connection slot…"))
                 try? await Task.sleep(for: .seconds(retryDelaysSec[attempt]))
-                onStatus?("Starting print…")
+                onStatus?(String(localized: "Starting print…"))
             }
         }
     }
@@ -1710,7 +1710,7 @@ public enum LanPrinterClient {
                    let err = ModelBrowserHTTP.stringValue(obj["error"]),
                    !err.isEmpty && err.lowercased() != "ok"
                 {
-                    throw LanPrinterError.message("Printer registration failed: \(err)")
+                    throw LanPrinterError.message(String(localized: "Printer registration failed: \(err)"))
                 }
                 break
             }
@@ -1758,11 +1758,11 @@ public enum LanPrinterClient {
                     code = -1
                 }
                 if code == 0 { return }
-                throw LanPrinterError.message("Printer rejected start (error \(code)).")
+                throw LanPrinterError.message(String(localized: "Printer rejected start (error \(code))."))
             }
             try? await Task.sleep(for: .milliseconds(150))
         }
-        throw LanPrinterError.message("Printer did not respond to start command.")
+        throw LanPrinterError.message(String(localized: "Printer did not respond to start command."))
     }
 
     // MARK: - Elegoo CC1 SDCP Upload (`POST /uploadFile/upload`) + Start Print (`Cmd 128`)
@@ -1778,14 +1778,14 @@ public enum LanPrinterClient {
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
         guard let ip = printer.ip, !ip.isEmpty else {
-            throw LanPrinterError.message("Missing printer IP address.")
+            throw LanPrinterError.message(String(localized: "Missing printer IP address."))
         }
         guard let serial = printer.serial, !serial.isEmpty else {
-            throw LanPrinterError.message("Missing CC1 mainboard serial.")
+            throw LanPrinterError.message(String(localized: "Missing CC1 mainboard serial."))
         }
         let fileData = try Data(contentsOf: gcodeURL)
         guard !fileData.isEmpty else {
-            throw LanPrinterError.message("Sliced G-code file is empty.")
+            throw LanPrinterError.message(String(localized: "Sliced G-code file is empty."))
         }
         let md5 = md5Hex(fileData)
         let uuid = UUID().uuidString
@@ -1795,7 +1795,7 @@ public enum LanPrinterClient {
         let ports = cc1UploadPorts(httpPort ?? printer.port)
         var portIndex = 0
 
-        onStatus?("Uploading G-code to \(printer.name.isEmpty ? ip : printer.name)…")
+        onStatus?(String(localized: "Uploading G-code to \(printer.name.isEmpty ? ip : printer.name)…"))
         var offset = 0
         while offset < total {
             let len = min(chunkSize, total - offset)
@@ -1819,7 +1819,7 @@ public enum LanPrinterClient {
             body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
             guard let uploadURL = URL(string: "\(baseURL(host: ip, port: ports[portIndex]))/uploadFile/upload") else {
-                throw LanPrinterError.message("Invalid CC1 upload URL.")
+                throw LanPrinterError.message(String(localized: "Invalid CC1 upload URL."))
             }
             // The last chunk is answered only after the printer has MD5-checked the whole file.
             var req = URLRequest(url: uploadURL, timeoutInterval: 120)
@@ -1840,14 +1840,14 @@ public enum LanPrinterClient {
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             let text = String(data: respData, encoding: .utf8) ?? ""
             guard (200...299).contains(code), text.contains("000000") else {
-                throw LanPrinterError.message("CC1 upload failed (HTTP \(code)): \(text.prefix(120))")
+                throw LanPrinterError.message(String(localized: "CC1 upload failed (HTTP \(code)): \(String(text.prefix(120)))"))
             }
             offset += len
             let pct = Int(Double(offset) * 100.0 / Double(total))
-            onStatus?("Uploading G-code… \(pct)%")
+            onStatus?(String(localized: "Uploading G-code… \(pct)%"))
         }
 
-        onStatus?("Starting print…")
+        onStatus?(String(localized: "Starting print…"))
         let slotArr: [[String: Any]] = slots.map { ["t": $0.t, "canvas_id": $0.canvasId, "tray_id": $0.trayId] }
         let params: [String: Any] = [
             "Filename": "/local/\(fileName)",
@@ -1865,7 +1865,7 @@ public enum LanPrinterClient {
             port: wsPort
         )
         guard ok else {
-            throw LanPrinterError.message("The printer rejected the print command.")
+            throw LanPrinterError.message(String(localized: "The printer rejected the print command."))
         }
     }
 
@@ -1898,7 +1898,7 @@ public enum LanPrinterClient {
         timeout: TimeInterval
     ) async throws -> (Data, Int) {
         guard let url = URL(string: urlString) else {
-            throw LanPrinterError.message("Invalid LAN printer URL.")
+            throw LanPrinterError.message(String(localized: "Invalid LAN printer URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method

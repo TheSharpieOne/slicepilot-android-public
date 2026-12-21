@@ -182,7 +182,7 @@ class SliceForegroundService : Service() {
                     jobId = jobId,
                     isRunning = true,
                     progress = 0f,
-                    status = "Starting…",
+                    status = AppStrings.get(R.string.vm_starting),
                     autoPrint = autoPrint,
                 )
             startService(context, intent)
@@ -211,14 +211,14 @@ class SliceForegroundService : Service() {
         private fun ensureChannels(context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_PROGRESS, "Slicing", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL_PROGRESS, context.getString(R.string.slicing), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
-                    description = "Shows slicing progress"
+                    description = context.getString(R.string.sys_channel_slicing_desc)
                 },
             )
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_RESULT, "Slice results", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Shows slice completion and errors"
+                NotificationChannel(CHANNEL_RESULT, context.getString(R.string.sys_channel_slice_results), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = context.getString(R.string.sys_channel_slice_results_desc)
                 },
             )
         }
@@ -270,6 +270,7 @@ class SliceForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         TrackingBootstrap.ensure(this)
+        AppStrings.init(this)
         NativeLib.init(this)
         createNotificationChannels()
     }
@@ -290,7 +291,7 @@ class SliceForegroundService : Service() {
 
             else -> {
                 if (intent != null) {
-                    ensureForeground(buildProgressNotification("Working…", _state.value.progress))
+                    ensureForeground(buildProgressNotification(getString(R.string.ui_working), _state.value.progress))
                 }
                 stopSelf()
             }
@@ -312,8 +313,8 @@ class SliceForegroundService : Service() {
             it.copy(
                 isRunning = false,
                 progress = 0f,
-                status = "Slice timed out",
-                error = "Background slicing reached Android's time limit",
+                status = getString(R.string.sys_slice_timed_out),
+                error = getString(R.string.sys_slice_time_limit),
             )
         }
         stopAndClear()
@@ -323,6 +324,8 @@ class SliceForegroundService : Service() {
         sliceJob?.cancel()
         if (_state.value.isRunning) {
             NativeLib.nativeCancel()
+            // "Cancelled" is a sentinel matched by AppViewModel.observeSliceService and never shown
+            // (it always comes with jobId = 0), so it stays untranslated.
             _state.update { it.copy(isRunning = false, jobId = 0L, status = "Cancelled") }
         }
         releaseWakeLock()
@@ -350,7 +353,7 @@ class SliceForegroundService : Service() {
         if (!NativeLib.isLoaded) {
             EventNotifier.trackEvent("slice_skipped_native_missing", emptyMap())
             if (_state.value.jobId == jobId) {
-                _state.value = SliceServiceState(jobId = jobId, isRunning = false, error = "Slicer engine failed to load")
+                _state.value = SliceServiceState(jobId = jobId, isRunning = false, error = getString(R.string.sys_slicer_engine_failed))
             }
             stopSelf()
             return
@@ -401,7 +404,7 @@ class SliceForegroundService : Service() {
                 jobId = jobId,
                 isRunning = true,
                 progress = 0f,
-                status = "Starting…",
+                status = AppStrings.get(R.string.vm_starting),
                 autoPrint = autoPrint,
             )
         }
@@ -409,7 +412,7 @@ class SliceForegroundService : Service() {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                buildProgressNotification("Starting…", 0f),
+                buildProgressNotification(getString(R.string.vm_starting), 0f),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         }
@@ -473,7 +476,8 @@ class SliceForegroundService : Service() {
                                 percent: Int,
                             ) {
                                 if (_state.value.jobId != jobId) return
-                                _state.update { it.copy(progress = percent / 100f, status = text) }
+                                val stage = world.yemyat.slicepilot.model.SliceStageText.localize(text)
+                                _state.update { it.copy(progress = percent / 100f, status = stage) }
                                 showProgressNotification()
                             }
                         },
@@ -503,12 +507,12 @@ class SliceForegroundService : Service() {
         if (jobId != 0L && _state.value.jobId != jobId) {
             // A stale cancel for a finished/previous job must not tear down a newly started job.
             if (!_state.value.isRunning) {
-                ensureForeground(buildProgressNotification("Cancelling…", _state.value.progress))
+                ensureForeground(buildProgressNotification(getString(R.string.sys_cancelling), _state.value.progress))
                 stopAndClear()
             }
             return
         }
-        ensureForeground(buildProgressNotification("Cancelling…", _state.value.progress))
+        ensureForeground(buildProgressNotification(getString(R.string.sys_cancelling), _state.value.progress))
         sliceJob?.cancel()
         NativeLib.nativeCancel()
         _state.update {
@@ -560,7 +564,7 @@ class SliceForegroundService : Service() {
             it.copy(
                 isRunning = false,
                 progress = 0f,
-                status = "Slice failed",
+                status = getString(R.string.slicing_failed),
                 error = error,
             )
         }
@@ -569,8 +573,8 @@ class SliceForegroundService : Service() {
         } catch (_: Exception) {
         }
         showResultNotification(
-            title = "Slice failed",
-            text = error.ifBlank { "Unknown error" },
+            title = getString(R.string.slicing_failed),
+            text = error.ifBlank { getString(R.string.sys_unknown_error) },
             openPreview = false,
             error = true,
         )
@@ -602,7 +606,7 @@ class SliceForegroundService : Service() {
         _state.update {
             it.copy(
                 gcodePath = outPath,
-                status = "Parsing G-code preview 0%",
+                status = getString(R.string.sys_parsing_preview, 0),
                 progress = 0.80f,
             )
         }
@@ -615,7 +619,7 @@ class SliceForegroundService : Service() {
                         _state.update {
                             it.copy(
                                 progress = 0.80f + 0.18f * p,
-                                status = "Parsing G-code preview ${(p * 100).toInt()}%",
+                                status = getString(R.string.sys_parsing_preview, (p * 100).toInt()),
                             )
                         }
                         showProgressNotification()
@@ -629,7 +633,7 @@ class SliceForegroundService : Service() {
 
         var stats: GcodeStats? = null
         try {
-            _state.update { it.copy(status = "Parsing G-code stats", progress = 0.98f) }
+            _state.update { it.copy(status = getString(R.string.sys_parsing_stats), progress = 0.98f) }
             showProgressNotification(force = true)
             stats = GcodePreviewParser.parseStats(File(outPath))
         } catch (_: Throwable) {
@@ -644,7 +648,7 @@ class SliceForegroundService : Service() {
             it.copy(
                 isRunning = false,
                 progress = 1f,
-                status = "Slice complete",
+                status = getString(R.string.slicing_complete),
                 gcodePath = outPath,
                 preview = preview,
                 stats = stats,
@@ -656,7 +660,7 @@ class SliceForegroundService : Service() {
         } catch (_: Exception) {
         }
         showResultNotification(
-            title = "Slice complete",
+            title = getString(R.string.slicing_complete),
             text = completeNotificationText(outPath, stats),
             openPreview = true,
             error = false,
@@ -727,8 +731,8 @@ class SliceForegroundService : Service() {
         NotificationCompat
             .Builder(this, CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Slicing model")
-            .setContentText(status.ifBlank { "Working…" })
+            .setContentTitle(getString(R.string.sys_slicing_model))
+            .setContentText(status.ifBlank { getString(R.string.ui_working) })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -736,7 +740,7 @@ class SliceForegroundService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setProgress(100, (progress.coerceIn(0f, 1f) * 100f).toInt(), false)
             .setContentIntent(openAppPendingIntent(false))
-            .addAction(0, "Cancel", cancelPendingIntent(_state.value.jobId))
+            .addAction(0, getString(R.string.cancel), cancelPendingIntent(_state.value.jobId))
             .setGroup(GROUP_SLICE)
             .build()
 
@@ -746,7 +750,7 @@ class SliceForegroundService : Service() {
     ): String {
         val details =
             buildString {
-                stats?.layerCount?.let { append("$it layers") }
+                stats?.layerCount?.let { append(resources.getQuantityString(R.plurals.sys_layers_count, it, it)) }
                 stats?.estimatedTimeLabel?.let {
                     if (isNotEmpty()) append(" · ")
                     append(it)

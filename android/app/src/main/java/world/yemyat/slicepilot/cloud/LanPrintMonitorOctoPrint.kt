@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -335,7 +337,7 @@ class LanPrintMonitorOctoPrint : PrintMonitor {
         ): CloudResult<LanPrintManager.DiscoveredPrinter> =
             withContext(Dispatchers.IO) {
                 val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
-                if (host.isBlank()) return@withContext CloudResult.Err("Enter a printer IP address or hostname")
+                if (host.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
                 val ports = if (explicitPort != null) listOf(explicitPort) else listOf(80, 5000)
                 val key = apiKey.trim()
                 val client = SharedHttpClient.base.newBuilder()
@@ -343,7 +345,7 @@ class LanPrintMonitorOctoPrint : PrintMonitor {
                     .readTimeout(5, TimeUnit.SECONDS)
                     .build()
                 var authError = false
-                var lastErr = "No OctoPrint server answered at $host"
+                var lastErr = AppStrings.get(R.string.lan_octo_none, host)
 
                 for (port in ports) {
                     val base = if (port == 80) "http://$host" else "http://$host:$port"
@@ -355,11 +357,11 @@ class LanPrintMonitorOctoPrint : PrintMonitor {
                         client.newCall(req).execute().use { resp ->
                             if (resp.code == 401 || resp.code == 403) {
                                 authError = true
-                                lastErr = "OctoPrint at $host:$port rejected the API key."
+                                lastErr = AppStrings.get(R.string.lan_octo_api_key_rejected_at, host, port)
                                 return@use
                             }
                             if (!resp.isSuccessful) {
-                                lastErr = "HTTP ${resp.code} from $host:$port"
+                                lastErr = AppStrings.get(R.string.lan_err_http_from, resp.code, host, port)
                                 return@use
                             }
                             val json = JSONObject(resp.body?.string().orEmpty())
@@ -382,7 +384,7 @@ class LanPrintMonitorOctoPrint : PrintMonitor {
                         lastErr = "Couldn't reach $host:$port (${e.message ?: e.javaClass.simpleName})"
                     }
                 }
-                if (authError) CloudResult.Err("OctoPrint API key required or invalid for $host.")
+                if (authError) CloudResult.Err(AppStrings.get(R.string.lan_octo_api_key_required, host))
                 else CloudResult.Err(lastErr)
             }
 
@@ -402,7 +404,7 @@ class LanPrintMonitorOctoPrint : PrintMonitor {
                     .readTimeout(60, TimeUnit.SECONDS)
                     .build()
 
-                onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
+                onStatus(AppStrings.get(R.string.lan_status_uploading_to, printer.name.ifBlank { printer.ip }))
                 val body = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
                     .addFormDataPart("select", "true")
@@ -426,19 +428,19 @@ class LanPrintMonitorOctoPrint : PrintMonitor {
                     client.newCall(req).execute().use { resp ->
                         val text = resp.body?.string().orEmpty()
                         if (resp.code == 401 || resp.code == 403) {
-                            return@withContext CloudResult.Err("OctoPrint rejected the API key.")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_octo_api_key_rejected))
                         }
                         if (!resp.isSuccessful) {
-                            return@withContext CloudResult.Err("OctoPrint upload failed (HTTP ${resp.code}): ${text.take(120)}")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_upload_http, "OctoPrint", resp.code, text.take(120)))
                         }
                         val parsed = try { JSONObject(text) } catch (_: Exception) { null }
                         if (parsed != null && parsed.has("effectivePrint") && !parsed.optBoolean("effectivePrint", true)) {
-                            return@withContext CloudResult.Err("File uploaded, but OctoPrint did not start the print (printer busy or not ready).")
+                            return@withContext CloudResult.Err(AppStrings.get(R.string.lan_octo_not_started))
                         }
                         CloudResult.Ok(Unit)
                     }
                 } catch (e: Exception) {
-                    CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: "upload failed"))
+                    CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: AppStrings.get(R.string.lan_err_upload_failed)))
                 }
             }
     }

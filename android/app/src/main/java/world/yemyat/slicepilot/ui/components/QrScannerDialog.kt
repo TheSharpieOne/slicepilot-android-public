@@ -133,7 +133,7 @@ fun QrScannerDialog(
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color.Black.copy(alpha = 0.55f)),
             ) {
-                Icon(Icons.Filled.Close, "Close", tint = Color.White)
+                Icon(Icons.Filled.Close, stringResource(R.string.close), tint = Color.White)
             }
             Text(
                 stringResource(R.string.line_up_the_qr_code_shown_on_the_printer_s_scree),

@@ -18,6 +18,8 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /**
  * Bambu Lab Cloud MQTT 3.1.1 over standard CA-verified TLS (`us.mqtt.bambulab.com:8883` /
@@ -427,10 +429,10 @@ class BambuCloudMqttManager {
                     errCode == 0x05024009L ||
                     reason.contains("verify", ignoreCase = true) ||
                     reason.contains("auth", ignoreCase = true) ->
-                    "Printer firmware requires Bambu Authorization Control for cloud controls. Enable LAN Developer Mode for direct control."
+                    AppStrings.get(R.string.cl_bambu_auth_control_required)
 
                 reason.isNotBlank() && !reason.equals("success", ignoreCase = true) ->
-                    "Printer rejected command: $reason"
+                    AppStrings.get(R.string.cl_printer_rejected_command, reason)
 
                 else -> null
             }

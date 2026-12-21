@@ -46,6 +46,7 @@ import world.yemyat.slicepilot.ui.theme.filamentColor
 import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.AppStrings
 import world.yemyat.slicepilot.R
 
 /**
@@ -99,56 +100,56 @@ fun AdvancedSettingsSheet(
     val supportSummary =
         if (config.supportEnabled) {
             buildList {
-                add("On")
+                add(AppStrings.get(R.string.ui_on))
                 add(labelOf(config.supportStyle))
                 if (config.supportFilamentPreset != null && vm.supportMaterialAvailable()) {
-                    add(if (config.supportInterfaceOnly) "interface spool" else "full spool")
+                    add(AppStrings.get(if (config.supportInterfaceOnly) R.string.ui_interface_spool else R.string.ui_full_spool))
                 }
-                if (config.supportOnPlateOnly) add("plate only")
+                if (config.supportOnPlateOnly) add(AppStrings.get(R.string.ui_plate_only))
             }.joinToString(" · ")
         } else {
-            "Off"
+            stringResource(R.string.ui_off)
         }
     val strengthSummary =
         listOfNotNull(
-            config.wallLoops?.let { "$it walls" },
-            config.infillDensity?.let { "$it% infill" },
+            config.wallLoops?.let { AppStrings.plural(R.plurals.ui_walls, it, it) },
+            config.infillDensity?.let { AppStrings.get(R.string.ui_infill_percent, it) },
             config.infillPattern?.let(::labelOf),
-        ).ifEmpty { listOf("Preset defaults") }.joinToString(" · ")
+        ).ifEmpty { listOf(stringResource(R.string.ui_preset_defaults)) }.joinToString(" · ")
     val surfacesSummary =
         listOfNotNull(
             config.layerHeight?.let(::mm),
-            config.topShellLayers?.let { "$it top" },
-            config.bottomShellLayers?.let { "$it bottom" },
-            if (config.ironing) "Ironing" else null,
-        ).ifEmpty { listOf("Preset defaults") }.joinToString(" · ")
+            config.topShellLayers?.let { AppStrings.get(R.string.ui_n_top, it) },
+            config.bottomShellLayers?.let { AppStrings.get(R.string.ui_n_bottom, it) },
+            if (config.ironing) stringResource(R.string.ui_ironing) else null,
+        ).ifEmpty { listOf(stringResource(R.string.ui_preset_defaults)) }.joinToString(" · ")
     val adhesionSummary =
         listOf(
             when (config.adhesion) {
-                "brim" -> "Brim ${config.brimWidth ?: 5} mm"
-                "skirt" -> "Skirt"
-                "raft" -> "Raft"
-                "none" -> "No adhesion"
-                else -> "Auto"
+                "brim" -> stringResource(R.string.ui_brim_mm, config.brimWidth ?: 5)
+                "skirt" -> stringResource(R.string.ui_skirt)
+                "raft" -> stringResource(R.string.ui_raft)
+                "none" -> stringResource(R.string.ui_no_adhesion)
+                else -> stringResource(R.string.auto)
             },
-            SeamOptions[config.seamPosition] ?: SeamDefault,
+            seamLabel(config.seamPosition) ?: seamLabel(SeamDefault)!!,
         ).joinToString(" · ")
     val speedsSummary =
         listOfNotNull(
-            config.wallSpeed?.let { "Wall $it" },
-            config.infillSpeed?.let { "Infill $it" },
-            config.travelSpeed?.let { "Travel $it" },
-        ).ifEmpty { listOf("Preset defaults") }.joinToString(" · ")
+            config.wallSpeed?.let { AppStrings.get(R.string.ui_wall_speed_value, it) },
+            config.infillSpeed?.let { AppStrings.get(R.string.ui_infill_speed_value, it) },
+            config.travelSpeed?.let { AppStrings.get(R.string.ui_travel_speed_value, it) },
+        ).ifEmpty { listOf(stringResource(R.string.ui_preset_defaults)) }.joinToString(" · ")
     val temperaturesSummary =
         listOfNotNull(
-            config.nozzleTemp?.let { "Nozzle $it °C" },
-            config.bedTemp?.let { if (it == 0) "Bed Off" else "Bed $it °C" },
-        ).ifEmpty { listOf("Filament defaults") }.joinToString(" · ")
+            config.nozzleTemp?.let { AppStrings.get(R.string.ui_nozzle_temp_value, it) },
+            config.bedTemp?.let { if (it == 0) AppStrings.get(R.string.ui_bed_off) else AppStrings.get(R.string.ui_bed_temp_value, it) },
+        ).ifEmpty { listOf(stringResource(R.string.ui_filament_defaults)) }.joinToString(" · ")
     val flushSummary =
         listOfNotNull(
-            config.flushMultiplier?.let { "Flush ${multiplier(it)}" },
+            config.flushMultiplier?.let { AppStrings.get(R.string.ui_flush_value, multiplier(it)) },
             pairsLabel(config.flushPairs.size),
-        ).ifEmpty { listOf("Computed purge volumes") }.joinToString(" · ")
+        ).ifEmpty { listOf(stringResource(R.string.ui_computed_purge_volumes)) }.joinToString(" · ")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -170,9 +171,11 @@ fun AdvancedSettingsSheet(
                     val preset = vm.printSetupProcess(quality)
                     Text(
                         text =
-                            "Overrides the $quality preset" +
-                                (if (preset == null) "" else " ($preset)") +
-                                ".",
+                            if (preset == null) {
+                                stringResource(R.string.ui_overrides_preset, quality)
+                            } else {
+                                stringResource(R.string.ui_overrides_preset_named, quality, preset)
+                            },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -211,7 +214,7 @@ fun AdvancedSettingsSheet(
                         label = stringResource(R.string.style),
                         options = SupportStyles.map(::labelOf),
                         current = labelOf(config.supportStyle),
-                        onSelect = { vm.setSupportStyle(it.lowercase()) },
+                        onSelect = { label -> vm.setSupportStyle(SupportStyles.first { labelOf(it) == label }) },
                     )
                     // Canvas-equipped single-nozzle printers (CC2, CC1 + Canvas) swap spools via
                     // M6211; defaulting to "Interface only" swaps only on the few overhang contact
@@ -231,11 +234,13 @@ fun AdvancedSettingsSheet(
                             onSelect = { vm.setSupportMaterial(it) },
                         )
                         if (config.supportFilamentPreset != null) {
+                            val interfaceOnlyLabel = stringResource(R.string.ui_interface_only)
+                            val fullSupportLabel = stringResource(R.string.ui_full_support)
                             OptionRow(
                                 label = stringResource(R.string.support_material_on),
-                                options = listOf("Interface only", "Full support"),
-                                current = if (config.supportInterfaceOnly) "Interface only" else "Full support",
-                                onSelect = { vm.setSupportInterfaceOnly(it == "Interface only") },
+                                options = listOf(interfaceOnlyLabel, fullSupportLabel),
+                                current = if (config.supportInterfaceOnly) interfaceOnlyLabel else fullSupportLabel,
+                                onSelect = { vm.setSupportInterfaceOnly(it == interfaceOnlyLabel) },
                             )
                         }
                     }
@@ -256,9 +261,9 @@ fun AdvancedSettingsSheet(
                         title = stringResource(R.string.on_build_plate_only),
                         subtitle =
                             if (config.supportOnPlateOnly) {
-                                "Supports the bed, not the model"
+                                stringResource(R.string.ui_supports_bed_not_model)
                             } else {
-                                "Supports overhangs anywhere"
+                                stringResource(R.string.ui_supports_overhangs_anywhere)
                             },
                         checked = config.supportOnPlateOnly,
                         onCheckedChange = { vm.setSupportOnPlateOnly(it) },
@@ -320,7 +325,7 @@ fun AdvancedSettingsSheet(
                 SwitchRow(
                     icon = Icons.Filled.Build,
                     title = stringResource(R.string.top_surface_ironing),
-                    subtitle = if (config.ironing) "On" else "Off",
+                    subtitle = stringResource(if (config.ironing) R.string.ui_on else R.string.ui_off),
                     checked = config.ironing,
                     onCheckedChange = { vm.setIroning(it) },
                 )
@@ -348,10 +353,10 @@ fun AdvancedSettingsSheet(
                 }
                 DropdownRow(
                     label = stringResource(R.string.seam_position),
-                    options = SeamOptions.entries.map { (key, label) -> MenuOption(label, key) },
+                    options = SeamOptions.entries.map { (key, label) -> MenuOption(stringResource(label), key) },
                     selected = config.seamPosition,
                     onSelect = { vm.setSeamPosition(it) },
-                    placeholder = SeamDefault,
+                    placeholder = seamLabel(SeamDefault)!!,
                 )
             }
 
@@ -430,8 +435,7 @@ fun AdvancedSettingsSheet(
                         format = ::multiplier,
                     ) { vm.setFlushMultiplier(it) }
                     Text(
-                        "Purges more filament after each colour change. Raise it if a dark colour " +
-                            "bleeds into a lighter one; it uses more filament and time.",
+                        stringResource(R.string.purges_more_filament_after_each_colour_change_ra),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -444,8 +448,8 @@ fun AdvancedSettingsSheet(
                             Text(stringResource(R.string.per_colour_volumes), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 when {
-                                    swapSet == null -> "Pick a multi-colour model or a support spool to edit pairs"
-                                    else -> pairsLabel(config.flushPairs.size) ?: "Computed for each colour pair"
+                                    swapSet == null -> stringResource(R.string.ui_pick_multicolour_to_edit_pairs)
+                                    else -> pairsLabel(config.flushPairs.size) ?: stringResource(R.string.ui_computed_for_each_pair)
                                 },
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -513,7 +517,7 @@ fun AdvancedSettingsSheet(
         AlertDialog(
             onDismissRequest = { pendingDeletePreset = null },
             title = { Text(stringResource(R.string.delete_preset)) },
-            text = { Text("Remove \"${toDelete.name}\" from your saved presets?") },
+            text = { Text(stringResource(R.string.ui_remove_preset_confirm, toDelete.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -542,7 +546,7 @@ private fun SavedPresetsStrip(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BrandSectionLabel("Saved presets")
+            BrandSectionLabel(stringResource(R.string.ui_saved_presets))
             Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = onSaveClick,
@@ -577,7 +581,7 @@ private fun SavedPresetsStrip(
                         trailingIcon = {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "Delete ${preset.name}",
+                                contentDescription = stringResource(R.string.ui_delete_named, preset.name),
                                 modifier =
                                     Modifier
                                         .size(15.dp)
@@ -599,33 +603,33 @@ fun advancedSummary(config: SliceConfig): String {
     val overrides =
         listOfNotNull(
             config.layerHeight?.let(::mm),
-            config.wallLoops?.let { "$it walls" },
-            config.infillDensity?.let { "$it% infill" },
+            config.wallLoops?.let { AppStrings.plural(R.plurals.ui_walls, it, it) },
+            config.infillDensity?.let { AppStrings.get(R.string.ui_infill_percent, it) },
             config.infillPattern?.let(::labelOf),
-            if (config.ironing) "Ironing" else null,
+            if (config.ironing) AppStrings.get(R.string.ui_ironing) else null,
             when (config.adhesion) {
-                "brim" -> "Brim ${config.brimWidth ?: 5} mm"
-                "skirt" -> "Skirt"
-                "raft" -> "Raft"
-                "none" -> "No adhesion"
+                "brim" -> AppStrings.get(R.string.ui_brim_mm, config.brimWidth ?: 5)
+                "skirt" -> AppStrings.get(R.string.ui_skirt)
+                "raft" -> AppStrings.get(R.string.ui_raft)
+                "none" -> AppStrings.get(R.string.ui_no_adhesion)
                 else -> null
             },
-            if (config.seamPosition != "aligned") SeamOptions[config.seamPosition] else null,
+            if (config.seamPosition != "aligned") seamLabel(config.seamPosition) else null,
             if (config.wallSpeed != null || config.infillSpeed != null || config.travelSpeed != null) {
-                "Custom speeds"
+                AppStrings.get(R.string.ui_custom_speeds)
             } else {
                 null
             },
-            config.nozzleTemp?.let { "Nozzle $it°C" },
-            config.bedTemp?.let { if (it == 0) "Bed off" else "Bed $it°C" },
-            if (config.supportEnabled) "Support ${labelOf(config.supportStyle)}" else null,
-            config.flushMultiplier?.let { "Flush ${multiplier(it)}" },
+            config.nozzleTemp?.let { AppStrings.get(R.string.ui_nozzle_temp_value, it) },
+            config.bedTemp?.let { if (it == 0) AppStrings.get(R.string.ui_bed_off) else AppStrings.get(R.string.ui_bed_temp_value, it) },
+            if (config.supportEnabled) AppStrings.get(R.string.ui_support_style_value, labelOf(config.supportStyle)) else null,
+            config.flushMultiplier?.let { AppStrings.get(R.string.ui_flush_value, multiplier(it)) },
             pairsLabel(config.flushPairs.size),
         )
     return if (overrides.isEmpty()) {
-        "Using preset defaults"
+        AppStrings.get(R.string.ui_using_preset_defaults)
     } else {
-        "${overrides.size} ${if (overrides.size == 1) "override" else "overrides"} · ${overrides.joinToString(" · ")}"
+        AppStrings.plural(R.plurals.ui_overrides_summary, overrides.size, overrides.size, overrides.joinToString(" · "))
     }
 }
 
@@ -687,14 +691,16 @@ private val AdhesionOptions = listOf("auto", "brim", "skirt", "raft", "none")
 // The native names, and the words shown for them - "aligned_back" cannot go on screen as-is.
 private val SeamOptions =
     linkedMapOf(
-        "aligned" to "Aligned",
-        "aligned_back" to "Aligned back",
-        "back" to "Back",
-        "nearest" to "Nearest",
-        "random" to "Random",
+        "aligned" to R.string.ui_seam_aligned,
+        "aligned_back" to R.string.ui_seam_aligned_back,
+        "back" to R.string.ui_seam_back,
+        "nearest" to R.string.ui_seam_nearest,
+        "random" to R.string.ui_seam_random,
     )
 
-private val SeamDefault = "Aligned"
+private const val SeamDefault = "aligned"
+
+private fun seamLabel(key: String): String? = SeamOptions[key]?.let { AppStrings.get(it) }
 private val SupportStyles = listOf("grid", "snug", "trees")
 
 private fun mm(v: Float): String = String.format(Locale.US, "%.2f mm", v)
@@ -703,8 +709,7 @@ private fun mm(v: Float): String = String.format(Locale.US, "%.2f mm", v)
 private fun pairsLabel(count: Int): String? =
     when (count) {
         0 -> null
-        1 -> "1 flush pair edited"
-        else -> "$count flush pairs edited"
+        else -> AppStrings.plural(R.plurals.ui_flush_pairs_edited, count, count)
     }
 
 /** "1.0×", "1.25×", "1.5×": two decimals only when the rung needs them. */
@@ -713,13 +718,32 @@ private fun multiplier(v: Float): String {
     return String.format(Locale.US, pattern, v)
 }
 
-private fun labelOf(value: String): String = value.replaceFirstChar { it.uppercaseChar() }
+/** Infill pattern / support style / adhesion value as shown on screen. */
+private fun labelOf(value: String): String =
+    when (value) {
+        "grid" -> AppStrings.get(R.string.ui_pattern_grid)
+        "gyroid" -> AppStrings.get(R.string.ui_pattern_gyroid)
+        "lines" -> AppStrings.get(R.string.ui_pattern_lines)
+        "triangles" -> AppStrings.get(R.string.ui_pattern_triangles)
+        "honeycomb" -> AppStrings.get(R.string.ui_pattern_honeycomb)
+        "cubic" -> AppStrings.get(R.string.ui_pattern_cubic)
+        "concentric" -> AppStrings.get(R.string.ui_pattern_concentric)
+        "lightning" -> AppStrings.get(R.string.ui_pattern_lightning)
+        "snug" -> AppStrings.get(R.string.ui_support_snug)
+        "trees" -> AppStrings.get(R.string.ui_support_trees)
+        "auto" -> AppStrings.get(R.string.auto)
+        "brim" -> AppStrings.get(R.string.ui_brim)
+        "skirt" -> AppStrings.get(R.string.ui_skirt)
+        "raft" -> AppStrings.get(R.string.ui_raft)
+        "none" -> AppStrings.get(R.string.none)
+        else -> value.replaceFirstChar { it.uppercaseChar() }
+    }
 
 /** A spool as the app writes it everywhere: "PLA · Tray 2", or "Same as model" for no spool. */
 private fun materialLabel(option: MaterialOption?): String =
     when {
-        option == null -> "Same as model"
-        option.trayId != null -> "${option.label} \u00b7 Tray ${option.trayId + 1}"
+        option == null -> AppStrings.get(R.string.ui_same_as_model)
+        option.trayId != null -> AppStrings.get(R.string.ui_material_tray, option.label, option.trayId + 1)
         else -> option.label
     }
 
@@ -738,8 +762,8 @@ private fun TemperatureOverrideRow(
     var customOpen by remember { mutableStateOf(false) }
     val valueText =
         when {
-            current == null -> "Auto"
-            allowOff && current == 0 -> "Off (0 °C)"
+            current == null -> stringResource(R.string.auto)
+            allowOff && current == 0 -> stringResource(R.string.ui_off_zero_c)
             else -> "$current °C"
         }
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -787,7 +811,7 @@ private fun TemperatureOverrideRow(
                     onClick = { onChange(temp) },
                     label = {
                         Text(
-                            if (allowOff && temp == 0) "Off" else "$temp°",
+                            if (allowOff && temp == 0) stringResource(R.string.ui_off) else "$temp°",
                             fontSize = 12.sp,
                         )
                     },
@@ -864,7 +888,7 @@ private fun ExpandableFieldCard(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = if (expanded) "Collapse $label" else "Expand $label",
+                    contentDescription = stringResource(if (expanded) R.string.ui_collapse_named else R.string.ui_expand_named, label),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -918,7 +942,7 @@ private fun <T> StepperRow(
         ) {
             StepButton(Icons.Filled.Remove) { onPick(options[stepIndex(index, -1, options.size)]) }
             Text(
-                text = current?.let(format) ?: "Preset",
+                text = current?.let(format) ?: stringResource(R.string.preset),
                 modifier = Modifier.widthIn(min = 62.dp),
                 textAlign = TextAlign.Center,
                 fontSize = 13.sp,

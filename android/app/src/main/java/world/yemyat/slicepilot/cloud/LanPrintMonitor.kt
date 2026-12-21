@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import com.hivemq.client.mqtt.MqttClient
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient
@@ -456,9 +458,9 @@ class LanPrintMonitor : PrintMonitor {
             when (val first = sendStartPrintRpc(fileName, slots, bedLeveling)) {
                 is StartPrintRpcResult.Ok -> return@withContext CloudResult.Ok(Unit)
                 is StartPrintRpcResult.Rejected ->
-                    return@withContext CloudResult.Err("Printer rejected start (error ${first.code})")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_rejected_start, first.code))
                 is StartPrintRpcResult.Timeout ->
-                    return@withContext CloudResult.Err("Printer did not respond")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_no_response))
                 is StartPrintRpcResult.SendFailed -> {
                     if (!reusedExisting) {
                         return@withContext CloudResult.Err(LanPrintManager.friendlyLanError(ip, first.reason))
@@ -471,8 +473,8 @@ class LanPrintMonitor : PrintMonitor {
                     if (err != null) return@withContext err
                     return@withContext when (val retry = sendStartPrintRpc(fileName, slots, bedLeveling)) {
                         is StartPrintRpcResult.Ok -> CloudResult.Ok(Unit)
-                        is StartPrintRpcResult.Rejected -> CloudResult.Err("Printer rejected start (error ${retry.code})")
-                        is StartPrintRpcResult.Timeout -> CloudResult.Err("Printer did not respond")
+                        is StartPrintRpcResult.Rejected -> CloudResult.Err(AppStrings.get(R.string.lan_err_rejected_start, retry.code))
+                        is StartPrintRpcResult.Timeout -> CloudResult.Err(AppStrings.get(R.string.lan_err_no_response))
                         is StartPrintRpcResult.SendFailed ->
                             CloudResult.Err(LanPrintManager.friendlyLanError(ip, retry.reason))
                     }
@@ -497,16 +499,16 @@ class LanPrintMonitor : PrintMonitor {
             if (!isSlotFull || attempt == retryDelaysMs.size) {
                 val raw =
                     when {
-                        regErr != null -> "Printer registration failed: $regErr"
+                        regErr != null -> AppStrings.get(R.string.lan_err_registration_failed, regErr)
                         !lastConnectError.isNullOrBlank() -> lastConnectError!!
                         else -> "failed to connect"
                     }
                 return CloudResult.Err(LanPrintManager.friendlyLanError(ip, raw))
             }
             Log.i(TAG, "CC2 registration returned '$regErr', waiting ${retryDelaysMs[attempt]}ms (attempt ${attempt + 1})")
-            onStatus?.invoke("Waiting for a printer connection slot…")
+            onStatus?.invoke(AppStrings.get(R.string.lan_status_waiting_slot))
             delay(retryDelaysMs[attempt])
-            onStatus?.invoke("Starting print…")
+            onStatus?.invoke(AppStrings.get(R.string.cl_status_starting_print))
         }
         return CloudResult.Err(LanPrintManager.friendlyLanError(ip, "Printer registration failed: too many clients"))
     }
@@ -523,11 +525,11 @@ class LanPrintMonitor : PrintMonitor {
         slots: List<PrintSlot>,
         bedLeveling: Boolean,
     ): StartPrintRpcResult {
-        val c = client ?: return StartPrintRpcResult.SendFailed("MQTT client not connected")
+        val c = client ?: return StartPrintRpcResult.SendFailed(AppStrings.get(R.string.lan_err_mqtt_not_connected))
         val cid = clientId
         val sn = serial
         if (cid.isBlank() || sn.isBlank()) {
-            return StartPrintRpcResult.SendFailed("MQTT session not registered")
+            return StartPrintRpcResult.SendFailed(AppStrings.get(R.string.lan_err_mqtt_not_registered))
         }
 
         val reqId = allocateRpcId()
@@ -556,7 +558,7 @@ class LanPrintMonitor : PrintMonitor {
         } catch (e: Exception) {
             pendingRequests.remove(reqId)
             if (e is CancellationException) throw e
-            return StartPrintRpcResult.SendFailed(e.message ?: "MQTT publish failed")
+            return StartPrintRpcResult.SendFailed(e.message ?: AppStrings.get(R.string.lan_err_mqtt_publish_failed))
         }
 
         val reply =

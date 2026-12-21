@@ -6,6 +6,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /** MakerWorld (makerworld.com, by Bambu Lab) access. Primary route is the Bambu
  *  gateway Bambu Handy itself uses (`api.bambulab.com/v1/search-service/...`,
@@ -51,7 +53,7 @@ internal object MakerworldApi {
                     ?.bufferedReader()
                     ?.use { it.readText() } ?: ""
             if (body.contains("Just a moment")) {
-                throw IOException("MakerWorld is blocking this network (Cloudflare check). Try mobile data or Wi-Fi and retry.")
+                throw IOException(AppStrings.get(R.string.cl_mw_cloudflare_retry))
             }
             val keep = LinkedHashMap<String, String>()
             conn.headerFields["Set-Cookie"]?.forEach { sc ->
@@ -192,7 +194,7 @@ internal object MakerworldApi {
                 ModelListing(
                     source = ModelSource.MAKERWORLD.id,
                     id = id,
-                    name = o.optString("title", "Untitled").ifBlank { "Untitled" },
+                    name = o.optString("title", "").ifBlank { AppStrings.get(R.string.cl_untitled_model) },
                     author = o.optJSONObject("designCreator")?.optString("name", "")?.takeIf { it.isNotBlank() },
                     thumbnailUrl = o.optString("cover", "").takeIf { it.startsWith("http") },
                     downloads = o.optInt("downloadCount").takeIf { it > 0 },
@@ -228,14 +230,14 @@ internal object MakerworldApi {
         val html =
             try {
                 val code = conn.responseCode
-                if (code == 403) throw IOException("MakerWorld is blocking this network (Cloudflare check).")
+                if (code == 403) throw IOException(AppStrings.get(R.string.cl_mw_cloudflare))
                 if (code !in 200..299) throw IOException("MakerWorld returned HTTP $code")
                 conn.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 conn.disconnect()
             }
         if (html.contains("Just a moment")) {
-            throw IOException("MakerWorld is blocking this network (Cloudflare check).")
+            throw IOException(AppStrings.get(R.string.cl_mw_cloudflare))
         }
         dumpDir?.let { dir ->
             runCatching {
@@ -412,7 +414,7 @@ internal object MakerworldApi {
             author =
                 user?.optString("name", "")?.takeIf { it.isNotBlank() }
                     ?: user?.optString("handle", "")?.takeIf { it.isNotBlank() }
-                    ?: "Unknown",
+                    ?: AppStrings.get(R.string.cl_unknown_author),
             avatarUrl = user?.optString("avatar", "")?.takeIf { it.startsWith("http") },
             createdAt = optString("createTime", "").takeIf { it.isNotBlank() },
             text = text,
@@ -456,7 +458,7 @@ internal object MakerworldApi {
         // The gateway accepts several password encodings depending on region/version;
         // try the documented ones in order, but stop immediately on CAPTCHA/WAF, MFA,
         // or definitive credential/rate-limit rejections so we never spam extra POSTs.
-        var lastError = IOException("Bambu sign-in failed.")
+        var lastError = IOException(AppStrings.get(R.string.cl_bambu_sign_in_failed))
         val attempts =
             buildList {
                 add(JSONObject().put("account", email).put("password", password))
@@ -593,7 +595,7 @@ internal object MakerworldApi {
                 try {
                     android.util.Log.w("MakerWorld", "bambu login HTTP $httpCode: non-JSON response")
                 } catch (_: RuntimeException) {}
-                throw BambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+                throw BambuCaptchaRequired(AppStrings.get(R.string.cl_bambu_security_check_webview))
             }
         val access = json.optString("accessToken", "").ifBlank { json.optString("token", "") }
         val loginType = json.optString("loginType", "")
@@ -611,24 +613,24 @@ internal object MakerworldApi {
             )
         }
         if (loginType.equals("verifyCode", ignoreCase = true)) {
-            throw BambuVerificationRequired("A sign-in code was emailed to your address.")
+            throw BambuVerificationRequired(AppStrings.get(R.string.cl_sign_in_code_emailed))
         }
         if (loginType.equals("tfa", ignoreCase = true)) {
             val tfaKey = json.optString("tfaKey", "").trim()
             if (tfaKey.isNotBlank()) {
-                throw BambuTfaRequired(tfaKey, "Enter the 6-digit code from your authenticator app.")
+                throw BambuTfaRequired(tfaKey, AppStrings.get(R.string.cl_enter_authenticator_code))
             }
-            throw BambuCaptchaRequired("Two-factor sign-in requires completing verification in the web view.")
+            throw BambuCaptchaRequired(AppStrings.get(R.string.cl_bambu_tfa_needs_webview))
         }
         val errText =
             json.optString("error", "")
                 .ifBlank { json.optString("message", "") }
                 .ifBlank { json.optString("errorDescription", "") }
         if (isCaptchaLikeError(httpCode, loginType, errText)) {
-            throw BambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+            throw BambuCaptchaRequired(AppStrings.get(R.string.cl_bambu_security_check_webview))
         }
         throw IOException(
-            errText.ifBlank { "Bambu sign-in failed. Check the email and password." },
+            errText.ifBlank { AppStrings.get(R.string.cl_bambu_sign_in_failed_check_credentials) },
         )
     }
 
@@ -680,7 +682,7 @@ internal object MakerworldApi {
         token: String?,
     ): String {
         if (token.isNullOrBlank()) {
-            throw IOException("Sign in with your Bambu Lab account below to download from MakerWorld.")
+            throw IOException(AppStrings.get(R.string.cl_mw_sign_in_to_download))
         }
         // Two reference forms, because MakerWorld moved the 3mf off the profile record:
         //   instance/{id} → design-service f3mf route: {"name":…, "url":"https://…bblmw.com/…
@@ -719,7 +721,7 @@ internal object MakerworldApi {
             try {
                 val code = conn.responseCode
                 when (code) {
-                    401, 403 -> throw IOException("Sign in with your Bambu Lab account below to download from MakerWorld.")
+                    401, 403 -> throw IOException(AppStrings.get(R.string.cl_mw_sign_in_to_download))
                     in 200..299 -> conn.inputStream.bufferedReader().use { it.readText() }
                     else -> throw IOException("MakerWorld download returned HTTP $code")
                 }
@@ -728,7 +730,7 @@ internal object MakerworldApi {
             }
         val json = JSONObject(text)
         return json.optString("url", "").takeIf { it.startsWith("http") }
-            ?: throw IOException("MakerWorld returned no download link for this file.")
+            ?: throw IOException(AppStrings.get(R.string.cl_mw_no_download_link))
     }
 
     /** Decodes a JSON string literal body (handles \" \\ \n \uXXXX). */

@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -427,7 +429,7 @@ class LanPrintMonitorCreality : PrintMonitor {
         suspend fun probe(rawHost: String): CloudResult<LanPrintManager.DiscoveredPrinter> =
             withContext(Dispatchers.IO) {
                 val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
-                if (host.isBlank()) return@withContext CloudResult.Err("Enter a printer IP address or hostname")
+                if (host.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
                 val port = explicitPort ?: DEFAULT_WS_PORT
                 val client = SharedHttpClient.base.newBuilder()
                     .connectTimeout(5, TimeUnit.SECONDS)
@@ -468,7 +470,7 @@ class LanPrintMonitorCreality : PrintMonitor {
                 val info = withTimeoutOrNull(6_000) { done.await() }
                 try { socket.close(1000, null) } catch (_: Exception) {}
                 if (info == null) {
-                    return@withContext CloudResult.Err("No Creality OS printer answered on ws://$host:$port.")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.lan_creality_no_printer, host, port))
                 }
                 val model = info.optString("model", "").trim().ifBlank { "Creality OS" }
                 val hostname = info.optString("hostname", "").trim().ifBlank { "$model ($host)" }
@@ -501,7 +503,7 @@ class LanPrintMonitorCreality : PrintMonitor {
                 val fname = gcode.name.replace(Regex("""[\\/:*?"'<>|#\s]+"""), "_")
                 val encoded = URLEncoder.encode(fname, "UTF-8").replace("+", "%20")
 
-                onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
+                onStatus(AppStrings.get(R.string.lan_status_uploading_to, printer.name.ifBlank { printer.ip }))
                 fun doUpload(url: String): Pair<Int, String> {
                     val body = MultipartBody.Builder()
                         .setType(MultipartBody.FORM)
@@ -520,13 +522,13 @@ class LanPrintMonitorCreality : PrintMonitor {
                         text = retry.second
                     }
                     if (code != 200 || !text.contains("ok", ignoreCase = true)) {
-                        return@withContext CloudResult.Err("Creality upload failed (HTTP $code): ${text.take(120)}")
+                        return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_upload_http, "Creality", code, text.take(120)))
                     }
                 } catch (e: Exception) {
-                    return@withContext CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: "upload failed"))
+                    return@withContext CloudResult.Err(LanPrintManager.friendlyLanError(printer.ip, e.message ?: AppStrings.get(R.string.lan_err_upload_failed)))
                 }
 
-                onStatus("Starting print on ${printer.name.ifBlank { printer.ip }}…")
+                onStatus(AppStrings.get(R.string.cl_bambu_status_starting_print_on, printer.name.ifBlank { printer.ip }))
                 val wsPort = if (printer.port in 1..65535) printer.port else DEFAULT_WS_PORT
                 val path = "${defaultGcodeDir(printer.model)}/$fname"
                 val started = CompletableDeferred<Boolean>()
@@ -596,7 +598,7 @@ class LanPrintMonitorCreality : PrintMonitor {
                 delay(500)
                 try { sock.close(1000, null) } catch (_: Exception) {}
                 if (ok) CloudResult.Ok(Unit)
-                else CloudResult.Err("File uploaded, but Creality WebSocket start failed.")
+                else CloudResult.Err(AppStrings.get(R.string.lan_creality_start_failed))
             }
     }
 }

@@ -42,6 +42,12 @@ enum ModelBrowserHTTP {
 
     static let modelExtensions = [".stl", ".3mf", ".zip"]
 
+    /// Thrown when a MakerWorld download needs a Bambu Lab session. `ModelBrowser` compares against
+    /// this exact (localized) text to flip `bambuSignedIn` off, so keep both sides on this one value.
+    static var makerWorldSignInRequired: String {
+        String(localized: "Sign in with your Bambu Lab account below to download from MakerWorld.")
+    }
+
     static func isModelFile(_ name: String) -> Bool {
         let lower = name.lowercased()
         return modelExtensions.contains { lower.hasSuffix($0) }
@@ -64,7 +70,7 @@ enum ModelBrowserHTTP {
         timeout: TimeInterval = 20
     ) async throws -> (Data, Int) {
         guard let url = URL(string: urlString) else {
-            throw ModelBrowserError.message("Invalid URL.")
+            throw ModelBrowserError.message(String(localized: "Invalid URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "GET"
@@ -83,7 +89,7 @@ enum ModelBrowserHTTP {
         timeout: TimeInterval = 20
     ) async throws -> (Data, Int) {
         guard let url = URL(string: urlString) else {
-            throw ModelBrowserError.message("Invalid URL.")
+            throw ModelBrowserError.message(String(localized: "Invalid URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
@@ -106,7 +112,7 @@ enum ModelBrowserHTTP {
             throw ModelBrowserError.message("HTTP \(code)")
         }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ModelBrowserError.message("Unexpected JSON response.")
+            throw ModelBrowserError.message(String(localized: "Unexpected JSON response."))
         }
         return obj
     }
@@ -120,7 +126,7 @@ enum ModelBrowserHTTP {
             throw ModelBrowserError.message("HTTP \(code)")
         }
         guard let arr = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            throw ModelBrowserError.message("Unexpected JSON array response.")
+            throw ModelBrowserError.message(String(localized: "Unexpected JSON array response."))
         }
         return arr
     }
@@ -131,7 +137,7 @@ enum ModelBrowserHTTP {
         onProgress: @escaping @Sendable (Int) -> Void
     ) async throws -> URL {
         guard let url = URL(string: urlString) else {
-            throw ModelBrowserError.message("Invalid download URL.")
+            throw ModelBrowserError.message(String(localized: "Invalid download URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 60)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -274,9 +280,9 @@ enum ModelBrowserHTTP {
         }
         if let urlErr = error as? URLError {
             switch urlErr.code {
-            case .timedOut: return "The site took too long to respond."
+            case .timedOut: return String(localized: "The site took too long to respond.")
             case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost:
-                return "No network connection."
+                return String(localized: "No network connection.")
             default: return urlErr.localizedDescription
             }
         }
@@ -333,7 +339,7 @@ private final class DownloadTaskDelegate: NSObject, URLSessionDownloadDelegate, 
         didFinishDownloadingTo location: URL
     ) {
         if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            finish(.failure(ModelBrowserError.message("HTTP \(http.statusCode) downloading file.")))
+            finish(.failure(ModelBrowserError.message(String(localized: "HTTP \(http.statusCode) downloading file."))))
             return
         }
         let fm = FileManager.default
@@ -382,17 +388,17 @@ enum PrintablesAPI {
             headers: token.isEmpty ? headers : headers.merging(["Authorization": "Bearer \(token)"]) { _, new in new }
         )
         guard (200...299).contains(code) else {
-            throw ModelBrowserError.message("Printables returned HTTP \(code)")
+            throw ModelBrowserError.message(String(localized: "Printables returned HTTP \(code)"))
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ModelBrowserError.message("Printables returned invalid JSON.")
+            throw ModelBrowserError.message(String(localized: "Printables returned invalid JSON."))
         }
         if let errors = json["errors"] as? [[String: Any]], let first = errors.first {
             let msg = (first["message"] as? String) ?? "query failed"
             throw ModelBrowserError.message("Printables: \(msg)")
         }
         guard let dataObj = json["data"] as? [String: Any] else {
-            throw ModelBrowserError.message("Printables returned no data.")
+            throw ModelBrowserError.message(String(localized: "Printables returned no data."))
         }
         return dataObj
     }
@@ -442,7 +448,7 @@ enum PrintablesAPI {
             return ModelListing(
                 source: ModelSource.printables.rawValue,
                 id: id,
-                name: ModelBrowserHTTP.stringValue(o["name"]) ?? "Untitled",
+                name: ModelBrowserHTTP.stringValue(o["name"]) ?? String(localized: "Untitled"),
                 author: ModelBrowserHTTP.stringValue(userObj?["publicUsername"]),
                 thumbnailUrl: mediaUrl(imgPath),
                 downloads: ModelBrowserHTTP.intValue(o["downloadCount"])
@@ -466,7 +472,7 @@ enum PrintablesAPI {
         """
         let data = try await post(operation: "PrintDetail", query: gql, variables: ["id": listing.id])
         guard let printObj = data["print"] as? [String: Any] else {
-            throw ModelBrowserError.message("Printables model not found.")
+            throw ModelBrowserError.message(String(localized: "Printables model not found."))
         }
         var images: [String] = []
         if let arr = printObj["images"] as? [[String: Any]] {
@@ -544,7 +550,7 @@ enum PrintablesAPI {
         if !ok || link == nil {
             let errs = res?["errors"] as? [[String: Any]]
             let msgs = errs?.first?["messages"] as? [String]
-            throw ModelBrowserError.message(msgs?.first ?? "Printables has no download link for this file.")
+            throw ModelBrowserError.message(msgs?.first ?? String(localized: "Printables has no download link for this file."))
         }
         return link!
     }
@@ -587,7 +593,7 @@ enum PrintablesAPI {
             let parentId = ModelBrowserHTTP.stringValue((o["parent"] as? [String: Any])?["id"]) ?? inheritedParent
             let comment = ModelComment(
                 id: id,
-                author: ModelBrowserHTTP.stringValue(author?["publicUsername"]) ?? "Unknown",
+                author: ModelBrowserHTTP.stringValue(author?["publicUsername"]) ?? String(localized: "Unknown"),
                 avatarUrl: mediaUrl(author?["avatarFilePath"] as? String),
                 createdAt: ModelBrowserHTTP.stringValue(o["created"]),
                 text: text,
@@ -647,7 +653,7 @@ enum MakerworldAPI {
             return ModelListing(
                 source: ModelSource.makerWorld.rawValue,
                 id: id,
-                name: ModelBrowserHTTP.stringValue(o["title"]) ?? "Untitled",
+                name: ModelBrowserHTTP.stringValue(o["title"]) ?? String(localized: "Untitled"),
                 author: ModelBrowserHTTP.stringValue(creator?["name"]),
                 thumbnailUrl: cover,
                 downloads: dl
@@ -823,7 +829,7 @@ enum MakerworldAPI {
             id: id,
             author: ModelBrowserHTTP.stringValue(user?["name"])
                 ?? ModelBrowserHTTP.stringValue(user?["handle"])
-                ?? "Unknown",
+                ?? String(localized: "Unknown"),
             avatarUrl: ModelBrowserHTTP.stringValue(user?["avatar"]).flatMap { $0.hasPrefix("http") ? $0 : nil },
             createdAt: ModelBrowserHTTP.stringValue(o["createTime"]),
             text: text,
@@ -835,7 +841,7 @@ enum MakerworldAPI {
 
     static func downloadUrl(ref: String, token: String?) async throws -> String {
         guard let token, !token.isEmpty else {
-            throw ModelBrowserError.message("Sign in with your Bambu Lab account below to download from MakerWorld.")
+            throw ModelBrowserError.message(ModelBrowserHTTP.makerWorldSignInRequired)
         }
         let url: String
         if ref.hasPrefix("instance/") {
@@ -843,10 +849,10 @@ enum MakerworldAPI {
             url = "\(gateway)/instance/\(id)/f3mf?type=download"
         } else if ref.hasPrefix("profile/") {
             let parts = ref.dropFirst("profile/".count).split(separator: "/").map(String.init)
-            guard parts.count >= 2 else { throw ModelBrowserError.message("Bad MakerWorld file reference.") }
+            guard parts.count >= 2 else { throw ModelBrowserError.message(String(localized: "Bad MakerWorld file reference.")) }
             url = "https://api.bambulab.com/v1/iot-service/api/user/profile/\(parts[0])?model_id=\(ModelBrowserHTTP.urlEncode(parts[1]))"
         } else {
-            throw ModelBrowserError.message("Bad MakerWorld file reference.")
+            throw ModelBrowserError.message(String(localized: "Bad MakerWorld file reference."))
         }
         let (data, code) = try await ModelBrowserHTTP.getData(
             urlString: url,
@@ -858,14 +864,14 @@ enum MakerworldAPI {
             timeout: 30
         )
         if code == 401 || code == 403 {
-            throw ModelBrowserError.message("Sign in with your Bambu Lab account below to download from MakerWorld.")
+            throw ModelBrowserError.message(ModelBrowserHTTP.makerWorldSignInRequired)
         }
         guard (200...299).contains(code) else {
-            throw ModelBrowserError.message("MakerWorld download returned HTTP \(code)")
+            throw ModelBrowserError.message(String(localized: "MakerWorld download returned HTTP \(code)"))
         }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard let link = ModelBrowserHTTP.stringValue(json?["url"]), link.hasPrefix("http") else {
-            throw ModelBrowserError.message("MakerWorld returned no download link for this file.")
+            throw ModelBrowserError.message(String(localized: "MakerWorld returned no download link for this file."))
         }
         return link
     }
@@ -883,7 +889,7 @@ enum MakerworldAPI {
            let enc2 = aes128CbcBase64(password, key: secrets.bambuLoginAesKeyAlt, iv: secrets.bambuLoginAesIv) {
             attempts.append(["account": email, "password": enc2, "encrypted": true])
         }
-        var lastError: Error = ModelBrowserError.message("Bambu sign-in failed.")
+        var lastError: Error = ModelBrowserError.message(String(localized: "Bambu sign-in failed."))
         for body in attempts {
             do {
                 return try await bambuLoginOnce(body: body)
@@ -908,7 +914,7 @@ enum MakerworldAPI {
 
     static func bambuLoginWithTfa(tfaKey: String, tfaCode: String) async throws -> BambuSession {
         guard let url = URL(string: "https://bambulab.com/api/sign-in/tfa") else {
-            throw ModelBrowserError.message("Invalid 2FA sign-in URL.")
+            throw ModelBrowserError.message(String(localized: "Invalid 2FA sign-in URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
@@ -954,7 +960,7 @@ enum MakerworldAPI {
         guard !data.isEmpty,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else {
-            throw ModelBrowserError.bambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+            throw ModelBrowserError.bambuCaptchaRequired(String(localized: "Bambu Lab requested a security check. Complete sign-in in the web view."))
         }
         if let access = ModelBrowserHTTP.stringValue(json["accessToken"]) ?? ModelBrowserHTTP.stringValue(json["token"]),
            !access.isEmpty
@@ -967,23 +973,23 @@ enum MakerworldAPI {
         }
         let loginType = ModelBrowserHTTP.stringValue(json["loginType"]) ?? ""
         if loginType.lowercased() == "verifycode" {
-            throw ModelBrowserError.bambuVerificationRequired("A sign-in code was emailed to your address.")
+            throw ModelBrowserError.bambuVerificationRequired(String(localized: "A sign-in code was emailed to your address."))
         }
         if loginType.lowercased() == "tfa" {
             let tfaKey = (ModelBrowserHTTP.stringValue(json["tfaKey"]) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !tfaKey.isEmpty {
-                throw ModelBrowserError.bambuTfaRequired(tfaKey: tfaKey, message: "Enter the 6-digit code from your authenticator app.")
+                throw ModelBrowserError.bambuTfaRequired(tfaKey: tfaKey, message: String(localized: "Enter the 6-digit code from your authenticator app."))
             }
-            throw ModelBrowserError.bambuCaptchaRequired("Two-factor sign-in requires completing verification in the web view.")
+            throw ModelBrowserError.bambuCaptchaRequired(String(localized: "Two-factor sign-in requires completing verification in the web view."))
         }
         let errMsg = ModelBrowserHTTP.stringValue(json["error"])
             ?? ModelBrowserHTTP.stringValue(json["message"])
             ?? ModelBrowserHTTP.stringValue(json["errorDescription"])
             ?? ""
         if isCaptchaLikeError(statusCode: statusCode, loginType: loginType, errorText: errMsg) {
-            throw ModelBrowserError.bambuCaptchaRequired("Bambu Lab requested a security check. Complete sign-in in the web view.")
+            throw ModelBrowserError.bambuCaptchaRequired(String(localized: "Bambu Lab requested a security check. Complete sign-in in the web view."))
         }
-        throw ModelBrowserError.message(errMsg.isEmpty ? "Bambu sign-in failed. Check the email and password." : errMsg)
+        throw ModelBrowserError.message(errMsg.isEmpty ? String(localized: "Bambu sign-in failed. Check the email and password.") : errMsg)
     }
 
     private static func bambuLoginOnce(body: [String: Any]) async throws -> BambuSession {
@@ -1050,9 +1056,9 @@ enum NexprintAPI {
             if let s = json["data"] as? String { return ["url": s] }
             return [:]
         case 401:
-            throw ModelBrowserError.message("Sign in with your Elegoo account to download from Nexprint.")
+            throw ModelBrowserError.message(String(localized: "Sign in with your Elegoo account to download from Nexprint."))
         default:
-            throw ModelBrowserError.message(ModelBrowserHTTP.stringValue(json["msg"]) ?? "Nexprint error (code \(code))")
+            throw ModelBrowserError.message(ModelBrowserHTTP.stringValue(json["msg"]) ?? String(localized: "Nexprint error (code \(code))"))
         }
     }
 
@@ -1074,7 +1080,7 @@ enum NexprintAPI {
             return ModelListing(
                 source: ModelSource.nexprint.rawValue,
                 id: id,
-                name: ModelBrowserHTTP.stringValue(o["modelName"]) ?? "Untitled",
+                name: ModelBrowserHTTP.stringValue(o["modelName"]) ?? String(localized: "Untitled"),
                 author: ModelBrowserHTTP.stringValue(o["authorName"]),
                 thumbnailUrl: ModelBrowserHTTP.stringValue(o["coverImgUrl"]),
                 downloads: ModelBrowserHTTP.intValue(stats?["staticsModelDownloadCount"])
@@ -1192,7 +1198,7 @@ enum NexprintAPI {
             id: id,
             author: ModelBrowserHTTP.stringValue(user?["nickname"])
                 ?? ModelBrowserHTTP.stringValue(user?["userId"])
-                ?? "Unknown",
+                ?? String(localized: "Unknown"),
             avatarUrl: ModelBrowserHTTP.stringValue(user?["avatarUrl"]).flatMap { $0.hasPrefix("http") ? $0 : nil },
             createdAt: created,
             text: text,
@@ -1204,7 +1210,7 @@ enum NexprintAPI {
 
     static func presignedDownloadUrl(fileId: String, modelId: String, token: String?) async throws -> String {
         guard let token, !token.isEmpty else {
-            throw ModelBrowserError.message("Sign in with your Elegoo account to download from Nexprint.")
+            throw ModelBrowserError.message(String(localized: "Sign in with your Elegoo account to download from Nexprint."))
         }
         let body: [String: Any] = [
             "fileInfoList": [
@@ -1217,14 +1223,14 @@ enum NexprintAPI {
             headers: ["Authorization": "Bearer \(token)"]
         )
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ModelBrowserError.message("Nexprint returned invalid response.")
+            throw ModelBrowserError.message(String(localized: "Nexprint returned invalid response."))
         }
         let code = ModelBrowserHTTP.intValue(json["code"]) ?? -1
         if code == 401 {
-            throw ModelBrowserError.message("Sign in with your Elegoo account to download from Nexprint.")
+            throw ModelBrowserError.message(String(localized: "Sign in with your Elegoo account to download from Nexprint."))
         }
         if code != 0 {
-            throw ModelBrowserError.message(ModelBrowserHTTP.stringValue(json["msg"]) ?? "Nexprint error (code \(code))")
+            throw ModelBrowserError.message(ModelBrowserHTTP.stringValue(json["msg"]) ?? String(localized: "Nexprint error (code \(code))"))
         }
         let files = (json["data"] as? [String: Any])?["fileInfoList"] as? [[String: Any]] ?? []
         for f in files {
@@ -1232,7 +1238,7 @@ enum NexprintAPI {
                 return u
             }
         }
-        throw ModelBrowserError.message("Nexprint returned no download link for this file.")
+        throw ModelBrowserError.message(String(localized: "Nexprint returned no download link for this file."))
     }
 }
 
@@ -1269,7 +1275,7 @@ enum ThingiverseAPI {
         return ModelListing(
             source: ModelSource.thingiverse.rawValue,
             id: id,
-            name: ModelBrowserHTTP.stringValue(o["name"]) ?? "Untitled",
+            name: ModelBrowserHTTP.stringValue(o["name"]) ?? String(localized: "Untitled"),
             author: ModelBrowserHTTP.stringValue(creator?["name"]),
             thumbnailUrl: thumbnail(o),
             downloads: ModelBrowserHTTP.intValue(o["download_count"])
@@ -1391,7 +1397,7 @@ enum ThingiverseAPI {
             let parentId = isRoot ? nil : ModelBrowserHTTP.stringValue(o["parent_id"])
             let comment = ModelComment(
                 id: id,
-                author: ModelBrowserHTTP.stringValue(user?["name"]) ?? "Unknown",
+                author: ModelBrowserHTTP.stringValue(user?["name"]) ?? String(localized: "Unknown"),
                 avatarUrl: ModelBrowserHTTP.stringValue(user?["thumbnail"]).flatMap { $0.hasPrefix("http") ? $0 : nil },
                 createdAt: ModelBrowserHTTP.stringValue(o["added"]),
                 text: body

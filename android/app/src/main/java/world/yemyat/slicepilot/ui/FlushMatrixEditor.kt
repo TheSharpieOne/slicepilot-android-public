@@ -59,9 +59,8 @@ fun FlushMatrixDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text(
-                    "mm³ purged when changing from a row colour to a column colour. " +
-                        "Tap a value to change it." +
-                        (config.flushMultiplier?.let { " The ${multiplierLabel(it)} multiplier applies on top." } ?: ""),
+                    stringResource(R.string.mm3_purged_when_changing_from_a_row_colour_to_a) +
+                        (config.flushMultiplier?.let { " " + stringResource(R.string.ui_flush_multiplier_applies, multiplierLabel(it)) } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -235,7 +234,7 @@ private fun FlushCellDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Computed: $computed mm³",
+                    stringResource(R.string.ui_computed_mm3, computed),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

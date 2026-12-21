@@ -78,7 +78,7 @@ struct FlvParser {
         if !headerDone {
             guard buf.count - pos >= 9 else { return out }
             guard buf[pos] == 0x46, buf[pos + 1] == 0x4C, buf[pos + 2] == 0x56 else {
-                throw CameraStreamError.unsupportedContentType("not an FLV stream")
+                throw CameraStreamError.unsupportedContentType(String(localized: "not an FLV stream"))
             }
             let dataOffset = Int(u32(pos + 5))
             guard buf.count - pos >= dataOffset + 4 else { return out }
@@ -206,7 +206,7 @@ final class H264JpegDecoder {
             }
         }
         guard status == noErr, let fmt else {
-            throw CameraStreamError.unsupportedContentType("H.264 parameter sets rejected (\(status))")
+            throw CameraStreamError.unsupportedContentType(String(localized: "H.264 parameter sets rejected (\(Int(status)))"))
         }
         if let session, VTDecompressionSessionCanAcceptFormatDescription(session, formatDescription: fmt) {
             format = fmt
@@ -226,7 +226,7 @@ final class H264JpegDecoder {
             decompressionSessionOut: &newSession
         )
         guard created == noErr, let newSession else {
-            throw CameraStreamError.unsupportedContentType("H.264 decoder unavailable (\(created))")
+            throw CameraStreamError.unsupportedContentType(String(localized: "H.264 decoder unavailable (\(Int(created)))"))
         }
         format = fmt
         session = newSession

@@ -28,7 +28,7 @@ struct ModelDetailView: View {
     var nexprintSignedIn: Bool = false
     var nexprintGoogleAvailable: Bool = false
     var onNexprintSignIn: (String, String, @escaping (String?) -> Void) -> Void = { _, _, result in
-        result("Elegoo cloud sign-in is not configured.")
+        result(String(localized: "Elegoo cloud sign-in is not configured."))
     }
     var onNexprintSendEmailCode: ((String, @escaping (String?) -> Void) -> Void)? = nil
     var onNexprintSignInWithCode: ((String, String, @escaping (String?) -> Void) -> Void)? = nil
@@ -128,10 +128,10 @@ struct ModelDetailView: View {
                 if let loginURL = URL(string: BambuSocialLogin.signInURL) {
                     MakerWorldWebViewScreen(
                         url: loginURL,
-                        title: "Sign in to MakerWorld",
+                        title: String(localized: "Sign in to MakerWorld"),
                         bannerHint: webSignInFromCaptcha
-                            ? "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically."
-                            : "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically.",
+                            ? String(localized: "Bambu Lab requested a security check (CAPTCHA) — complete it and sign in below; your session is saved automatically.")
+                            : String(localized: "Sign in to Bambu Lab with Google, Apple, or email — your session is saved automatically."),
                         signInMode: true,
                         customizer: browser.customizer,
                         onCookies: { browser.customizer.setWebCookies($0) },
@@ -165,7 +165,7 @@ struct ModelDetailView: View {
             ? browser.printablesGoogleSignInURL()
             : browser.printablesBrowserSignInURL()
         guard let url, let scheme = browser.printablesCallbackScheme else {
-            browser.setPrintablesError("Browser sign-in for Printables isn't configured in this build.")
+            browser.setPrintablesError(String(localized: "Browser sign-in for Printables isn't configured in this build."))
             return
         }
         Task { @MainActor in
@@ -193,7 +193,7 @@ struct ModelDetailView: View {
             defer { server.close() }
 
             guard let startURL = BambuSocialLogin.thirdPartySignInURL(loopbackBaseURL: server.baseURL) else {
-                browser.setBambuSigningIn(false, error: "Unable to build MakerWorld Google sign-in URL.")
+                browser.setBambuSigningIn(false, error: String(localized: "Unable to build MakerWorld Google sign-in URL."))
                 return
             }
 
@@ -209,7 +209,7 @@ struct ModelDetailView: View {
                     captured = server.latestResult()
                 }
                 guard let result = captured else {
-                    browser.setBambuSigningIn(false, error: "Google sign-in didn't return a ticket. Please try again.")
+                    browser.setBambuSigningIn(false, error: String(localized: "Google sign-in didn't return a ticket. Please try again."))
                     return
                 }
                 browser.bambuCompleteSocialCallback(result, onDone: onDone)
@@ -577,10 +577,10 @@ private struct ModelDetailScreen: View {
                     .foregroundStyle(colors.onSurfaceVariant)
             }
             if let downloads = listing.downloads {
-                stat(symbol: "arrow.down.circle", value: "\(downloads)", label: "Downloads")
+                stat(symbol: "arrow.down.circle", value: "\(downloads)", label: String(localized: "Downloads"))
             }
             if let likes = detail.likes {
-                stat(symbol: "heart", value: "\(likes)", label: "Likes")
+                stat(symbol: "heart", value: "\(likes)", label: String(localized: "Likes"))
             }
             if let published = detail.published {
                 Text("Published \(published)")
@@ -640,7 +640,7 @@ private struct ModelDetailScreen: View {
 
                 if detail.parametric != nil {
                     BrandButton(
-                        text: "Customize",
+                        text: String(localized: "Customize"),
                         onClick: startCustomizeFlow,
                         role: .Tonal,
                         icon: "slider.horizontal.3",
@@ -652,7 +652,7 @@ private struct ModelDetailScreen: View {
                 // is the pair `BrandButton` models as `loading` + `icon`, so the port passes those
                 // two rather than a custom icon slot.
                 BrandButton(
-                    text: downloading ? "Downloading \(progress)%" : (detail.parametric != nil ? "Download" : "Download & slice"),
+                    text: downloading ? String(localized: "Downloading \(progress)%") : (detail.parametric != nil ? String(localized: "Download") : String(localized: "Download & slice")),
                     onClick: startDownloadFlow,
                     icon: downloading ? nil : "arrow.down.circle",
                     loading: downloading,
@@ -857,7 +857,7 @@ private struct DownloadPickerDialog: View {
                     .foregroundStyle(colors.onSurface)
                     .lineLimit(2)
                 Text(file.sizeBytes.map { String(format: "%.1f MB", Double($0) / 1024 / 1024) }
-                    ?? "Tap to slice")
+                    ?? String(localized: "Tap to slice"))
                     .styled(Typography.bodySmall)
                     .foregroundStyle(colors.onSurfaceVariant)
                 if isDownloading {
@@ -962,13 +962,13 @@ private struct MakerworldSignInDialog: View {
 
     var body: some View {
         SignInDialog(
-            title: needsCode ? (isTfa ? "Enter 2FA code" : "Check your email") : "Sign in to MakerWorld",
+            title: needsCode ? (isTfa ? String(localized: "Enter 2FA code") : String(localized: "Check your email")) : String(localized: "Sign in to MakerWorld"),
             symbol: needsCode ? (isTfa ? "lock.shield.fill" : "envelope.fill") : "person.fill",
             message: needsCode
-                ? (isTfa ? "Enter the 6-digit code from your authenticator app." : codeMessage)
-                : "MakerWorld downloads need a free Bambu Lab account.",
+                ? (isTfa ? String(localized: "Enter the 6-digit code from your authenticator app.") : codeMessage)
+                : String(localized: "MakerWorld downloads need a free Bambu Lab account."),
             stage: needsCode ? .emailedCode : .credentials,
-            emailLabel: "Bambu Lab email",
+            emailLabel: String(localized: "Bambu Lab email"),
             email: email,
             onEmail: { email = $0 },
             password: password,
@@ -976,7 +976,7 @@ private struct MakerworldSignInDialog: View {
             busy: signingIn,
             // Kotlin's `error?.takeIf { attempted || needsCode }`.
             error: error.flatMap { attempted || needsCode ? $0 : nil },
-            submitLabel: needsCode ? "Verify code" : "Sign in",
+            submitLabel: needsCode ? String(localized: "Verify code") : String(localized: "Sign in"),
             canSubmit: needsCode ? !code.isEmpty : !(email.isEmpty || password.isEmpty),
             onSubmit: {
                 attempted = true
@@ -1008,8 +1008,8 @@ private struct MakerworldSignInDialog: View {
     /// `makerworldCodeMessage(pendingEmail)` — names the address the code went to when we know it.
     private var codeMessage: String {
         pendingEmail.isEmpty
-            ? "Bambu Lab has emailed a \(Self.bambuCodeDigits)-digit sign-in code to your account. Enter it below."
-            : "Bambu Lab has emailed a \(Self.bambuCodeDigits)-digit sign-in code to \(pendingEmail). Enter it below."
+            ? String(localized: "Bambu Lab has emailed a \(Self.bambuCodeDigits)-digit sign-in code to your account. Enter it below.")
+            : String(localized: "Bambu Lab has emailed a \(Self.bambuCodeDigits)-digit sign-in code to \(pendingEmail). Enter it below.")
     }
 }
 
@@ -1051,18 +1051,18 @@ private struct PrintablesSignInDialog: View {
 
     var body: some View {
         SignInDialog(
-            title: "Sign in to Printables",
+            title: String(localized: "Sign in to Printables"),
             symbol: "person.fill",
-            message: "Printables now asks for a Prusa Account before it hands out files - sign in once and downloads stop asking.",
+            message: String(localized: "Printables now asks for a Prusa Account before it hands out files - sign in once and downloads stop asking."),
             stage: .credentials,
-            emailLabel: "Prusa Account email",
+            emailLabel: String(localized: "Prusa Account email"),
             email: email,
             onEmail: { email = $0 },
             password: password,
             onPassword: { password = $0 },
             busy: signingIn,
             error: attempted ? error : nil,
-            submitLabel: "Sign in",
+            submitLabel: String(localized: "Sign in"),
             canSubmit: !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty,
             onSubmit: {
                 attempted = true
@@ -1081,7 +1081,7 @@ private struct PrintablesSignInDialog: View {
                     start()
                 }
             },
-            webSignInLabel: "Sign in via browser"
+            webSignInLabel: String(localized: "Sign in via browser")
         )
     }
 }
@@ -1154,7 +1154,7 @@ private struct ElegooSignInDialog: View {
 
                         if canEmailCodeMode {
                             SegmentedControl(
-                                options: ["Password", "Email code"],
+                                options: [String(localized: "Password"), String(localized: "Email code")],
                                 selectedIndex: useEmailCode ? 1 : 0,
                                 onSelect: { idx in
                                     useEmailCode = (idx == 1)
@@ -1181,7 +1181,7 @@ private struct ElegooSignInDialog: View {
                                         .background(colors.surfaceVariant.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
 
                                     BrandButton(
-                                        text: cooldownSec > 0 ? "\(cooldownSec)s" : (codeSent ? "Resend" : "Send code"),
+                                        text: cooldownSec > 0 ? "\(cooldownSec)s" : (codeSent ? String(localized: "Resend") : String(localized: "Send code")),
                                         onClick: { sendCode() },
                                         role: .Secondary,
                                         enabled: validEmail && !sendingCode && cooldownSec == 0,
@@ -1209,7 +1209,7 @@ private struct ElegooSignInDialog: View {
                         }
 
                         BrandButton(
-                            text: "Sign in",
+                            text: String(localized: "Sign in"),
                             onClick: { submit() },
                             role: .Primary,
                             enabled: !busy && (useEmailCode
@@ -1229,7 +1229,7 @@ private struct ElegooSignInDialog: View {
                                 Divider().overlay(Color.LanternGold.opacity(0.25))
                             }
                             BrandButton(
-                                text: "Continue with Google",
+                                text: String(localized: "Continue with Google"),
                                 onClick: {
                                     guard !busy else { return }
                                     busy = true
@@ -1344,7 +1344,7 @@ private struct SignInDialog: View {
     var onGoogleSignIn: (() -> Void)? = nil
     /// Optional in-app/browser sign-in action (MakerWorld WebView or Printables Prusa Account OAuth).
     var onWebSignIn: (() -> Void)? = nil
-    var webSignInLabel: String = "Sign in via MakerWorld browser"
+    var webSignInLabel: String = String(localized: "Sign in via MakerWorld browser")
 
     @State private var showPassword = false
     @Environment(\.appColorScheme) private var colors
@@ -1393,7 +1393,7 @@ private struct SignInDialog: View {
                         if stage == .credentials, (onGoogleSignIn != nil || onWebSignIn != nil) {
                             if let onGoogleSignIn {
                                 GoogleSignInButton(
-                                    title: "Sign in with Google",
+                                    title: String(localized: "Sign in with Google"),
                                     loading: busy,
                                     enabled: !busy,
                                     height: 48,
@@ -1419,7 +1419,7 @@ private struct SignInDialog: View {
                             AuthField(
                                 value: code,
                                 onValueChange: onCode,
-                                label: "Verification code",
+                                label: String(localized: "Verification code"),
                                 // "Digits only and capped at the real length: copying a code out of
                                 // a mail app usually drags a space or a line break with it" — the
                                 // cap itself lives in MakerworldSignInDialog.onCode, which also
@@ -1434,7 +1434,7 @@ private struct SignInDialog: View {
                             AuthField(
                                 value: password,
                                 onValueChange: onPassword,
-                                label: "Password",
+                                label: String(localized: "Password"),
                                 numeric: false,
                                 onSubmit: submit,
                                 secure: !showPassword,
@@ -1587,7 +1587,7 @@ private struct CommentsSection: View {
         let fetching = loadingFirstPage || loadingMore
 
         VStack(alignment: .leading, spacing: 6) {
-            BrandSectionLabel(text: "Comments")
+            BrandSectionLabel(text: String(localized: "Comments"))
             if all.isEmpty {
                 if fetching {
                     // "The text is on its way — dots, never a premature 'No comments yet.'".

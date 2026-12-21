@@ -1,14 +1,19 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 enum class TextStampMode(
-    val label: String,
+    private val labelRes: Int,
 ) {
-    ENGRAVE("Engrave"),
-    EMBOSS("Emboss"),
+    ENGRAVE(R.string.sys_engrave),
+    EMBOSS(R.string.sys_emboss),
+    ;
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
 data class TextFont(
@@ -229,15 +234,14 @@ object TextFitAdvice {
                 val pct = (fit.offEdgeFraction * 100f).roundToIntSafe().coerceAtLeast(1)
                 out +=
                     TextFitWarning(
-                        "About $pct% of the text hangs past the edge of this face. Move it or make it smaller.",
+                        AppStrings.get(R.string.sys_text_off_edge, pct),
                         blocking = fit.offEdgeFraction > 0.15f,
                     )
             }
             if (fit.steepestDeg > MAX_WRAP_DEG) {
                 out +=
                     TextFitWarning(
-                        "The surface curves away too steeply under the text, so the ends will stretch. " +
-                            "Make it smaller or turn it to run along the curve.",
+                        AppStrings.get(R.string.sys_text_too_curved),
                         blocking = false,
                     )
             }
@@ -247,15 +251,13 @@ object TextFitAdvice {
                 if (left <= 0f) {
                     out +=
                         TextFitWarning(
-                            "The wall here is only ${fmt(wall)} mm thick: a ${fmt(stamp.depthMm)} mm engraving " +
-                                "cuts right through it. Reduce the depth.",
+                            AppStrings.get(R.string.sys_text_cuts_through, fmt(wall), fmt(stamp.depthMm)),
                             blocking = true,
                         )
                 } else if (left < MIN_WALL_BEHIND_MM) {
                     out +=
                         TextFitWarning(
-                            "Only ${fmt(left)} mm of wall is left behind the engraving (wall ${fmt(wall)} mm). " +
-                                "Reduce the depth to keep it solid.",
+                            AppStrings.get(R.string.sys_text_thin_wall, fmt(left), fmt(wall)),
                             blocking = false,
                         )
                 }
@@ -265,14 +267,13 @@ object TextFitAdvice {
             if (worldNormalZ < ON_PLATE_NORMAL_Z) {
                 out +=
                     TextFitWarning(
-                        "This face points at the plate, so the model would stand on the raised letters. " +
-                            "Engrave instead, or turn the model.",
+                        AppStrings.get(R.string.sys_text_on_plate),
                         blocking = true,
                     )
             } else if (worldNormalZ < OVERHANG_NORMAL_Z) {
                 out +=
                     TextFitWarning(
-                        "Raised text on a face pointing down prints as overhangs. Turn on supports or engrave instead.",
+                        AppStrings.get(R.string.sys_text_overhang),
                         blocking = false,
                     )
             }

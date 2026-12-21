@@ -13,13 +13,13 @@ enum OwnedPrinter {
         ("elegoo_cc2", "Elegoo Centauri Carbon 2"),
         ("elegoo_cc1", "Elegoo Centauri Carbon"),
         ("elegoo_centauri", "Elegoo Centauri 2"),
-        ("elegoo_other", "Another Elegoo printer"),
+        ("elegoo_other", String(localized: "Another Elegoo printer")),
         ("bambu", "Bambu Lab"),
         ("prusa", "Prusa"),
         ("creality", "Creality"),
         ("anycubic", "Anycubic"),
-        ("other", "Another brand"),
-        ("none", "I don't have one yet"),
+        ("other", String(localized: "Another brand")),
+        ("none", String(localized: "I don't have one yet")),
     ]
 
     static var answer: String? { UserDefaults.standard.string(forKey: prefKey) }

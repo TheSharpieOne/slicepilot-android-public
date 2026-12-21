@@ -89,15 +89,15 @@ struct PrintSetupView: View {
         let fits = box.width <= volume.width && box.depth <= volume.depth && box.height <= volume.height
 
         let blockReason: String? = {
-            if vm.modelFileName == nil { return "Pick a model to slice" }
-            if vm.modelError != nil { return "That file couldn't be opened" }
-            if vm.mesh == nil && vm.modelLoading { return "Still reading the model…" }
+            if vm.modelFileName == nil { return String(localized: "Pick a model to slice") }
+            if vm.modelError != nil { return String(localized: "That file couldn't be opened") }
+            if vm.mesh == nil && vm.modelLoading { return String(localized: "Still reading the model…") }
             // No printer connected is fine: slice on the chosen profile, save the G-code, and
             // connect when it is time to print (Android "Just slice it").
-            if vm.selectedPrinter == nil && (vm.config.printer ?? "").isEmpty { return "Pick the printer to slice for" }
-            if !multiColourActive && vm.setupMaterial == nil { return "Pick the material to print with" }
-            if parts.count > 1 && vm.partsSkipped.count >= parts.count { return "Select at least one part to print" }
-            if !fits { return "Model is larger than the build volume" }
+            if vm.selectedPrinter == nil && (vm.config.printer ?? "").isEmpty { return String(localized: "Pick the printer to slice for") }
+            if !multiColourActive && vm.setupMaterial == nil { return String(localized: "Pick the material to print with") }
+            if parts.count > 1 && vm.partsSkipped.count >= parts.count { return String(localized: "Select at least one part to print") }
+            if !fits { return String(localized: "Model is larger than the build volume") }
             return nil
         }()
 
@@ -147,7 +147,7 @@ struct PrintSetupView: View {
 
                                     SwitchRow(
                                         icon: "wrench.and.screwdriver.fill",
-                                        title: "Supports",
+                                        title: String(localized: "Supports"),
                                         subtitle: supportsSubtitle(vm.config),
                                         checked: vm.config.supportEnabled,
                                         onCheckedChange: { enabled in
@@ -157,7 +157,7 @@ struct PrintSetupView: View {
 
                                     SettingsRow(
                                         icon: "slider.horizontal.3",
-                                        title: "Advanced settings",
+                                        title: String(localized: "Advanced settings"),
                                         subtitle: advancedSummary(vm.config),
                                         onClick: { showAdvanced = true }
                                     )
@@ -200,7 +200,7 @@ struct PrintSetupView: View {
 
                             SwitchRow(
                                 icon: "wrench.and.screwdriver.fill",
-                                title: "Supports",
+                                title: String(localized: "Supports"),
                                 subtitle: supportsSubtitle(vm.config),
                                 checked: vm.config.supportEnabled,
                                 onCheckedChange: { enabled in
@@ -210,7 +210,7 @@ struct PrintSetupView: View {
 
                             SettingsRow(
                                 icon: "slider.horizontal.3",
-                                title: "Advanced settings",
+                                title: String(localized: "Advanced settings"),
                                 subtitle: advancedSummary(vm.config),
                                 onClick: { showAdvanced = true }
                             )
@@ -280,7 +280,7 @@ struct PrintSetupView: View {
                     }
                     if let sliced = slicedForProfile, let now = vm.config.printer, !now.isEmpty, sliced != now {
                         showSliceFlow = false
-                        resliceNotice = "This G-code was sliced for \(sliced). Slice again for \(now) before printing."
+                        resliceNotice = String(localized: "This G-code was sliced for \(sliced). Slice again for \(now) before printing.")
                         return
                     }
                     let job = PrintMonitorJob(
@@ -439,7 +439,7 @@ struct PrintSetupView: View {
                     .padding(.leading, 2)
             }
             BrandButton(
-                text: "Slice",
+                text: String(localized: "Slice"),
                 onClick: {
                     // Text problems that would visibly ruin the print are asked about first,
                     // because the Text panel's warnings are easy to miss once it is closed.
@@ -501,22 +501,22 @@ struct PrintSetupView: View {
     ) -> some View {
         let printerSubtitle: String = {
             if let p = vm.selectedPrinter {
-                let localTag = p.isLocal ? " (Local)" : ""
+                let localTag = p.isLocal ? " (\(String(localized: "Local")))" : ""
                 let displayName = p.name.isEmpty ? p.model : p.name
                 return "\(displayName) · \(p.model)\(localTag) · \(vm.selectedNozzle) mm"
             }
             if let profile = vm.config.printer, !profile.isEmpty {
                 let shortName = profile.components(separatedBy: " 0.").first ?? profile
-                return "\(shortName) · not connected"
+                return String(localized: "\(shortName) · not connected")
             }
-            return "No printer selected · \(vm.selectedNozzle) mm"
+            return String(localized: "No printer selected · \(vm.selectedNozzle) mm")
         }()
 
         return BrandCard {
             VStack(alignment: .leading, spacing: Space.sm) {
                 HStack(alignment: .center, spacing: Space.sm) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(vm.modelFileName ?? "No model")
+                        Text(vm.modelFileName ?? String(localized: "No model"))
                             .styled(Typography.titleMedium)
                             .foregroundStyle(colors.onSurface)
                             .lineLimit(1)
@@ -562,7 +562,7 @@ struct PrintSetupView: View {
                         ProgressView()
                             .controlSize(.small)
                             .tint(colors.primary)
-                        Text(vm.modelLoadProgress.map { "Reading model… \($0)%" } ?? "Reading model…")
+                        Text(vm.modelLoadProgress.map { String(localized: "Reading model… \($0)%") } ?? String(localized: "Reading model…"))
                             .font(.system(size: 13))
                             .foregroundStyle(colors.onSurfaceVariant)
                     }
@@ -586,7 +586,7 @@ struct PrintSetupView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .circular))
 
-                        Text("\(Int(box.width))×\(Int(box.depth))×\(Int(box.height)) mm")
+                        Text(verbatim: "\(Int(box.width))×\(Int(box.depth))×\(Int(box.height)) mm")
                             .font(.system(size: 12, weight: .semibold).monospacedDigit())
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -603,10 +603,9 @@ struct PrintSetupView: View {
 
                 if let meshData, !fits {
                     WarningBanner(
-                        title: "Model is larger than the build volume",
-                        detail: "Model \(Int(box.width))×\(Int(box.depth))×\(Int(box.height)) mm · "
-                            + "Max \(Int(volume.width))×\(Int(volume.depth))×\(Int(volume.height)) mm",
-                        actionLabel: "Fit to plate",
+                        title: String(localized: "Model is larger than the build volume"),
+                        detail: String(localized: "Model \(Int(box.width))×\(Int(box.depth))×\(Int(box.height)) mm · Max \(Int(volume.width))×\(Int(volume.depth))×\(Int(volume.height)) mm"),
+                        actionLabel: String(localized: "Fit to plate"),
                         onAction: {
                             let halfX = (meshData.maxX - meshData.minX) / 2
                             let halfY = (meshData.maxY - meshData.minY) / 2
@@ -679,9 +678,9 @@ struct PrintSetupView: View {
             VStack(alignment: .leading, spacing: Space.md) {
                 if isMultiColourModel && amsCapable {
                     VStack(alignment: .leading, spacing: Space.xs) {
-                        BrandSectionLabel(text: "Colour mode")
+                        BrandSectionLabel(text: String(localized: "Colour mode"))
                         SegmentedControl(
-                            options: ["Multi-colour (AMS)", "Single colour"],
+                            options: [String(localized: "Multi-colour (AMS)"), String(localized: "Single colour")],
                             selectedIndex: vm.multiColourEnabled ? 0 : 1,
                             onSelect: { vm.setMultiColourEnabled($0 == 0) }
                         )
@@ -689,8 +688,8 @@ struct PrintSetupView: View {
                 } else if isMultiColourModel && !amsCapable {
                     let count = vm.modelFilamentInfo?.usedFilaments.count ?? 2
                     WarningBanner(
-                        title: "Single-colour printer",
-                        detail: "This 3MF uses \(count) colours, but this printer has no AMS/Canvas — it will slice in one colour."
+                        title: String(localized: "Single-colour printer"),
+                        detail: String(localized: "This 3MF uses \(count) colours, but this printer has no AMS/Canvas — it will slice in one colour.")
                     )
                 }
 
@@ -730,7 +729,7 @@ struct PrintSetupView: View {
                     )
                 } else {
                     DropdownRow(
-                        label: "Material",
+                        label: String(localized: "Material"),
                         options: materials.map { MenuOption(label: $0.label, value: $0, swatch: filamentColor($0.colorHex)) },
                         selected: materials.first { $0.key == vm.setupMaterial?.key },
                         onSelect: { vm.setSetupMaterial($0) }
@@ -743,7 +742,7 @@ struct PrintSetupView: View {
                         let profiles = vm.setupFilamentProfileOptions(spoolType: spoolType)
                         if profiles.count > 1 {
                             DropdownRow(
-                                label: "Filament profile",
+                                label: String(localized: "Filament profile"),
                                 options: profiles.map { MenuOption(label: MaterialOption.friendlyMaterial($0), value: $0) },
                                 selected: spool.profile,
                                 onSelect: { vm.setSpoolProfile(trayId: spool.trayId, canvasId: spool.canvasId, spoolType: spoolType, profile: $0) }
@@ -753,7 +752,7 @@ struct PrintSetupView: View {
 
                     if vm.selectedPrinter?.isLocal == true && vm.lanSpools().isEmpty {
                         VStack(alignment: .leading, spacing: Space.xs) {
-                            BrandSectionLabel(text: "Printer spool")
+                            BrandSectionLabel(text: String(localized: "Printer spool"))
                             HStack(spacing: Space.xs) {
                                 ForEach(0..<4, id: \.self) { trayId in
                                     let selected = (vm.config.filamentTrayId ?? 0) == trayId
@@ -794,18 +793,18 @@ struct PrintSetupView: View {
                 }
 
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    BrandSectionLabel(text: "Build plate")
+                    BrandSectionLabel(text: String(localized: "Build plate"))
                     SegmentedControl(
-                        options: plates,
+                        options: plates.map(plateTypeLabel),
                         selectedIndex: max(0, plates.firstIndex(of: vm.setupPlate) ?? 0),
                         onSelect: { vm.setSetupPlate(plates[$0]) }
                     )
                 }
 
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    BrandSectionLabel(text: "Quality")
+                    BrandSectionLabel(text: String(localized: "Quality"))
                     SegmentedControl(
-                        options: qualities,
+                        options: qualities.map(qualityTierLabel),
                         selectedIndex: max(0, qualities.firstIndex(of: vm.setupQuality) ?? 1),
                         onSelect: { vm.setSetupQuality(qualities[$0]) }
                     )
@@ -813,7 +812,7 @@ struct PrintSetupView: View {
 
                 if !printerOptions.isEmpty || !vm.allPrinterProfiles.isEmpty {
                     PrinterProfileSelectorRow(
-                        label: "Printer",
+                        label: String(localized: "Printer"),
                         selected: vm.config.printer,
                         recommended: printerOptions,
                         allProfiles: vm.allPrinterProfiles.isEmpty ? printerOptions : vm.allPrinterProfiles,
@@ -824,7 +823,7 @@ struct PrintSetupView: View {
 
                 if !processOptions.isEmpty {
                     DropdownRow(
-                        label: "Process",
+                        label: String(localized: "Process"),
                         options: processOptions.map { MenuOption(label: $0, value: $0) },
                         selected: process,
                         onSelect: { vm.setSetupProcess($0) }
@@ -844,12 +843,12 @@ struct PrintSetupView: View {
         }()
         let textCount = vm.textStamps.count
         let items: [(FullscreenPoseTool, String, String, Bool)] = [
-            (.text, textCount > 0 ? "Text · \(textCount)" : "Text", "textformat", textCount > 0),
-            (.scale, activePose.isScaled ? "Scale · \(activePose.scalePercentLabel)" : "Scale", "arrow.up.left.and.arrow.down.right", activePose.isScaled),
-            (.rotate, "Rotate", "rotate.right", activePose.rotX != 0 || activePose.rotY != 0 || activePose.rotZ != 0),
-            (.mirror, "Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right", activePose.mirrorX || activePose.mirrorY || activePose.mirrorZ),
-            (.move, "Move", "arrow.up.and.down.and.arrow.left.and.right", abs(activePose.offsetX) > 0.1 || abs(activePose.offsetY) > 0.1),
-            (.face, "Face", "square.on.square", false),
+            (.text, textCount > 0 ? "\(FullscreenPoseTool.text.label) · \(textCount)" : FullscreenPoseTool.text.label, "textformat", textCount > 0),
+            (.scale, activePose.isScaled ? "\(FullscreenPoseTool.scale.label) · \(activePose.scalePercentLabel)" : FullscreenPoseTool.scale.label, "arrow.up.left.and.arrow.down.right", activePose.isScaled),
+            (.rotate, FullscreenPoseTool.rotate.label, "rotate.right", activePose.rotX != 0 || activePose.rotY != 0 || activePose.rotZ != 0),
+            (.mirror, FullscreenPoseTool.mirror.label, "arrow.left.and.right.righttriangle.left.righttriangle.right", activePose.mirrorX || activePose.mirrorY || activePose.mirrorZ),
+            (.move, FullscreenPoseTool.move.label, "arrow.up.and.down.and.arrow.left.and.right", abs(activePose.offsetX) > 0.1 || abs(activePose.offsetY) > 0.1),
+            (.face, FullscreenPoseTool.face.label, "square.on.square", false),
         ]
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
@@ -887,9 +886,9 @@ struct PrintSetupView: View {
     }
 
     private func supportsSubtitle(_ config: SliceConfig) -> String {
-        guard config.supportEnabled else { return "Off · enable for overhangs" }
-        let style = config.supportStyle.prefix(1).uppercased() + config.supportStyle.dropFirst()
-        return "On · \(style)" + (config.supportOnPlateOnly ? " · plate only" : "")
+        guard config.supportEnabled else { return String(localized: "Off · enable for overhangs") }
+        let style = supportStyleLabel(config.supportStyle)
+        return String(localized: "On · \(style)") + (config.supportOnPlateOnly ? " · " + String(localized: "plate only") : "")
     }
 
     private func ensureDefaultMaterial(materials: [MaterialOption]) {
@@ -977,7 +976,7 @@ private struct InlinePlatePickerStrip: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Divider().overlay(Color.LanternGold.opacity(0.18))
             HStack(spacing: 4) {
-                BrandSectionLabel(text: "Model plates")
+                BrandSectionLabel(text: String(localized: "Model plates"))
                 Text("· \(plates.count) plates")
                     .styled(Typography.bodySmall)
                     .foregroundStyle(colors.onSurfaceVariant)
@@ -993,7 +992,7 @@ private struct InlinePlatePickerStrip: View {
                         )
                     }
                     plateChip(
-                        title: "All",
+                        title: String(localized: "All"),
                         swatches: [],
                         active: selectedPlateIndex == nil,
                         onTap: { onSelectPlate(nil) }
@@ -1046,16 +1045,19 @@ private struct InlinePartsStrip: View {
     var body: some View {
         let printingCount = names.indices.filter { !skipped.contains($0) }.count
         let selectedPrinted = !skipped.contains(selectedIndex)
-        let selectedName = names.indices.contains(selectedIndex) ? names[selectedIndex] : "Part \(selectedIndex + 1)"
+        let selectedName = names.indices.contains(selectedIndex) ? names[selectedIndex] : String(localized: "Part \(selectedIndex + 1)")
 
         VStack(alignment: .leading, spacing: Space.sm) {
             Divider().overlay(Color.LanternGold.opacity(0.18))
 
             HStack(spacing: 4) {
-                BrandSectionLabel(text: "Parts")
+                BrandSectionLabel(text: String(localized: "Parts"))
+                    .fixedSize()
                 Text("· \(printingCount) of \(names.count)")
                     .styled(Typography.bodySmall)
                     .foregroundStyle(colors.onSurfaceVariant)
+                    .lineLimit(1)
+                    .fixedSize()
                 Spacer()
                 Button(action: onArrange) {
                     HStack(spacing: 4) {
@@ -1063,6 +1065,8 @@ private struct InlinePartsStrip: View {
                             .font(.system(size: 13))
                         Text("Arrange")
                             .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                     .foregroundStyle(colors.primary)
                     .padding(.horizontal, 8)
@@ -1072,6 +1076,8 @@ private struct InlinePartsStrip: View {
                 Button(action: onManage) {
                     Text("Manage")
                         .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(colors.primary)
                         .padding(.horizontal, 8)
                 }
@@ -1130,6 +1136,8 @@ private struct InlinePartsStrip: View {
                     HStack(spacing: 6) {
                         Text(selectedPrinted ? "Included on plate" : "Skipped")
                             .font(.system(size: 11))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundStyle(selectedPrinted ? colors.onSurfaceVariant : colors.error)
                         ColourDots(hexes: selectedIndex < partColours.count ? partColours[selectedIndex] : [])
                     }
@@ -1142,6 +1150,8 @@ private struct InlinePartsStrip: View {
                             .font(.system(size: 13))
                         Text(selectedPrinted ? "Skip" : "Include")
                             .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                     .foregroundStyle(selectedPrinted ? colors.onSurface : colors.onErrorContainer)
                     .padding(.horizontal, 10)
@@ -1163,6 +1173,8 @@ private struct InlinePartsStrip: View {
                             .font(.system(size: 13))
                         Text("Pose")
                             .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                     .foregroundStyle(colors.onPrimaryContainer)
                     .padding(.horizontal, 10)
@@ -1231,7 +1243,7 @@ private struct PartsSheet: View {
             }
 
             BrandButton(
-                text: "Auto-arrange on plate",
+                text: String(localized: "Auto-arrange on plate"),
                 onClick: onArrange,
                 role: .Tonal,
                 icon: "square.grid.2x2",
@@ -1261,7 +1273,7 @@ private struct PartsSheet: View {
                                             .foregroundStyle(printed ? colors.onSurface : colors.onSurfaceVariant)
                                             .strikethrough(!printed)
                                             .lineLimit(1)
-                                        Text("\(format1(half[0] * 2)) × \(format1(half[1] * 2)) × \(format1(half[2] * 2)) mm")
+                                        Text(verbatim: "\(format1(half[0] * 2)) × \(format1(half[1] * 2)) × \(format1(half[2] * 2)) mm")
                                             .font(.system(size: 11))
                                             .foregroundStyle(colors.onSurfaceVariant)
                                     }
@@ -1295,7 +1307,7 @@ private struct PartsSheet: View {
             }
 
             BrandButton(
-                text: "Done",
+                text: String(localized: "Done"),
                 onClick: onDismiss,
                 role: .Primary,
                 height: ButtonSize.Medium,
@@ -1347,7 +1359,7 @@ private struct AmsFilamentMapSection: View {
 
     private func rowSubtitle(_ a: ResolvedFilamentAssignment) -> String {
         if let currentPlate, !currentPlate.filaments.contains(a.modelIndex) {
-            return "\(a.modelType) · not on \(currentPlate.name)"
+            return String(localized: "\(a.modelType) · not on \(currentPlate.name)")
         }
         if let plates = plateNamesByFilament[a.modelIndex], !plates.isEmpty {
             return "\(a.modelType) · \(plates.joined(separator: ", "))"
@@ -1366,7 +1378,7 @@ private struct AmsFilamentMapSection: View {
 
         VStack(alignment: .leading, spacing: Space.sm) {
             HStack(spacing: 6) {
-                BrandSectionLabel(text: "AMS filament map")
+                BrandSectionLabel(text: String(localized: "AMS filament map"))
                 Text("· \(visibleRows.count) colours")
                     .styled(Typography.bodySmall)
                     .foregroundStyle(colors.onSurfaceVariant)
@@ -1392,10 +1404,10 @@ private struct AmsFilamentMapSection: View {
                 let tray = trayBySlot[assignment.slot]
                 let slotSummary: String = {
                     if let tray {
-                        let name = !tray.type.isEmpty ? tray.type : (!tray.name.isEmpty ? tray.name : "Spool")
+                        let name = !tray.type.isEmpty ? tray.type : (!tray.name.isEmpty ? tray.name : String(localized: "Spool"))
                         return "\(slotTag) · \(name)"
                     }
-                    return "Slot \(assignment.slot.trayId + 1) · \(assignment.spoolType)"
+                    return String(localized: "Slot \(assignment.slot.trayId + 1) · \(assignment.spoolType)")
                 }()
 
                 HStack(spacing: 10) {
@@ -1435,10 +1447,10 @@ private struct AmsFilamentMapSection: View {
                                 let tag = MultiColourMapping.formatSlotTag(candidate, multiCanvas: multiCanvas)
                                 let label: String = {
                                     if let ct {
-                                        let name = !ct.type.isEmpty ? ct.type : (!ct.name.isEmpty ? ct.name : "Spool")
+                                        let name = !ct.type.isEmpty ? ct.type : (!ct.name.isEmpty ? ct.name : String(localized: "Spool"))
                                         return "\(tag) · \(name)"
                                     }
-                                    return "Slot \(candidate.trayId + 1)"
+                                    return String(localized: "Slot \(candidate.trayId + 1)")
                                 }()
                                 Group {
                                     if let color = filamentColor(ct?.colorHex) {
@@ -1497,7 +1509,7 @@ private struct AmsFilamentMapSection: View {
                 let options = profileOptionsFor(type)
                 if options.count > 1 {
                     DropdownRow(
-                        label: "\(MultiColourMapping.formatSlotTag(FilamentSlot(canvasId: spool.tray.canvasId, trayId: spool.tray.trayId), multiCanvas: multiCanvas)) filament profile",
+                        label: String(localized: "\(MultiColourMapping.formatSlotTag(FilamentSlot(canvasId: spool.tray.canvasId, trayId: spool.tray.trayId), multiCanvas: multiCanvas)) filament profile"),
                         options: options.map { MenuOption(label: MaterialOption.friendlyMaterial($0), value: $0) },
                         selected: spool.preset,
                         onSelect: { onSelectProfile(spool.tray, $0) }
@@ -1568,6 +1580,18 @@ private enum FullscreenPoseTool: String, CaseIterable {
     case rotate = "Rotate"
     case mirror = "Mirror"
     case move = "Move"
+
+    /// Localized tab title (the raw value stays the stable English id).
+    var label: String {
+        switch self {
+        case .text: String(localized: "Text")
+        case .scale: String(localized: "Scale")
+        case .face: String(localized: "Face")
+        case .rotate: String(localized: "Rotate")
+        case .mirror: String(localized: "Mirror")
+        case .move: String(localized: "Move")
+        }
+    }
 }
 
 private struct PrintSetupPoseSheet: View {
@@ -1700,7 +1724,7 @@ private struct PrintSetupPoseSheet: View {
                             ForEach(FullscreenPoseTool.allCases, id: \.self) { tool in
                                 let active = tool == activeTool
                                 Button { activeTool = tool } label: {
-                                    Text(tool.rawValue)
+                                    Text(tool.label)
                                         .font(.system(size: 12, weight: active ? .bold : .medium))
                                         .foregroundStyle(active ? Color(argb: 0xFF1A1C20) : .white.opacity(0.8))
                                         .frame(maxWidth: .infinity)
@@ -1909,21 +1933,21 @@ private struct PrintSetupPoseSheet: View {
             }
         case .mirror:
             HStack(spacing: 8) {
-                mirrorChip("Mirror X", selected: pose.mirrorX) { apply(pose.mirrored(.x), parts: parts, isPart: isPart) }
-                mirrorChip("Mirror Y", selected: pose.mirrorY) { apply(pose.mirrored(.y), parts: parts, isPart: isPart) }
-                mirrorChip("Mirror Z", selected: pose.mirrorZ) { apply(pose.mirrored(.z), parts: parts, isPart: isPart) }
+                mirrorChip(String(localized: "Mirror X"), selected: pose.mirrorX) { apply(pose.mirrored(.x), parts: parts, isPart: isPart) }
+                mirrorChip(String(localized: "Mirror Y"), selected: pose.mirrorY) { apply(pose.mirrored(.y), parts: parts, isPart: isPart) }
+                mirrorChip(String(localized: "Mirror Z"), selected: pose.mirrorZ) { apply(pose.mirrored(.z), parts: parts, isPart: isPart) }
             }
         case .move:
             VStack(spacing: 6) {
-                moveButton("arrow.up", label: "Move up") { apply(pose.nudged(0, step), parts: parts, isPart: isPart) }
+                moveButton("arrow.up", label: String(localized: "Move up")) { apply(pose.nudged(0, step), parts: parts, isPart: isPart) }
                 HStack(spacing: 20) {
-                    moveButton("arrow.left", label: "Move left") { apply(pose.nudged(-step, 0), parts: parts, isPart: isPart) }
-                    Text("\(Int(step)) mm")
+                    moveButton("arrow.left", label: String(localized: "Move left")) { apply(pose.nudged(-step, 0), parts: parts, isPart: isPart) }
+                    Text(verbatim: "\(Int(step)) mm")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.72))
-                    moveButton("arrow.right", label: "Move right") { apply(pose.nudged(step, 0), parts: parts, isPart: isPart) }
+                    moveButton("arrow.right", label: String(localized: "Move right")) { apply(pose.nudged(step, 0), parts: parts, isPart: isPart) }
                 }
-                moveButton("arrow.down", label: "Move down") { apply(pose.nudged(0, -step), parts: parts, isPart: isPart) }
+                moveButton("arrow.down", label: String(localized: "Move down")) { apply(pose.nudged(0, -step), parts: parts, isPart: isPart) }
             }
         }
     }
@@ -2108,7 +2132,7 @@ private struct PrintSetupPoseSheet: View {
         errorMessage = nil
         guard let mesh = vm.mesh else { return }
         if isPart, let all = vm.partPoses {
-            let label = parts.indices.contains(vm.selectedPart) ? parts[vm.selectedPart].name : "Part \(vm.selectedPart + 1)"
+            let label = parts.indices.contains(vm.selectedPart) ? parts[vm.selectedPart].name : String(localized: "Part \(vm.selectedPart + 1)")
             var updated = all
             updated[vm.selectedPart] = next
             let included = parts.indices.map { !vm.partsSkipped.contains($0) }
@@ -2120,7 +2144,7 @@ private struct PrintSetupPoseSheet: View {
                 plateH: volume.depth,
                 plateZ: volume.height
             ) else {
-                errorMessage = "\(label) doesn't fit on the build plate in that pose"
+                errorMessage = String(localized: "\(label) doesn't fit on the build plate in that pose")
                 return
             }
             vm.setPartPose(vm.selectedPart, next)
@@ -2141,7 +2165,7 @@ private struct PrintSetupPoseSheet: View {
                 epsilon: 0.5
             ) && (next.extents(halfX, halfY, halfZ)[2] * 2 <= volume.height + 0.5)
             guard fits else {
-                errorMessage = "That pose doesn't fit on the build plate"
+                errorMessage = String(localized: "That pose doesn't fit on the build plate")
                 return
             }
             vm.setModelTransform(next)
@@ -2157,7 +2181,7 @@ private struct OrientationCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             let prefix = title.map { "\($0) · " } ?? ""
-            Text("\(prefix)\(Int(pose.rotX))° X · \(Int(pose.rotY))° Y · \(Int(pose.rotZ))° Z")
+            Text(verbatim: "\(prefix)\(Int(pose.rotX))° X · \(Int(pose.rotY))° Y · \(Int(pose.rotZ))° Z")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -2179,4 +2203,23 @@ private struct OrientationCard: View {
 
 private func format1(_ v: Float) -> String {
     String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), v)
+}
+
+/// Display name of a build-plate key ("Textured" / "Smooth"); the key itself is persisted.
+func plateTypeLabel(_ plate: String) -> String {
+    switch plate {
+    case "Textured": return String(localized: "Textured")
+    case "Smooth": return String(localized: "Smooth")
+    default: return plate
+    }
+}
+
+/// Display name of a quality tier key ("Draft" / "Standard" / "Quality"); the key itself is persisted.
+func qualityTierLabel(_ tier: String) -> String {
+    switch tier {
+    case "Draft": return String(localized: "Draft")
+    case "Standard": return String(localized: "Standard")
+    case "Quality": return String(localized: "Quality tier: fine")
+    default: return tier
+    }
 }

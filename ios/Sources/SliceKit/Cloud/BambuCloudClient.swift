@@ -196,7 +196,7 @@ public final class BambuCloudClient: @unchecked Sendable {
             attempts.append(["account": cleanEmail, "password": enc2, "encrypted": true])
         }
 
-        var lastError = "Bambu Lab sign-in failed."
+        var lastError = String(localized: "Bambu Lab sign-in failed.")
         for body in attempts {
             let res = await loginRequest(body: body, email: cleanEmail)
             switch res {
@@ -219,10 +219,10 @@ public final class BambuCloudClient: @unchecked Sendable {
     public func sendEmailVerificationCode(email: String) async throws {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanEmail.isEmpty else {
-            throw CloudClientError.message("Enter your email address.")
+            throw CloudClientError.message(String(localized: "Enter your email address."))
         }
         guard let url = URL(string: "\(apiHost)/v1/user-service/user/sendemail/code") else {
-            throw CloudClientError.message("Invalid verification URL.")
+            throw CloudClientError.message(String(localized: "Invalid verification URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
@@ -235,7 +235,7 @@ public final class BambuCloudClient: @unchecked Sendable {
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
-            throw CloudClientError.message(Self.extractErrorMessage(data: data, fallback: "Failed to send verification code (HTTP \(code))"))
+            throw CloudClientError.message(Self.extractErrorMessage(data: data, fallback: String(localized: "Failed to send verification code (HTTP \(code))")))
         }
     }
 
@@ -382,10 +382,10 @@ public final class BambuCloudClient: @unchecked Sendable {
     public func listPrinters() async throws -> [CloudPrinter] {
         let token = accessToken
         guard !token.isEmpty else {
-            throw CloudClientError.message("Not signed in to Bambu Lab Cloud")
+            throw CloudClientError.message(String(localized: "Not signed in to Bambu Lab Cloud"))
         }
         guard let url = URL(string: "\(apiHost)/v1/iot-service/api/user/bind") else {
-            throw CloudClientError.message("Invalid Bambu bind URL")
+            throw CloudClientError.message(String(localized: "Invalid Bambu bind URL"))
         }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "GET"
@@ -395,14 +395,14 @@ public final class BambuCloudClient: @unchecked Sendable {
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 {
-            throw CloudClientError.message(Self.authExpiredPrefix + "Bambu Lab session expired. Sign in again.")
+            throw CloudClientError.message(Self.authExpiredPrefix + String(localized: "Bambu Lab session expired. Sign in again."))
         }
         let bodyText = String(data: data, encoding: .utf8) ?? ""
         if code == 403 && !bodyText.lowercased().contains("cloudflare") {
-            throw CloudClientError.message(Self.authExpiredPrefix + "Bambu Lab rejected this session. Sign in again.")
+            throw CloudClientError.message(Self.authExpiredPrefix + String(localized: "Bambu Lab rejected this session. Sign in again."))
         }
         guard (200...299).contains(code) else {
-            throw CloudClientError.message(Self.extractErrorMessage(data: data, fallback: "Could not load Bambu printers (HTTP \(code))"))
+            throw CloudClientError.message(Self.extractErrorMessage(data: data, fallback: String(localized: "Could not load Bambu printers (HTTP \(code))")))
         }
         return try Self.parseBoundPrinters(data: data)
     }
@@ -485,12 +485,12 @@ public final class BambuCloudClient: @unchecked Sendable {
 
     public static func parseBoundPrinters(data: Data) throws -> [CloudPrinter] {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw CloudClientError.message("Unexpected response from Bambu Lab Cloud")
+            throw CloudClientError.message(String(localized: "Unexpected response from Bambu Lab Cloud"))
         }
         let msg = ModelBrowserHTTP.stringValue(root["message"]) ?? ""
         let err = ModelBrowserHTTP.stringValue(root["error"]) ?? ""
         if let code = ModelBrowserHTTP.intValue(root["code"]), code != 0, msg.lowercased() != "success" {
-            throw CloudClientError.message(!err.isEmpty ? err : (!msg.isEmpty ? msg : "Bambu Cloud error (\(code))"))
+            throw CloudClientError.message(!err.isEmpty ? err : (!msg.isEmpty ? msg : String(localized: "Bambu Cloud error (\(code))")))
         }
         guard let devices = root["devices"] as? [[String: Any]] else { return [] }
         var out: [CloudPrinter] = []
@@ -892,10 +892,10 @@ public final class BambuCloudMqttManager: @unchecked Sendable {
         if errCode == 0x05024007 || errCode == 0x05024009 ||
             reason.lowercased().contains("verify") || reason.lowercased().contains("auth")
         {
-            return "Printer firmware requires Bambu Authorization Control for cloud controls. Enable LAN Developer Mode for direct control."
+            return String(localized: "Printer firmware requires Bambu Authorization Control for cloud controls. Enable LAN Developer Mode for direct control.")
         }
         if !reason.isEmpty && reason.lowercased() != "success" {
-            return "Printer rejected command: \(reason)"
+            return String(localized: "Printer rejected command: \(reason)")
         }
         return nil
     }
@@ -927,15 +927,15 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         onStatus: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> String {
         guard FileManager.default.fileExists(atPath: gcodeURL.path) else {
-            throw LanPrinterError.message("Sliced file not found — please slice again.")
+            throw LanPrinterError.message(String(localized: "Sliced file not found — please slice again."))
         }
         let token = cloud.accessToken
         guard !token.isEmpty else {
-            throw LanPrinterError.message("Sign in to Bambu Lab Cloud to print on \(printer.name).")
+            throw LanPrinterError.message(String(localized: "Sign in to Bambu Lab Cloud to print on \(printer.name)."))
         }
         let serial = (printer.serial?.isEmpty == false ? printer.serial! : printer.id)
         guard !serial.isEmpty else {
-            throw LanPrinterError.message("Printer serial number missing.")
+            throw LanPrinterError.message(String(localized: "Printer serial number missing."))
         }
 
         let uid = await cloud.resolveUidAndProfile()
@@ -951,10 +951,10 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         baseName = String(baseName.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines)
         if baseName.isEmpty { baseName = "SlicePilot_Print" }
 
-        await onStatus?("Preparing 3MF package…")
+        await onStatus?(String(localized: "Preparing 3MF package…"))
         let rawBytes = try Data(contentsOf: gcodeURL)
         guard !rawBytes.isEmpty else {
-            throw LanPrinterError.message("Sliced G-code file is empty — please slice again.")
+            throw LanPrinterError.message(String(localized: "Sliced G-code file is empty — please slice again."))
         }
         let modelCode = printer.modelCode.isEmpty ? "BL-P001" : printer.modelCode
         let nozzle = printer.nozzleDiameter ?? 0.4
@@ -989,11 +989,11 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let mainMd5 = Self.md5HexUpper(mainData)
 
         // [A] Create project
-        await onStatus?("Creating Bambu Cloud project…")
+        await onStatus?(String(localized: "Creating Bambu Cloud project…"))
         let project = try await createProject(api: api, token: token, uid: uid, name: baseName)
 
         // [B] Upload config 3MF (SigV2: omit Content-Type)
-        await onStatus?("Uploading project metadata…")
+        await onStatus?(String(localized: "Uploading project metadata…"))
         try await s3Put(url: project.uploadUrl, data: configData)
 
         // [C/D] Notify + poll
@@ -1003,7 +1003,7 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         }
 
         // [G] Request presigned S3 URL for full sliced 3MF
-        await onStatus?("Uploading sliced file to Bambu Cloud…")
+        await onStatus?(String(localized: "Uploading sliced file to Bambu Cloud…"))
         let modelSlot = "\(project.modelId)_\(project.profileId)_1.3mf"
         let mainS3Url = try await getUploadUrl(api: api, token: token, uid: uid, modelSlot: modelSlot)
 
@@ -1011,7 +1011,7 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         try await s3Put(url: mainS3Url, data: mainData)
 
         // [I] Register S3 URL + MD5 on project
-        await onStatus?("Registering print job…")
+        await onStatus?(String(localized: "Registering print job…"))
         try await patchProject(
             api: api,
             token: token,
@@ -1023,7 +1023,7 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         )
 
         // [J] Dispatch cloud task
-        await onStatus?("Starting print on \(printer.name)…")
+        await onStatus?(String(localized: "Starting print on \(printer.name)…"))
         let bodyData = try Self.buildTaskBody(
             deviceId: serial,
             modelId: project.modelId,
@@ -1045,7 +1045,7 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
 
     private func createProject(api: String, token: String, uid: String, name: String) async throws -> ProjectInfo {
         guard let url = URL(string: "\(api)/v1/iot-service/api/user/project") else {
-            throw LanPrinterError.message("Invalid Bambu project URL.")
+            throw LanPrinterError.message(String(localized: "Invalid Bambu project URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "POST"
@@ -1054,10 +1054,10 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
-            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: "Could not create Bambu Cloud project (HTTP \(code))"))
+            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: String(localized: "Could not create Bambu Cloud project (HTTP \(code))")))
         }
         guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw LanPrinterError.message("Invalid response creating Bambu project.")
+            throw LanPrinterError.message(String(localized: "Invalid response creating Bambu project."))
         }
         let pid = ModelBrowserHTTP.stringValue(j["project_id"]) ?? ""
         let mid = ModelBrowserHTTP.stringValue(j["model_id"]) ?? ""
@@ -1065,14 +1065,14 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let upUrl = ModelBrowserHTTP.stringValue(j["upload_url"]) ?? ""
         let tkt = ModelBrowserHTTP.stringValue(j["upload_ticket"]) ?? ""
         guard !pid.isEmpty, !upUrl.isEmpty else {
-            throw LanPrinterError.message("Bambu Cloud did not return an upload URL for this project.")
+            throw LanPrinterError.message(String(localized: "Bambu Cloud did not return an upload URL for this project."))
         }
         return ProjectInfo(projectId: pid, modelId: mid, profileId: prof, uploadUrl: upUrl, uploadTicket: tkt)
     }
 
     private func s3Put(url urlString: String, data: Data) async throws {
         guard let url = URL(string: urlString) else {
-            throw LanPrinterError.message("Invalid Bambu S3 upload URL.")
+            throw LanPrinterError.message(String(localized: "Invalid Bambu S3 upload URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 180)
         req.httpMethod = "PUT"
@@ -1081,7 +1081,7 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
             let err = String(data: respData, encoding: .utf8)?.prefix(160) ?? ""
-            throw LanPrinterError.message("Bambu Cloud upload failed (HTTP \(code))\(err.isEmpty ? "" : ": \(err)")")
+            throw LanPrinterError.message(String(localized: "Bambu Cloud upload failed (HTTP \(code))\(err.isEmpty ? "" : ": \(err)")"))
         }
     }
 
@@ -1096,7 +1096,7 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
-            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: "Bambu upload notification failed (HTTP \(code))"))
+            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: String(localized: "Bambu upload notification failed (HTTP \(code))")))
         }
     }
 
@@ -1114,18 +1114,18 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
                 let msg = (ModelBrowserHTTP.stringValue(j["message"]) ?? "").lowercased()
                 if msg == "success" { return }
                 if !msg.isEmpty && msg != "running" {
-                    throw LanPrinterError.message("Bambu Cloud upload processing failed: \(msg)")
+                    throw LanPrinterError.message(String(localized: "Bambu Cloud upload processing failed: \(msg)"))
                 }
             }
             try await Task.sleep(for: .milliseconds(500))
         }
-        throw LanPrinterError.message("Timed out waiting for Bambu Cloud to process the uploaded file.")
+        throw LanPrinterError.message(String(localized: "Timed out waiting for Bambu Cloud to process the uploaded file."))
     }
 
     private func getUploadUrl(api: String, token: String, uid: String, modelSlot: String) async throws -> String {
         let encoded = modelSlot.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? modelSlot
         guard let url = URL(string: "\(api)/v1/iot-service/api/user/upload?models=\(encoded)") else {
-            throw LanPrinterError.message("Invalid upload slot URL.")
+            throw LanPrinterError.message(String(localized: "Invalid upload slot URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 25)
         req.httpMethod = "GET"
@@ -1133,13 +1133,13 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
-            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: "Could not request Bambu upload slot (HTTP \(code))"))
+            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: String(localized: "Could not request Bambu upload slot (HTTP \(code))")))
         }
         guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let urls = j["urls"] as? [[String: Any]],
               let first = urls.first?["url"] as? String, !first.isEmpty
         else {
-            throw LanPrinterError.message("Bambu Cloud did not return a file upload URL.")
+            throw LanPrinterError.message(String(localized: "Bambu Cloud did not return a file upload URL."))
         }
         return first
     }
@@ -1158,13 +1158,13 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
-            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: "Failed to register print file (HTTP \(code))"))
+            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: String(localized: "Failed to register print file (HTTP \(code))")))
         }
     }
 
     private func createTask(api: String, token: String, uid: String, body: Data) async throws -> String {
         guard let url = URL(string: "\(api)/v1/user-service/my/task") else {
-            throw LanPrinterError.message("Invalid Bambu task URL.")
+            throw LanPrinterError.message(String(localized: "Invalid Bambu task URL."))
         }
         var req = URLRequest(url: url, timeoutInterval: 60)
         req.httpMethod = "POST"
@@ -1173,10 +1173,10 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         let (data, resp) = try await session.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 403 {
-            throw LanPrinterError.message("Bambu Cloud rejected the remote print start (HTTP 403). Newer Bambu firmware with Authorization Control requires Bambu Connect or LAN-Only Developer Mode.")
+            throw LanPrinterError.message(String(localized: "Bambu Cloud rejected the remote print start (HTTP 403). Newer Bambu firmware with Authorization Control requires Bambu Connect or LAN-Only Developer Mode."))
         }
         guard (200...299).contains(code) else {
-            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: "Bambu Cloud could not start the print (HTTP \(code))"))
+            throw LanPrinterError.message(BambuCloudClient.extractErrorMessage(data: data, fallback: String(localized: "Bambu Cloud could not start the print (HTTP \(code))")))
         }
         if let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
            let idStr = ModelBrowserHTTP.stringValue(j["id"]), !idStr.isEmpty
@@ -1271,7 +1271,7 @@ public final class BambuCloudPrintManager: @unchecked Sendable {
         }
         let rawBytes = try Data(contentsOf: gcodeURL)
         guard !rawBytes.isEmpty else {
-            throw LanPrinterError.message("Sliced G-code file is empty — please slice again.")
+            throw LanPrinterError.message(String(localized: "Sliced G-code file is empty — please slice again."))
         }
         let sliceInfo = buildSliceInfoXml(
             modelCode: modelCode,

@@ -15,8 +15,8 @@ public enum TextStampMode: String, CaseIterable, Hashable, Sendable {
 
     public var label: String {
         switch self {
-        case .engrave: "Engrave"
-        case .emboss: "Emboss"
+        case .engrave: String(localized: "Engrave")
+        case .emboss: String(localized: "Emboss")
         }
     }
 }
@@ -232,14 +232,13 @@ public enum TextFitAdvice {
             if fit.offEdgeFraction > offEdgeTolerance {
                 let pct = max(roundToIntSafe(fit.offEdgeFraction * 100), 1)
                 out.append(TextFitWarning(
-                    message: "About \(pct)% of the text hangs past the edge of this face. Move it or make it smaller.",
+                    message: String(localized: "About \(pct)% of the text hangs past the edge of this face. Move it or make it smaller."),
                     blocking: fit.offEdgeFraction > 0.15
                 ))
             }
             if fit.steepestDeg > maxWrapDeg {
                 out.append(TextFitWarning(
-                    message: "The surface curves away too steeply under the text, so the ends will stretch. "
-                        + "Make it smaller or turn it to run along the curve.",
+                    message: String(localized: "The surface curves away too steeply under the text, so the ends will stretch. Make it smaller or turn it to run along the curve."),
                     blocking: false
                 ))
             }
@@ -247,14 +246,12 @@ public enum TextFitAdvice {
                 let left = wall - stamp.depthMm
                 if left <= 0 {
                     out.append(TextFitWarning(
-                        message: "The wall here is only \(fmt(wall)) mm thick: a \(fmt(stamp.depthMm)) mm engraving "
-                            + "cuts right through it. Reduce the depth.",
+                        message: String(localized: "The wall here is only \(fmt(wall)) mm thick: a \(fmt(stamp.depthMm)) mm engraving cuts right through it. Reduce the depth."),
                         blocking: true
                     ))
                 } else if left < minWallBehindMm {
                     out.append(TextFitWarning(
-                        message: "Only \(fmt(left)) mm of wall is left behind the engraving (wall \(fmt(wall)) mm). "
-                            + "Reduce the depth to keep it solid.",
+                        message: String(localized: "Only \(fmt(left)) mm of wall is left behind the engraving (wall \(fmt(wall)) mm). Reduce the depth to keep it solid."),
                         blocking: false
                     ))
                 }
@@ -263,13 +260,12 @@ public enum TextFitAdvice {
         if !stamp.isEngrave, let worldNormalZ {
             if worldNormalZ < onPlateNormalZ {
                 out.append(TextFitWarning(
-                    message: "This face points at the plate, so the model would stand on the raised letters. "
-                        + "Engrave instead, or turn the model.",
+                    message: String(localized: "This face points at the plate, so the model would stand on the raised letters. Engrave instead, or turn the model."),
                     blocking: true
                 ))
             } else if worldNormalZ < overhangNormalZ {
                 out.append(TextFitWarning(
-                    message: "Raised text on a face pointing down prints as overhangs. Turn on supports or engrave instead.",
+                    message: String(localized: "Raised text on a face pointing down prints as overhangs. Turn on supports or engrave instead."),
                     blocking: false
                 ))
             }

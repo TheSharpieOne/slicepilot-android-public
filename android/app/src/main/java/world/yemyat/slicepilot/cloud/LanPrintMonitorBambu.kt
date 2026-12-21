@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import com.hivemq.client.mqtt.MqttClient
 import com.hivemq.client.mqtt.MqttClientSslConfig
@@ -533,17 +535,17 @@ class LanPrintMonitorBambu : PrintMonitor {
         ): CloudResult<LanPrintManager.DiscoveredPrinter> =
             withContext(Dispatchers.IO) {
                 val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
-                if (host.isBlank()) return@withContext CloudResult.Err("Enter a printer IP address or hostname")
+                if (host.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
                 val port = explicitPort ?: DEFAULT_MQTT_PORT
                 val code = accessCode.trim()
                 if (code.isBlank()) {
-                    return@withContext CloudResult.Err("Enter the 8-character LAN Access Code shown on the Bambu printer screen.")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.lan_bambu_enter_access_code))
                 }
                 val resolvedSerial = serial.trim().ifBlank {
                     detectSerialFromTlsCert(host, port).orEmpty()
                 }
                 if (resolvedSerial.isBlank()) {
-                    return@withContext CloudResult.Err("Couldn't reach Bambu Lab MQTT on $host:$port or read its serial number.")
+                    return@withContext CloudResult.Err(AppStrings.get(R.string.lan_bambu_no_mqtt, host, port))
                 }
 
                 var testClient: Mqtt3AsyncClient? = null
@@ -575,9 +577,9 @@ class LanPrintMonitorBambu : PrintMonitor {
                     )
                 } catch (e: Exception) {
                     if (LanPrintManager.isMqttAuthFailure(e)) {
-                        CloudResult.Err("Bambu Lab rejected the Access Code. Check LAN-only mode and the 8-character code on the printer.")
+                        CloudResult.Err(AppStrings.get(R.string.lan_bambu_access_code_rejected))
                     } else {
-                        CloudResult.Err("Couldn't connect to Bambu Lab on $host:$port (${e.message ?: e.javaClass.simpleName})")
+                        CloudResult.Err(AppStrings.get(R.string.lan_bambu_connect_failed, host, port, e.message ?: e.javaClass.simpleName))
                     }
                 } finally {
                     try { testClient?.disconnect() } catch (_: Exception) {}
@@ -640,11 +642,11 @@ class LanPrintMonitorBambu : PrintMonitor {
                 }
 
                 val (gCode, _) = readResp()
-                if (gCode !in 200..299) return CloudResult.Err("FTPS greeting failed ($gCode)")
+                if (gCode !in 200..299) return CloudResult.Err(AppStrings.get(R.string.lan_bambu_ftps_step_failed, "greeting", gCode))
                 val (uCode, _) = cmd("USER $MQTT_USER")
-                if (uCode !in 200..399) return CloudResult.Err("FTPS USER rejected ($uCode)")
+                if (uCode !in 200..399) return CloudResult.Err(AppStrings.get(R.string.lan_bambu_ftps_step_failed, "USER", uCode))
                 val (pCode, _) = cmd("PASS $accessCode")
-                if (pCode !in 200..299) return CloudResult.Err("FTPS rejected Access Code ($pCode)")
+                if (pCode !in 200..299) return CloudResult.Err(AppStrings.get(R.string.lan_bambu_ftps_access_code, pCode))
 
                 cmd("PBSZ 0")
                 var useTlsData = true
@@ -656,9 +658,9 @@ class LanPrintMonitorBambu : PrintMonitor {
                 cmd("TYPE I")
 
                 val (pasvCode, pasvMsg) = cmd("PASV")
-                if (pasvCode != 227) return CloudResult.Err("FTPS PASV failed ($pasvCode)")
+                if (pasvCode != 227) return CloudResult.Err(AppStrings.get(R.string.lan_bambu_ftps_step_failed, "PASV", pasvCode))
                 val m = Regex("""\((\d+),(\d+),(\d+),(\d+),(\d+),(\d+)\)""").find(pasvMsg)
-                    ?: return CloudResult.Err("Invalid FTPS PASV reply")
+                    ?: return CloudResult.Err(AppStrings.get(R.string.lan_bambu_ftps_invalid_pasv))
                 val dataPort = m.groupValues[5].toInt() * 256 + m.groupValues[6].toInt()
 
                 val ds: java.net.Socket = if (useTlsData) {
@@ -679,9 +681,9 @@ class LanPrintMonitorBambu : PrintMonitor {
                 val (storCode, storMsg) = cmd("STOR /$remoteName")
                 if (storCode !in 100..199) {
                     if (storCode == 553 || storCode == 452 || storCode == 552) {
-                        return CloudResult.Err("Bambu SD card missing or full (FTP $storCode).")
+                        return CloudResult.Err(AppStrings.get(R.string.lan_bambu_sd_card, storCode))
                     }
-                    return CloudResult.Err("FTPS STOR failed ($storCode): ${storMsg.take(80)}")
+                    return CloudResult.Err(AppStrings.get(R.string.lan_bambu_ftps_transfer_failed, storCode, storMsg.take(80)))
                 }
 
                 file.inputStream().use { ins ->
@@ -696,9 +698,9 @@ class LanPrintMonitorBambu : PrintMonitor {
                 val (doneCode, doneMsg) = readResp()
                 try { cmd("QUIT") } catch (_: Exception) {}
                 if (doneCode in 200..299) CloudResult.Ok(Unit)
-                else CloudResult.Err("FTPS transfer failed ($doneCode): ${doneMsg.take(80)}")
+                else CloudResult.Err(AppStrings.get(R.string.lan_bambu_ftps_transfer_failed, doneCode, doneMsg.take(80)))
             } catch (e: Exception) {
-                CloudResult.Err("Bambu FTPS upload failed: ${e.message ?: e.javaClass.simpleName}")
+                CloudResult.Err(AppStrings.get(R.string.lan_err_upload_failed_detail, "Bambu FTPS", e.message ?: e.javaClass.simpleName))
             } finally {
                 try { dataSock?.close() } catch (_: Exception) {}
                 try { ctrl?.close() } catch (_: Exception) {}
@@ -723,7 +725,7 @@ class LanPrintMonitorBambu : PrintMonitor {
                 val remote = "$baseName.gcode.3mf"
                 val (packFile, isTemp) = ensureBambu3mf(gcode)
                 try {
-                    onStatus("Uploading $remote via FTPS…")
+                    onStatus(AppStrings.get(R.string.lan_status_uploading_ftps, remote))
                     val up = uploadFtps(printer.ip, accessCode, packFile, remote)
                     if (up is CloudResult.Err) return@withContext up
 
@@ -739,10 +741,10 @@ class LanPrintMonitorBambu : PrintMonitor {
                         md.digest().joinToString("") { "%02X".format(it) }
                     }
 
-                    onStatus("Starting print on ${printer.name.ifBlank { printer.ip }}…")
+                    onStatus(AppStrings.get(R.string.cl_bambu_status_starting_print_on, printer.name.ifBlank { printer.ip }))
                     val port = if (printer.port in 1..65535) printer.port else DEFAULT_MQTT_PORT
                     val serial = printer.serial.ifBlank { detectSerialFromTlsCert(printer.ip, port).orEmpty() }
-                    if (serial.isBlank()) return@withContext CloudResult.Err("Missing Bambu printer serial number.")
+                    if (serial.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_bambu_missing_serial))
 
                     val useAms = slots.isNotEmpty()
                     val amsMapping = JSONArray()
@@ -814,7 +816,7 @@ class LanPrintMonitorBambu : PrintMonitor {
                         delay(500)
                         CloudResult.Ok(Unit)
                     } catch (e: Exception) {
-                        CloudResult.Err("Bambu MQTT start failed: ${e.message ?: e.javaClass.simpleName}")
+                        CloudResult.Err(AppStrings.get(R.string.lan_bambu_mqtt_start_failed, e.message ?: e.javaClass.simpleName))
                     } finally {
                         try { mqtt?.disconnect() } catch (_: Exception) {}
                     }

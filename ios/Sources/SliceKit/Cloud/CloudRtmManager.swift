@@ -256,7 +256,7 @@ public final class CloudRtmManager: @unchecked Sendable {
         slots: [PrintSlot],
         onStatus: (@Sendable (String) -> Void)? = nil
     ) async throws {
-        onStatus?("Preparing printer download…")
+        onStatus?(String(localized: "Preparing printer download…"))
         let downloadParams: [String: Any] = [
             "filename": filename,
             "url": accessUrl,
@@ -275,7 +275,7 @@ public final class CloudRtmManager: @unchecked Sendable {
             stateLock.withLock {
                 downloadWaiters[serial] = once
                 downloadProgressHandler = { pct in
-                    onStatus?("Printer downloading… \(pct)%")
+                    onStatus?(String(localized: "Printer downloading… \(pct)%"))
                 }
             }
 
@@ -293,12 +293,12 @@ public final class CloudRtmManager: @unchecked Sendable {
                     once.resume(.failure(err))
                     return
                 }
-                onStatus?("Printer downloading G-code…")
+                onStatus?(String(localized: "Printer downloading G-code…"))
                 try? await Task.sleep(for: .seconds(180))
                 let stale = self.stateLock.withLock { self.downloadWaiters.removeValue(forKey: serial) }
                 if stale != nil {
                     self.stateLock.withLock { self.downloadProgressHandler = nil }
-                    once.resume(.failure(.message("Timed out waiting for printer to download G-code.")))
+                    once.resume(.failure(.message(String(localized: "Timed out waiting for printer to download G-code."))))
                 }
             }
         }
@@ -306,7 +306,7 @@ public final class CloudRtmManager: @unchecked Sendable {
             throw err
         }
 
-        onStatus?("Starting print…")
+        onStatus?(String(localized: "Starting print…"))
         let slotArr: [[String: Any]] = slots.map { slot in
             [
                 "t": slot.t,
@@ -367,7 +367,7 @@ public final class CloudRtmManager: @unchecked Sendable {
                 waiter?.resume(.success(()))
             } else if status == 2 || status == 3 {
                 let msg = ModelBrowserHTTP.stringValue(params["error_msg"])
-                    ?? "Printer failed to download G-code (status \(status))."
+                    ?? String(localized: "Printer failed to download G-code (status \(status)).")
                 let waiter: ResumeOnce<Result<Void, CloudRtmError>>? = stateLock.withLock {
                     downloadProgressHandler = nil
                     if let taskId, let w = downloadWaiters.removeValue(forKey: taskId) { return w }
@@ -402,16 +402,16 @@ public final class CloudRtmManager: @unchecked Sendable {
         } else {
             let friendly: String? = {
                 switch code {
-                case 1003: return "Printer rejected parameters (error 1003)."
-                case 1009: return "Printer is busy — wait for the current operation to finish."
-                case 1010: return "Printer cannot accept that command in its current state."
+                case 1003: return String(localized: "Printer rejected parameters (error 1003).")
+                case 1009: return String(localized: "Printer is busy — wait for the current operation to finish.")
+                case 1010: return String(localized: "Printer cannot accept that command in its current state.")
                 default: return nil
                 }
             }()
             let errMsg = friendly
                 ?? ModelBrowserHTTP.stringValue(result?["error_msg"])
                 ?? ModelBrowserHTTP.stringValue(json["message"])
-                ?? "printer error code \(code)"
+                ?? String(localized: "printer error code \(code)")
             waiter.resume(.failure(.message(errMsg)))
         }
     }
@@ -436,7 +436,7 @@ public final class CloudRtmManager: @unchecked Sendable {
     private func ensureLoggedIn(cred: AgoraCredential, forceReconnect: Bool) async throws {
         let appId = BuildSecrets.shared.agoraAppId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !appId.isEmpty else {
-            throw CloudRtmError.message("Agora App ID is not configured in this build.")
+            throw CloudRtmError.message(String(localized: "Agora App ID is not configured in this build."))
         }
 
         // Atomically join an existing login transition or install a new one under `stateLock`
@@ -516,7 +516,7 @@ public final class CloudRtmManager: @unchecked Sendable {
                     }
                     if let loginErr {
                         AgoraLifecycle.post { _ = newKitBox.value.destroy() }
-                        throw CloudRtmError.message("RTM login failed: \(loginErr)")
+                        throw CloudRtmError.message(String(localized: "RTM login failed: \(loginErr)"))
                     }
 
                     self.stateLock.withLock {

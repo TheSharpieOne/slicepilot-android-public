@@ -18,9 +18,9 @@ public enum LibraryTab: String, CaseIterable, Hashable, Sendable {
     /// renders (as `"${it.label} · ${counts[it]}"`, see `LibraryScreen.kt:132`).
     public var label: String {
         switch self {
-        case .models: return "Models"
+        case .models: return String(localized: "Models")
         case .gcode: return "G-code"
-        case .photos: return "Photos"
+        case .photos: return String(localized: "Photos")
         }
     }
 }

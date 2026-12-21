@@ -83,7 +83,7 @@ public struct MeshData: Hashable, Sendable {
         guard parts.isEmpty else { return parts }
         return [
             MeshPart(
-                name: "Model",
+                name: String(localized: "Model"),
                 vertexOffset: 0,
                 vertexCount: positions.count / 3,
                 indexOffset: 0,
@@ -212,8 +212,8 @@ public struct MeshPart: Hashable, Sendable {
             out.append(
                 MeshPart(
                     name: names.indices.contains(i)
-                        ? (names[i].trimmingCharacters(in: .whitespaces).isEmpty ? "Part \(i + 1)" : names[i])
-                        : "Part \(i + 1)",
+                        ? (names[i].trimmingCharacters(in: .whitespaces).isEmpty ? String(localized: "Part \(i + 1)") : names[i])
+                        : String(localized: "Part \(i + 1)"),
                     vertexOffset: Int(rows[o]),
                     vertexCount: Int(rows[o + 1]),
                     indexOffset: Int(rows[o + 2]),

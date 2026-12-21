@@ -22,6 +22,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /** A model as returned by a repository search. */
 data class ModelListing(
@@ -498,7 +500,7 @@ class ModelBrowser(
                     }
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "Could not start Google sign-in: ${readable(e)}")
+                _state.value = _state.value.copy(error = AppStrings.get(R.string.cl_google_sign_in_start_failed, readable(e)))
                 return
             }
         bambuLoopbackServer = server
@@ -513,7 +515,7 @@ class ModelBrowser(
             bambuLoopbackServer = null
             _state.value =
                 _state.value.copy(
-                    error = "No browser on this device for Google sign-in — use email and password.",
+                    error = AppStrings.get(R.string.cl_no_browser_google_sign_in),
                 )
         }
     }
@@ -631,9 +633,9 @@ class ModelBrowser(
                     printablesSigningIn = false,
                     error =
                         if (service.isNullOrBlank()) {
-                            "No browser on this device for sign-in - use email and password."
+                            AppStrings.get(R.string.cl_no_browser_sign_in)
                         } else {
-                            "No browser on this device for Google sign-in - use email and password."
+                            AppStrings.get(R.string.cl_no_browser_google_sign_in)
                         },
                 )
         }
@@ -651,7 +653,7 @@ class ModelBrowser(
                 _state.value =
                     _state.value.copy(
                         printablesSigningIn = false,
-                        error = "Prusa Account did not finish the sign-in.",
+                        error = AppStrings.get(R.string.cl_prusa_sign_in_unfinished),
                     )
             } else {
                 printablesAdopt(tokens)
@@ -1198,7 +1200,10 @@ class ModelBrowser(
                         // Token expired: show the MakerWorld sign-in card again.
                         bambuSignedIn =
                             it.bambuSignedIn &&
-                                !(file.url.startsWith("makerworld://") && msg.contains("Sign in")),
+                                !(
+                                    file.url.startsWith("makerworld://") &&
+                                        (msg.contains("Sign in") || msg == AppStrings.get(R.string.cl_mw_sign_in_to_download))
+                                ),
                     )
                 }
             }
@@ -1218,7 +1223,7 @@ class ModelBrowser(
             val fresh = runCatching { printablesAuth.refresh() }.getOrNull()
             if (fresh == null) {
                 printablesAdopt(null)
-                throw IOException("Your Printables sign-in expired - sign in again to download.")
+                throw IOException(AppStrings.get(R.string.cl_printables_sign_in_expired))
             }
             PrintablesApi.accessToken = fresh.accessToken
         }
@@ -1309,9 +1314,9 @@ class ModelBrowser(
 
     private fun readable(e: Exception): String =
         when {
-            e is java.net.SocketTimeoutException -> "The site took too long to respond."
-            e is java.net.UnknownHostException -> "No network connection."
-            e is IOException -> e.message ?: "Network request failed."
+            e is java.net.SocketTimeoutException -> AppStrings.get(R.string.cl_site_timeout)
+            e is java.net.UnknownHostException -> AppStrings.get(R.string.cl_no_network)
+            e is IOException -> e.message ?: AppStrings.get(R.string.cl_network_request_failed)
             else -> e.message ?: e.javaClass.simpleName
         }
 }

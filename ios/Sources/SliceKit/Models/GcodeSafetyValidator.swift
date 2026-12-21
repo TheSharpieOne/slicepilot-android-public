@@ -71,8 +71,8 @@ public enum GcodeSafetyValidator {
             out.append(GcodeSafetyWarning(
                 id: "empty_layers",
                 severity: .critical,
-                title: "No extruded layers found",
-                detail: "This G-code contains no printable extrusion moves."
+                title: String(localized: "No extruded layers found"),
+                detail: String(localized: "This G-code contains no printable extrusion moves.")
             ))
             return out
         }
@@ -82,16 +82,16 @@ public enum GcodeSafetyValidator {
                 out.append(GcodeSafetyWarning(
                     id: "bounds_x",
                     severity: .critical,
-                    title: "Exceeds build plate (X)",
-                    detail: "X \(Int(toolpath.minX.rounded()))..\(Int(toolpath.maxX.rounded())) mm (bed 0..\(Int(plateWidth)))"
+                    title: String(localized: "Exceeds build plate (X)"),
+                    detail: String(localized: "X \(Int(toolpath.minX.rounded()))..\(Int(toolpath.maxX.rounded())) mm (bed 0..\(Int(plateWidth)))")
                 ))
             }
             if toolpath.minY < -boundsMarginMm || toolpath.maxY > plateDepth + boundsMarginMm {
                 out.append(GcodeSafetyWarning(
                     id: "bounds_y",
                     severity: .critical,
-                    title: "Exceeds build plate (Y)",
-                    detail: "Y \(Int(toolpath.minY.rounded()))..\(Int(toolpath.maxY.rounded())) mm (bed 0..\(Int(plateDepth)))"
+                    title: String(localized: "Exceeds build plate (Y)"),
+                    detail: String(localized: "Y \(Int(toolpath.minY.rounded()))..\(Int(toolpath.maxY.rounded())) mm (bed 0..\(Int(plateDepth)))")
                 ))
             }
         }
@@ -99,8 +99,8 @@ public enum GcodeSafetyValidator {
             out.append(GcodeSafetyWarning(
                 id: "bounds_z",
                 severity: .critical,
-                title: "Exceeds build height (Z)",
-                detail: "Max Z \(String(format: "%.1f", toolpath.maxZ)) mm (limit \(Int(plateHeight)) mm)"
+                title: String(localized: "Exceeds build height (Z)"),
+                detail: String(localized: "Max Z \(String(format: "%.1f", toolpath.maxZ)) mm (limit \(Int(plateHeight)) mm)")
             ))
         }
 
@@ -108,40 +108,40 @@ public enum GcodeSafetyValidator {
             out.append(GcodeSafetyWarning(
                 id: "nozzle_high",
                 severity: .critical,
-                title: "Nozzle temperature very high",
-                detail: "Target \(Int(maxNoz.rounded()))°C exceeds safe limit (\(Int(maxSafeNozzleC))°C)."
+                title: String(localized: "Nozzle temperature very high"),
+                detail: String(localized: "Target \(Int(maxNoz.rounded()))°C exceeds safe limit (\(Int(maxSafeNozzleC))°C).")
             ))
         }
         if let minNoz = m.minPositiveNozzleTemp, minNoz < minSafeNozzleC, (m.maxNozzleTemp ?? 0) < minSafeNozzleC {
             out.append(GcodeSafetyWarning(
                 id: "nozzle_low",
                 severity: .warning,
-                title: "Low nozzle temperature",
-                detail: "Nozzle target \(Int(minNoz.rounded()))°C may be too cold to extrude."
+                title: String(localized: "Low nozzle temperature"),
+                detail: String(localized: "Nozzle target \(Int(minNoz.rounded()))°C may be too cold to extrude.")
             ))
         }
         if !m.hasHeatingCommand && !m.hasStartMacro {
             out.append(GcodeSafetyWarning(
                 id: "no_heating",
                 severity: .warning,
-                title: "No nozzle heating command",
-                detail: "No M104/M109 or PRINT_START macro found — verify hotend heating before printing."
+                title: String(localized: "No nozzle heating command"),
+                detail: String(localized: "No M104/M109 or PRINT_START macro found — verify hotend heating before printing.")
             ))
         }
         if let maxBed = m.maxBedTemp, maxBed > maxSafeBedC {
             out.append(GcodeSafetyWarning(
                 id: "bed_high",
                 severity: .critical,
-                title: "Bed temperature very high",
-                detail: "Bed target \(Int(maxBed.rounded()))°C exceeds safe limit (\(Int(maxSafeBedC))°C)."
+                title: String(localized: "Bed temperature very high"),
+                detail: String(localized: "Bed target \(Int(maxBed.rounded()))°C exceeds safe limit (\(Int(maxSafeBedC))°C).")
             ))
         }
         if m.malformedCoordCount > 0 {
             out.append(GcodeSafetyWarning(
                 id: "malformed_coords",
                 severity: .critical,
-                title: "Malformed G-code coordinates",
-                detail: "Found \(m.malformedCoordCount) invalid/NaN movement coordinates."
+                title: String(localized: "Malformed G-code coordinates"),
+                detail: String(localized: "Found \(m.malformedCoordCount) invalid/NaN movement coordinates.")
             ))
         }
         return out

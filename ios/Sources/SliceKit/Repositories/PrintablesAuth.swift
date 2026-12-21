@@ -158,7 +158,7 @@ public final class PrintablesAuth: @unchecked Sendable {
             let (status, body) = try await Self.postForm(Self.tokenURL, Self.passwordForm(clientId: clientId, email: email, password: password))
             result = Self.loginResult(status: status, body: body, now: now())
         } catch {
-            result = .failure(error.localizedDescription.isEmpty ? "account.prusa3d.com could not be reached" : error.localizedDescription)
+            result = .failure(error.localizedDescription.isEmpty ? String(localized: "account.prusa3d.com could not be reached") : error.localizedDescription)
         }
         if case let .success(tokens) = result {
             save(tokens)
@@ -283,7 +283,7 @@ public final class PrintablesAuth: @unchecked Sendable {
         let reason = [json?["error_description"], json?["error"]]
             .compactMap { $0 as? String }
             .first { !$0.isEmpty && $0 != "null" }
-        return .failure(reason ?? "account.prusa3d.com answered HTTP \(status)")
+        return .failure(reason ?? String(localized: "account.prusa3d.com answered HTTP \(status)"))
     }
 
     /// One query or fragment parameter, percent-decoded.
@@ -305,7 +305,7 @@ public final class PrintablesAuth: @unchecked Sendable {
     /// `application/x-www-form-urlencoded` POST returning status and body for any code: a wrong
     /// password is a 400 whose explanation is in the body.
     static func postForm(_ endpoint: String, _ form: [String: String]) async throws -> (Int, Data) {
-        guard let url = URL(string: endpoint) else { throw ModelBrowserError.message("Bad Prusa Account URL.") }
+        guard let url = URL(string: endpoint) else { throw ModelBrowserError.message(String(localized: "Bad Prusa Account URL.")) }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded;charset=UTF-8", forHTTPHeaderField: "Content-Type")

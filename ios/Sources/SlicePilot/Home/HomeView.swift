@@ -56,8 +56,8 @@ struct HomeView: View {
                         BigCard(
                             icon: "exclamationmark.triangle.fill",
                             iconBackground: colors.errorContainer,
-                            title: "Slicing engine missing",
-                            subtitle: "The native library failed to load. Reinstall SlicePilot from the App Store.",
+                            title: String(localized: "Slicing engine missing"),
+                            subtitle: String(localized: "The native library failed to load. Reinstall SlicePilot from the App Store."),
                             action: nil
                         )
                     }
@@ -116,7 +116,7 @@ private struct HomeHeader: View {
             ) { vm.openConnect() }
             BrandIconButton(
                 icon: vm.darkTheme ? "sun.max.fill" : "moon.fill",
-                contentDescription: vm.darkTheme ? "Light mode" : "Dark mode",
+                contentDescription: vm.darkTheme ? String(localized: "Light mode") : String(localized: "Dark mode"),
                 onClick: { vm.toggleTheme() },
                 role: .Secondary
             )
@@ -141,8 +141,8 @@ private struct PrinterStatusPill: View {
 
     /// Compose prefers the machine model over the user's nickname, then falls back to "Connected".
     private var label: String {
-        guard let printer else { return "Connect" }
-        return printer.model.isEmpty ? "Connected" : printer.model
+        guard let printer else { return String(localized: "Connect") }
+        return printer.model.isEmpty ? String(localized: "Connected") : printer.model
     }
 
     var body: some View {
@@ -303,11 +303,11 @@ struct PrintInProgressBanner: View {
     /// Kotlin's state → wording table, `else -> "Printing"`.
     private var title: String {
         switch status.state {
-        case .paused: "Print paused"
-        case .pausing: "Pausing…"
-        case .resuming: "Resuming…"
-        case .connecting: "Connecting to printer…"
-        default: "Printing"
+        case .paused: String(localized: "Print paused")
+        case .pausing: String(localized: "Pausing…")
+        case .resuming: String(localized: "Resuming…")
+        case .connecting: String(localized: "Connecting to printer…")
+        default: String(localized: "Printing")
         }
     }
 
@@ -316,16 +316,16 @@ struct PrintInProgressBanner: View {
         var parts: [String] = []
         if !status.filename.isEmpty { parts.append(status.filename) }
         if status.currentLayer > 0, status.totalLayer > 0 {
-            parts.append("Layer \(status.currentLayer)/\(status.totalLayer)")
+            parts.append(String(localized: "Layer \(status.currentLayer)/\(status.totalLayer)"))
         }
         if let remaining = status.remainingSec, remaining > 0 {
             let roundedMin = (remaining + 30) / 60
             if roundedMin <= 0 {
-                parts.append("< 1m left")
+                parts.append(String(localized: "< 1m left"))
             } else if roundedMin >= 60 {
-                parts.append("\(roundedMin / 60)h \(roundedMin % 60)m left")
+                parts.append(String(localized: "\(roundedMin / 60)h \(roundedMin % 60)m left"))
             } else {
-                parts.append("\(roundedMin)m left")
+                parts.append(String(localized: "\(roundedMin)m left"))
             }
         }
         return parts.joined(separator: " · ")
@@ -465,7 +465,7 @@ struct HomeRouteDestination: View {
             } else {
                 VStack(spacing: Space.md) {
                     ProgressView().tint(colors.primary)
-                    Text("Loading \(source.rawValue)…")
+                    Text("Loading \(source.label)…")
                         .font(.system(size: 13))
                         .foregroundStyle(colors.onSurfaceVariant)
                     Button("Close") { dismiss() }
@@ -483,7 +483,7 @@ struct HomeRouteDestination: View {
         case .printMonitor:
             PrintMonitorView(
                 printerVM: vm.printer,
-                gcodeFileName: vm.printStatus?.filename ?? (vm.modelPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Print job"),
+                gcodeFileName: vm.printStatus?.filename ?? (vm.modelPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? String(localized: "Print job")),
                 totalLayers: vm.printStatus?.totalLayer ?? 1,
                 onBack: { dismiss() },
                 onDone: { dismiss() }

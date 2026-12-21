@@ -66,7 +66,7 @@ public enum NextPlateStore {
         guard let path = d.string(forKey: keyModelPath), !path.isEmpty else { return nil }
         let idx = d.object(forKey: keyIndex) != nil ? d.integer(forKey: keyIndex) : -1
         let total = d.integer(forKey: keyTotal)
-        let name = d.string(forKey: keyName).flatMap { $0.isEmpty ? nil : $0 } ?? "Plate \(idx + 1)"
+        let name = d.string(forKey: keyName).flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Plate \(idx + 1)")
         guard idx >= 1, total >= 2, idx < total else { return nil }
         guard FileManager.default.fileExists(atPath: path) else { return nil }
         return NextPlateAction(

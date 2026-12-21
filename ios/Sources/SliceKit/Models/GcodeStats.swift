@@ -45,9 +45,9 @@ public struct GcodeStats: Hashable, Sendable {
         let h = s / 3600
         let m = (s % 3600) / 60
         let sec = s % 60
-        if h > 0 { return "\(h)h \(m)m \(sec)s" }
-        if m > 0 { return "\(m)m \(sec)s" }
-        return "\(sec)s"
+        if h > 0 { return String(localized: "\(h)h \(m)m \(sec)s") }
+        if m > 0 { return String(localized: "\(m)m \(sec)s") }
+        return String(localized: "\(sec)s")
     }
 }
 

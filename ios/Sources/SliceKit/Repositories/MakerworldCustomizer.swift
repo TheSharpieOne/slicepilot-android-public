@@ -179,7 +179,7 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         info: ParametricInfo,
         onStatus: @escaping @Sendable (String) -> Void
     ) async throws -> MakerworldRenderJob {
-        onStatus("Submitting to MakerWorld…")
+        onStatus(String(localized: "Submitting to MakerWorld…"))
         let makeId = await makeIdFor(info: info)
         if info.isProtected, let makeId {
             await saveCustomization(makeId: makeId, paramsJson: Self.paramsJsonFromScad(scad))
@@ -238,10 +238,10 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             body: String(data: bodyData, encoding: .utf8) ?? "{}"
         )
         guard let first = Self.jsonObject(submitText) else {
-            throw MakerworldCustomizerError.message("Unexpected response from MakerWorld customizer.")
+            throw MakerworldCustomizerError.message(String(localized: "Unexpected response from MakerWorld customizer."))
         }
         guard let jobId = ModelBrowserHTTP.stringValue(first["id"]), !jobId.isEmpty else {
-            throw MakerworldCustomizerError.message("MakerWorld did not accept the model for rendering.")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld did not accept the model for rendering."))
         }
 
         var last = first
@@ -262,23 +262,22 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             status = ModelBrowserHTTP.stringValue(j["status"]) ?? "waiting"
             objUrl = Self.httpString(j["objUrl"]) ?? objUrl
             stlUrl = Self.httpString(j["stlUrl"]) ?? Self.firstStlUrl(j) ?? stlUrl
-            onStatus(status == "waiting" ? "Queued at MakerWorld…" : "Generating model…")
+            onStatus(status == "waiting" ? String(localized: "Queued at MakerWorld…") : String(localized: "Generating model…"))
         }
         guard status == "success" else {
             if !["failed", "error"].contains(status) {
-                throw MakerworldCustomizerError.message("MakerWorld customizer timed out. Please try again.")
+                throw MakerworldCustomizerError.message(String(localized: "MakerWorld customizer timed out. Please try again."))
             }
             let why = ModelBrowserHTTP.stringValue(last["errMsg"]).flatMap { $0.isEmpty ? nil : $0 } ?? status
             if why.range(of: "top level object is empty", options: .caseInsensitive) != nil {
                 throw MakerworldCustomizerError.message(
-                    "MakerWorld produced an empty model — with these values nothing is left to "
-                        + "print (e.g. text set to empty, a size of 0, or everything unchecked)."
+                    String(localized: "MakerWorld produced an empty model — with these values nothing is left to print (e.g. text set to empty, a size of 0, or everything unchecked).")
                 )
             }
-            throw MakerworldCustomizerError.message("MakerWorld failed to generate the model (\(why)).")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld failed to generate the model (\(why))."))
         }
         guard objUrl != nil || stlUrl != nil else {
-            throw MakerworldCustomizerError.message("MakerWorld returned no model link.")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld returned no model link."))
         }
         return MakerworldRenderJob(id: jobId, objUrl: objUrl, stlUrl: stlUrl, mtlUrl: Self.httpString(last["mtlUrl"]))
     }
@@ -297,21 +296,21 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             "parameters": parametersJson,
         ]
         let bodyData = try JSONSerialization.data(withJSONObject: body)
-        onStatus("Submitting to MakerWorld…")
+        onStatus(String(localized: "Submitting to MakerWorld…"))
         let submitText = try await authed(
             method: "POST",
             urlString: "\(Self.gateway)/creation-service/fusion/stl",
             body: String(data: bodyData, encoding: .utf8) ?? "{}"
         )
         guard let first = Self.jsonObject(submitText) else {
-            throw MakerworldCustomizerError.message("Unexpected response from MakerWorld customizer.")
+            throw MakerworldCustomizerError.message(String(localized: "Unexpected response from MakerWorld customizer."))
         }
         let jobId = ModelBrowserHTTP.stringValue(first["id"]) ?? ""
         if let stl = Self.httpString(first["stlUrl"]) {
             return MakerworldRenderJob(id: jobId.isEmpty ? "fusion" : jobId, objUrl: nil, stlUrl: stl, mtlUrl: nil)
         }
         guard !jobId.isEmpty else {
-            throw MakerworldCustomizerError.message("MakerWorld did not accept the model for rendering.")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld did not accept the model for rendering."))
         }
 
         let encodedId = ModelBrowserHTTP.urlEncode(jobId)
@@ -333,13 +332,12 @@ public final class MakerworldCustomizer: @unchecked Sendable {
             if ["failed", "error", "timeout"].contains(status) {
                 let why = ModelBrowserHTTP.stringValue(j["errMsg"]).flatMap { $0.isEmpty ? nil : $0 } ?? status
                 throw MakerworldCustomizerError.message(
-                    "MakerWorld could not generate this Fusion variant (\(why)). "
-                        + "Try adjusting values closer to the defaults or open the MakerWorld editor."
+                    String(localized: "MakerWorld could not generate this Fusion variant (\(why)). Try adjusting values closer to the defaults or open the MakerWorld editor.")
                 )
             }
-            onStatus(tries < 4 ? "Generating model…" : "Generating model… (\(tries * 2)s)")
+            onStatus(tries < 4 ? String(localized: "Generating model…") : String(localized: "Generating model… (\(tries * 2)s)"))
         }
-        throw MakerworldCustomizerError.message("MakerWorld timed out while generating this Fusion model.")
+        throw MakerworldCustomizerError.message(String(localized: "MakerWorld timed out while generating this Fusion model."))
     }
 
     // MARK: - Download + Unwrap + OBJ -> STL / multi-colour 3MF
@@ -348,7 +346,7 @@ public final class MakerworldCustomizer: @unchecked Sendable {
     /// so multi-colour OpenSCAD models become multi-colour 3MFs.
     public func downloadResult(job: MakerworldRenderJob, stem: String) async throws -> URL {
         guard let downloadUrl = job.objUrl ?? job.stlUrl else {
-            throw MakerworldCustomizerError.message("MakerWorld returned no model link.")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld returned no model link."))
         }
         let raw = try await downloadBytes(downloadUrl)
         var mtlText: String?
@@ -369,7 +367,7 @@ public final class MakerworldCustomizer: @unchecked Sendable {
 
     private func downloadBytes(_ urlString: String) async throws -> Data {
         guard let url = URL(string: urlString) else {
-            throw MakerworldCustomizerError.message("Invalid generated model URL.")
+            throw MakerworldCustomizerError.message(String(localized: "Invalid generated model URL."))
         }
         var req = URLRequest(url: url)
         req.timeoutInterval = 180
@@ -381,7 +379,7 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code), !data.isEmpty else {
-            throw MakerworldCustomizerError.message("Downloading the model failed (HTTP \(code)).")
+            throw MakerworldCustomizerError.message(String(localized: "Downloading the model failed (HTTP \(code))."))
         }
         return data
     }
@@ -396,13 +394,13 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         let bytes = unwrapMakerWorldContainer(raw)
         guard looksLikeObj(bytes) else { return (bytes, "stl") }
         guard let objText = String(data: bytes, encoding: .utf8) else {
-            throw MakerworldCustomizerError.message("MakerWorld's mesh could not be converted to STL.")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld's mesh could not be converted to STL."))
         }
         if let multi = objToMultiColour3mf(objText, mtl: mtlText, modelName: modelName) {
             return (multi, "3mf")
         }
         guard let stl = objToStlBytes(objText) else {
-            throw MakerworldCustomizerError.message("MakerWorld's mesh could not be converted to STL.")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld's mesh could not be converted to STL."))
         }
         return (stl, "stl")
     }
@@ -446,10 +444,10 @@ public final class MakerworldCustomizer: @unchecked Sendable {
     private func authed(method: String, urlString: String, body: String?) async throws -> String {
         let tok = accessToken
         guard !tok.isEmpty else {
-            throw MakerworldCustomizerError.message("Sign in with your Bambu Lab account to customize this model.")
+            throw MakerworldCustomizerError.message(String(localized: "Sign in with your Bambu Lab account to customize this model."))
         }
         guard let url = URL(string: urlString) else {
-            throw MakerworldCustomizerError.message("Invalid MakerWorld URL.")
+            throw MakerworldCustomizerError.message(String(localized: "Invalid MakerWorld URL."))
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -471,10 +469,10 @@ public final class MakerworldCustomizer: @unchecked Sendable {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let text = String(data: data, encoding: .utf8) ?? ""
         if code == 401 || code == 403 {
-            throw MakerworldCustomizerError.message("MakerWorld refused the request (HTTP \(code)). Sign in again with your Bambu Lab account.")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld refused the request (HTTP \(code)). Sign in again with your Bambu Lab account."))
         }
         guard (200...299).contains(code) else {
-            throw MakerworldCustomizerError.message("MakerWorld returned HTTP \(code).")
+            throw MakerworldCustomizerError.message(String(localized: "MakerWorld returned HTTP \(code)."))
         }
         return text
     }

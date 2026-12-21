@@ -62,8 +62,7 @@ fun AddPrinterDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Claim a printer for $account — type the PIN its settings screen shows, or " +
-                        "scan the QR code on the panel.",
+                    stringResource(R.string.cn_claim_printer_for, account),
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -72,7 +71,7 @@ fun AddPrinterDialog(
                     // shown so pairing can be stopped before it claims the wrong machine. Either of
                     // the cloud's identifiers can be here, so the line is labelled plainly.
                     Text(
-                        "Machine · $machine",
+                        stringResource(R.string.cn_machine_id, machine),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Log
 import world.yemyat.slicepilot.tracking.EventNotifier
 import java.util.concurrent.TimeUnit
@@ -468,12 +470,12 @@ class LanPrintMonitorCC1 : PrintMonitor {
 
         internal fun friendlyStartPrintAck(ack: Int?): String =
             when (ack) {
-                1 -> "Printer is busy — finish or stop the current job first (Ack 1)"
-                2 -> "Uploaded file wasn't found on the printer (Ack 2)"
-                3 -> "Printer file verification failed — please slice and try again (Ack 3)"
-                4 -> "Printer rejected the print command — check the printer screen (Ack 4)"
-                null -> "The printer didn't respond to the start command"
-                else -> "The printer rejected the print command (Ack $ack)"
+                1 -> AppStrings.get(R.string.lan_cc1_ack_busy)
+                2 -> AppStrings.get(R.string.lan_cc1_ack_file_missing)
+                3 -> AppStrings.get(R.string.lan_cc1_ack_verify_failed)
+                4 -> AppStrings.get(R.string.lan_cc1_ack_rejected_screen)
+                null -> AppStrings.get(R.string.lan_cc1_ack_no_response)
+                else -> AppStrings.get(R.string.lan_cc1_ack_rejected, ack)
             }
 
         /**

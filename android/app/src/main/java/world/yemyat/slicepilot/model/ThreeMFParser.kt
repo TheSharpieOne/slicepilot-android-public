@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -216,7 +218,7 @@ object ThreeMFParser {
         spec: PartSpec,
         index: Int,
     ): String {
-        val fallback = "Part ${index + 1}"
+        val fallback = AppStrings.get(R.string.ps_part_n, index + 1)
         val stack = ArrayDeque<Pair<String, Int>>()
         val visited = HashSet<Pair<String, Int>>()
         stack.addLast(spec.modelPath to spec.objectId)
@@ -284,7 +286,7 @@ object ThreeMFParser {
                         val mf = modelAt(zip, cache, entry.name) ?: return@forEach
                         for (obj in mf.objects.values) {
                             if (obj.verts.isNotEmpty()) {
-                                specs.add(PartSpec(mf.path, obj.id, null, obj.name?.takeIf { it.isNotBlank() } ?: "Part ${specs.size + 1}"))
+                                specs.add(PartSpec(mf.path, obj.id, null, obj.name?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.ps_part_n, specs.size + 1)))
                             }
                         }
                     }

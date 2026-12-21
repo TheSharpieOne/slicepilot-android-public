@@ -96,9 +96,9 @@ private struct SavedModels: View {
             if favorites.entries.isEmpty {
                 EmptyShelf(
                     icon: "bookmark",                              // Compose: Icons.Filled.CollectionsBookmark
-                    title: "Nothing kept yet",
-                    message: "Star a model's download button in the feed to save it here.",
-                    action: (label: "Find models", onClick: onFindModels)
+                    title: String(localized: "Nothing kept yet"),
+                    message: String(localized: "Star a model's download button in the feed to save it here."),
+                    action: (label: String(localized: "Find models"), onClick: onFindModels)
                 )
             } else {
                 ScrollView {
@@ -146,7 +146,7 @@ private struct ModelRow: View {
         FileRow(
             title: entry.name,
             detail: missing
-                ? "File missing — download it again"
+                ? String(localized: "File missing — download it again")
                 : "\(capitalizedFirst(entry.source)) · \(fileSize(entry.sizeBytes)) · \(fileDate(entry.addedAt))",
             // Compose: `if (missing) colorScheme.error else colorScheme.onSurfaceVariant`; the row's
             // own default *is* onSurfaceVariant, so the port passes nil for the else-branch.
@@ -184,9 +184,9 @@ private struct SlicedGcode: View {
             if gcodeHistory.entries.isEmpty {
                 EmptyShelf(
                     icon: "printer",                                 // Compose: Icons.Filled.Print
-                    title: "Nothing sliced yet",
-                    message: "Slice a model and its g-code is filed here until it prints.",
-                    action: (label: "Find models", onClick: onFindModels)
+                    title: String(localized: "Nothing sliced yet"),
+                    message: String(localized: "Slice a model and its g-code is filed here until it prints."),
+                    action: (label: String(localized: "Find models"), onClick: onFindModels)
                 )
             } else {
                 ScrollView {
@@ -234,7 +234,7 @@ private struct GcodeRow: View {
         FileRow(
             title: entry.modelName,
             detail: missing
-                ? "File missing"
+                ? String(localized: "File missing")
                 : "\(fileSize(entry.sizeBytes)) · \(fileDate(entry.slicedAt))",
             detailColor: missing ? colors.error : nil,
             enabled: !missing,
@@ -261,8 +261,8 @@ private struct CameraPhotos: View {
             if vm.photos.isEmpty {
                 EmptyShelf(
                     icon: "camera",
-                    title: "No photos yet",
-                    message: "Take one with the shutter on the printer camera.",
+                    title: String(localized: "No photos yet"),
+                    message: String(localized: "Take one with the shutter on the printer camera."),
                     action: nil
                 )
             } else {
@@ -458,7 +458,7 @@ private struct FileRow<Leading: View>: View {
 
             BrandIconButton(
                 icon: "trash",
-                contentDescription: "Delete",
+                contentDescription: String(localized: "Delete"),
                 onClick: onDelete,
                 size: 42,
                 role: .Destructive

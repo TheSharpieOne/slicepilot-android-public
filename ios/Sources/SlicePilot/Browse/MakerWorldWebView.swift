@@ -129,7 +129,7 @@ struct MakerWorldWebViewScreen: View {
                         }
                         Spacer()
                         BrandButton(
-                            text: downloadingResult ? "Loading…" : "Load model",
+                            text: downloadingResult ? String(localized: "Loading…") : String(localized: "Load model"),
                             onClick: {
                                 guard !downloadingResult else { return }
                                 downloadingResult = true
@@ -646,16 +646,16 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
                 do {
                     server = try self.ensureLoopbackServer()
                 } catch {
-                    self.parent.onError("Could not start local sign-in callback listener.")
+                    self.parent.onError(String(localized: "Could not start local sign-in callback listener."))
                     return
                 }
                 let rewritten = BambuSocialLogin.rewriteLoopbackURL(jumpURLString, port: server.port)
                 guard let startURL = URL(string: rewritten) else {
-                    self.parent.onError("Invalid third-party sign-in URL.")
+                    self.parent.onError(String(localized: "Invalid third-party sign-in URL."))
                     return
                 }
                 self.parent.onError(nil)
-                self.parent.onStatus("Finish sign-in in your browser…")
+                self.parent.onStatus(String(localized: "Finish sign-in in your browser…"))
                 do {
                     _ = try await WebAuthSession.authenticate(
                         url: startURL,
@@ -670,7 +670,7 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
                     self.loopbackServer = nil
                     guard let result = captured else {
                         self.parent.onStatus(nil)
-                        self.parent.onError("Sign-in didn't return a session. Please try again.")
+                        self.parent.onError(String(localized: "Sign-in didn't return a session. Please try again."))
                         return
                     }
                     switch result {
@@ -693,7 +693,7 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
 
         private func finishTicketSignIn(_ ticket: String) {
             parent.onError(nil)
-            parent.onStatus("Completing MakerWorld sign-in…")
+            parent.onStatus(String(localized: "Completing MakerWorld sign-in…"))
             Task {
                 do {
                     let session = try await BambuSocialLogin.exchangeTicket(ticket)
@@ -712,7 +712,7 @@ private struct MakerWorldWKRepresentable: UIViewRepresentable {
 
         private func finishDirectTokenSignIn(access: String, refresh: String) {
             parent.onError(nil)
-            parent.onStatus("Completing MakerWorld sign-in…")
+            parent.onStatus(String(localized: "Completing MakerWorld sign-in…"))
             Task {
                 let uid = await BambuSocialLogin.fetchProfileUid(accessToken: access)
                 await MainActor.run {

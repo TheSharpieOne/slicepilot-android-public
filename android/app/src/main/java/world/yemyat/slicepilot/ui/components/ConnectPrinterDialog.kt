@@ -106,9 +106,9 @@ fun ConnectPrinterDialog(
                 Spacer(Modifier.height(Space.xs))
                 Text(
                     if (modelName.isNullOrBlank()) {
-                        "No printer is connected. Connect one to print this model, or slice it now and save the G-code."
+                        stringResource(R.string.cn_no_printer_connected_model)
                     } else {
-                        "No printer is connected. Connect one to print $modelName, or slice it now and save the G-code."
+                        stringResource(R.string.cn_no_printer_connected_named, modelName)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

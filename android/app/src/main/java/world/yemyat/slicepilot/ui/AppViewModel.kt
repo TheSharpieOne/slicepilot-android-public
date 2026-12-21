@@ -20,9 +20,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import world.yemyat.slicepilot.AppStrings
 import world.yemyat.slicepilot.BuildConfig
 import world.yemyat.slicepilot.NativeLib
 import world.yemyat.slicepilot.PrintForegroundService
+import world.yemyat.slicepilot.R
 import world.yemyat.slicepilot.SliceForegroundService
 import world.yemyat.slicepilot.SliceTransform
 import world.yemyat.slicepilot.billing.EarlyAccessProEntitlementManager
@@ -83,6 +85,10 @@ class AppViewModel(
 ) : ViewModel() {
     /** Always pin to applicationContext so ViewModel never leaks a destroyed Activity. */
     private val context: Context = context.applicationContext ?: context
+
+    init {
+        AppStrings.init(this.context)
+    }
     private val _screen = MutableStateFlow<Screen>(Screen.Home)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
 
@@ -187,7 +193,7 @@ class AppViewModel(
                 "reason" to "unsupported_format",
             ),
         )
-        _modelError.value = ModelError("E102", "Unsupported file format: $name")
+        _modelError.value = ModelError("E102", AppStrings.get(R.string.vm_unsupported_file_format, name))
         _mesh.value = null
         _gcodePreview.value = null
         modelPath = null
@@ -1426,7 +1432,7 @@ class AppViewModel(
         if (_screen.value == Screen.Printing) return
         if (_printStatus.value != null) {
             val sp = selectedPrinter ?: return
-            _printSim.update { it.copy(progress = 1f, complete = true, message = "Print started on ${sp.name}") }
+            _printSim.update { it.copy(progress = 1f, complete = true, message = AppStrings.get(R.string.vm_print_started_on, sp.name)) }
             _screen.value = Screen.Printing
             return
         }
@@ -1469,7 +1475,7 @@ class AppViewModel(
                 }
             val sp = cp.toConnectedPrinter()
             _selectedPrinter.value = sp
-            _printSim.update { it.copy(progress = 1f, complete = true, message = "Print started on ${sp.name}") }
+            _printSim.update { it.copy(progress = 1f, complete = true, message = AppStrings.get(R.string.vm_print_started_on, sp.name)) }
             if (switchScreen) _screen.value = Screen.Printing
             printMonitorActive = true
             printNotificationTracker.begin(justStarted = false, nowMs = android.os.SystemClock.elapsedRealtime())
@@ -1496,7 +1502,7 @@ class AppViewModel(
             val sp = lp.toConnectedPrinter()
             _selectedLanPrinter.value = lp
             _selectedPrinter.value = sp
-            _printSim.update { it.copy(progress = 1f, complete = true, message = "Print started on ${sp.name}") }
+            _printSim.update { it.copy(progress = 1f, complete = true, message = AppStrings.get(R.string.vm_print_started_on, sp.name)) }
             if (switchScreen) _screen.value = Screen.Printing
             printMonitorActive = true
             printNotificationTracker.begin(justStarted = false, nowMs = android.os.SystemClock.elapsedRealtime())
@@ -1688,20 +1694,25 @@ class AppViewModel(
 
     /** Preset speed percentages for the active printer's speed modes. */
     fun speedModePresets(): List<Pair<String, Int>> {
+        val silent = AppStrings.get(R.string.vm_speed_silent)
+        val standard = AppStrings.get(R.string.vm_speed_standard)
+        val balanced = AppStrings.get(R.string.vm_speed_balanced)
+        val sport = AppStrings.get(R.string.vm_speed_sport)
+        val ludicrous = AppStrings.get(R.string.vm_speed_ludicrous)
         val sp = selectedPrinter
         if (sp?.isBambuCloud == true) {
-            return listOf("Silent" to 50, "Standard" to 100, "Sport" to 124, "Ludicrous" to 166)
+            return listOf(silent to 50, standard to 100, sport to 124, ludicrous to 166)
         }
         val proto = if (sp?.isLocal == true) sp.lanPrinter?.protocol else null
         return when (proto) {
             world.yemyat.slicepilot.cloud.PrinterProtocol.CC1_SDCP ->
-                listOf("Silent" to 50, "Balanced" to 100, "Sport" to 130, "Ludicrous" to 160)
+                listOf(silent to 50, balanced to 100, sport to 130, ludicrous to 160)
             world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN ->
-                listOf("Silent" to 50, "Standard" to 100, "Sport" to 124, "Ludicrous" to 166)
+                listOf(silent to 50, standard to 100, sport to 124, ludicrous to 166)
             world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN ->
-                listOf("Silent" to 50, "Standard" to 100, "Sport" to 150)
+                listOf(silent to 50, standard to 100, sport to 150)
             else ->
-                listOf("Silent" to 50, "Balanced" to 100, "Sport" to 150, "Ludicrous" to 200)
+                listOf(silent to 50, balanced to 100, sport to 150, ludicrous to 200)
         }
     }
 
@@ -1935,7 +1946,7 @@ class AppViewModel(
                     if (lastErr != null) {
                         pendingLightState = null
                         _printStatus.update { it?.copy(lightOn = !on) }
-                        _cloudMessage.value = "Couldn't set printer light: $lastErr"
+                        _cloudMessage.value = AppStrings.get(R.string.vm_couldnt_set_printer_light, lastErr)
                     }
                 }
         }
@@ -2035,7 +2046,7 @@ class AppViewModel(
     ): Boolean {
         val name = world.yemyat.slicepilot.repo.GcodeShareHelper.suggestedFileName(displayName ?: file.name)
         if (!world.yemyat.slicepilot.repo.GcodeShareHelper.isShareableFile(file, cacheDir, context.filesDir)) {
-            _cloudMessage.value = "G-code file is no longer available"
+            _cloudMessage.value = AppStrings.get(R.string.vm_gcode_no_longer_available)
             return false
         }
         val uri =
@@ -2047,7 +2058,7 @@ class AppViewModel(
                 )
             } catch (e: Exception) {
                 android.util.Log.w("AppViewModel", "Could not build FileProvider URI for $name", e)
-                _cloudMessage.value = "Couldn't share G-code"
+                _cloudMessage.value = AppStrings.get(R.string.vm_couldnt_share_gcode)
                 return false
             }
         return try {
@@ -2062,7 +2073,7 @@ class AppViewModel(
             true
         } catch (e: Exception) {
             android.util.Log.w("AppViewModel", "Could not open G-code share sheet", e)
-            _cloudMessage.value = "No app available to share G-code"
+            _cloudMessage.value = AppStrings.get(R.string.vm_no_app_to_share_gcode)
             false
         }
     }
@@ -2073,7 +2084,7 @@ class AppViewModel(
             awaitSliceFinalized()
             val path = gcodePath
             if (path.isNullOrBlank()) {
-                _cloudMessage.value = "No sliced G-code to share"
+                _cloudMessage.value = AppStrings.get(R.string.vm_no_sliced_gcode_to_share)
                 return@launch
             }
             shareGcodeFile(File(path), suggestedGcodeName, source = "preview")
@@ -2090,12 +2101,12 @@ class AppViewModel(
             awaitSliceFinalized()
             val path = gcodePath
             if (path.isNullOrBlank()) {
-                _cloudMessage.value = "No sliced file to export"
+                _cloudMessage.value = AppStrings.get(R.string.vm_no_sliced_file_to_export)
                 return@launch
             }
             val srcFile = File(path)
             if (!srcFile.isFile || srcFile.length() <= 0L) {
-                _cloudMessage.value = "Sliced file is no longer available"
+                _cloudMessage.value = AppStrings.get(R.string.vm_sliced_file_no_longer_available)
                 return@launch
             }
             val sp = selectedPrinter
@@ -2120,7 +2131,7 @@ class AppViewModel(
                     }
                 } catch (e: Exception) {
                     android.util.Log.w("AppViewModel", "Failed to export .gcode.3mf", e)
-                    _cloudMessage.value = "Couldn't export .gcode.3mf"
+                    _cloudMessage.value = AppStrings.get(R.string.vm_couldnt_export_gcode_3mf)
                     return@launch
                 }
             val uri =
@@ -2132,7 +2143,7 @@ class AppViewModel(
                     )
                 } catch (e: Exception) {
                     android.util.Log.w("AppViewModel", "Could not build FileProvider URI for ${exportFile.name}", e)
-                    _cloudMessage.value = "Couldn't share .gcode.3mf"
+                    _cloudMessage.value = AppStrings.get(R.string.vm_couldnt_share_gcode_3mf)
                     return@launch
                 }
             try {
@@ -2146,7 +2157,7 @@ class AppViewModel(
                 )
             } catch (e: Exception) {
                 android.util.Log.w("AppViewModel", "Could not open .gcode.3mf share sheet", e)
-                _cloudMessage.value = "No app available to share .gcode.3mf"
+                _cloudMessage.value = AppStrings.get(R.string.vm_no_app_to_share_gcode_3mf)
             }
         }
     }
@@ -2556,7 +2567,7 @@ class AppViewModel(
                 sp.lanPrinter?.protocol
                     ?: world.yemyat.slicepilot.cloud.PrinterProtocol.fromString(null, sp.model)
             if (_printStatus.value?.cameraConnected == false) {
-                _cameraError.value = "No camera detected on this printer"
+                _cameraError.value = AppStrings.get(R.string.no_camera_detected_on_this_printer)
                 EventNotifier.trackEvent(
                     "camera_unavailable",
                     mapOf(
@@ -2772,23 +2783,25 @@ class AppViewModel(
                         _cameraError.value =
                             when (out?.reason) {
                                 world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.UNEXPECTED_CONTENT_TYPE ->
-                                    "Camera stream format unsupported (${out.contentType ?: "not MJPEG"})"
+                                    out.contentType?.let { AppStrings.get(R.string.vm_camera_format_unsupported, it) }
+                                        ?: AppStrings.get(R.string.vm_camera_format_not_mjpeg)
                                 world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.HTTP_ERROR ->
-                                    "Camera stream unavailable (HTTP ${out.httpCode ?: "error"})"
+                                    out.httpCode?.let { AppStrings.get(R.string.vm_camera_http_unavailable, it) }
+                                        ?: AppStrings.get(R.string.vm_camera_unavailable)
                                 world.yemyat.slicepilot.cloud.CameraStream.StreamFailureReason.CONNECTION_REFUSED ->
-                                    "Camera service isn't reachable on the printer"
+                                    AppStrings.get(R.string.vm_camera_service_unreachable)
                                 else ->
-                                    if (totalFrames > 0) "Camera stream disconnected" else "Couldn't load camera stream"
+                                    if (totalFrames > 0) AppStrings.get(R.string.vm_camera_stream_disconnected) else AppStrings.get(R.string.vm_couldnt_load_camera_stream)
                             }
                         stopCamera(preserveError = true)
                     }
                 }
         } else if (sp.isBambuCloud) {
             _cameraOn.value = false
-            _cameraError.value = "Live camera is not supported over Bambu Cloud. Use LAN Developer Mode for camera streaming."
+            _cameraError.value = AppStrings.get(R.string.vm_camera_not_supported_bambu_cloud)
         } else {
             if (_printStatus.value?.cameraConnected == false) {
-                _cameraError.value = "No camera detected on this printer"
+                _cameraError.value = AppStrings.get(R.string.no_camera_detected_on_this_printer)
                 EventNotifier.trackEvent(
                     "camera_unavailable",
                     mapOf(
@@ -2861,7 +2874,7 @@ class AppViewModel(
                         null,
                         mapOf("message" to errMsg),
                     )
-                    _cloudMessage.value = "Couldn't start printer camera — try again"
+                    _cloudMessage.value = AppStrings.get(R.string.vm_couldnt_start_printer_camera)
                     _cameraOn.value = false
                     return@launch
                 }
@@ -3016,7 +3029,7 @@ class AppViewModel(
         viewModelScope.launch {
             _printStatus.collect { st ->
                 if (!printMonitorActive || st == null) return@collect
-                val name = selectedPrinter?.name ?: "Printer"
+                val name = selectedPrinter?.name ?: AppStrings.get(R.string.printer)
                 val now = android.os.SystemClock.elapsedRealtime()
                 when (val action = printNotificationTracker.onStatus(name, st, now)) {
                     world.yemyat.slicepilot.PrintNotificationTracker.Action.Ignore -> Unit
@@ -3105,7 +3118,7 @@ class AppViewModel(
     data class PrintSimState(
         val stepIndex: Int = 0,
         val progress: Float = 0f,
-        val message: String = "Preparing…",
+        val message: String = AppStrings.get(R.string.vm_preparing),
         val complete: Boolean = false,
         val failed: Boolean = false,
     )
@@ -3119,10 +3132,10 @@ class AppViewModel(
 
     val printSimSteps =
         listOf(
-            PrintSimStep("Preparing G-code", 0.16f, 700L),
-            PrintSimStep("Uploading to printer", 0.58f, 1500L),
-            PrintSimStep("Sending print job", 0.84f, 900L),
-            PrintSimStep("Starting print", 1f, 800L),
+            PrintSimStep(AppStrings.get(R.string.vm_step_preparing_gcode), 0.16f, 700L),
+            PrintSimStep(AppStrings.get(R.string.vm_step_uploading), 0.58f, 1500L),
+            PrintSimStep(AppStrings.get(R.string.vm_step_sending), 0.84f, 900L),
+            PrintSimStep(AppStrings.get(R.string.vm_step_starting), 1f, 800L),
         )
 
     private fun currentPrintSlots(): List<world.yemyat.slicepilot.cloud.PrintSlot> {
@@ -3165,35 +3178,39 @@ class AppViewModel(
         }
         if (!_demoMode.value && needsReslice()) {
             _cloudMessage.value =
-                "This G-code was sliced for ${slicedForProfile.orEmpty()}. Slice again for ${_config.value.printer.orEmpty()} before printing."
+                AppStrings.get(
+                    R.string.vm_sliced_for_other_printer,
+                    slicedForProfile.orEmpty(),
+                    _config.value.printer.orEmpty(),
+                )
             openPrintSetup()
             return
         }
         _screen.value = Screen.Printing
-        _printSim.value = PrintSimState(message = "Preparing print…")
+        _printSim.value = PrintSimState(message = AppStrings.get(R.string.vm_preparing_print))
         printSimJob?.cancel()
         printSimJob =
             viewModelScope.launch {
                 awaitSliceFinalized()
                 val gp = gcodePath
                 if (gp == null) {
-                    failPrint("No sliced file to print")
+                    failPrint(AppStrings.get(R.string.vm_no_sliced_file_to_print))
                     return@launch
                 }
                 val gcodeFile = File(gp)
                 if (!gcodeFile.exists() || gcodeFile.length() <= 0L) {
                     failPrint(
                         if (!gcodeFile.exists()) {
-                            "Sliced file is no longer on device — please slice again"
+                            AppStrings.get(R.string.vm_sliced_file_missing)
                         } else {
-                            "Sliced G-code file is empty — please slice again"
+                            AppStrings.get(R.string.cl_sliced_gcode_empty)
                         },
                     )
                     return@launch
                 }
                 val sp = selectedPrinter
                 if (sp == null) {
-                    failPrint("No printer selected")
+                    failPrint(AppStrings.get(R.string.vm_no_printer_selected))
                     return@launch
                 }
                 val slots = currentPrintSlots()
@@ -3241,7 +3258,7 @@ class AppViewModel(
                                 ) { msg -> applyPrintStatus(msg) }
                             if (local is CloudResult.Err && isConnectionFailure(local.message)) {
                                 if (cloudLoggedIn && sp.lanPrinter?.protocol != world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER) {
-                                    applyPrintStatus("Local upload failed — trying cloud…")
+                                    applyPrintStatus(AppStrings.get(R.string.vm_local_upload_failed_trying_cloud))
                                     val cloudMatch =
                                         when (val lr = cloud.listPrinters()) {
                                             is CloudResult.Ok -> {
@@ -3266,7 +3283,7 @@ class AppViewModel(
                                 } else if (sp.lanPrinter?.lanMode == false) {
                                     local =
                                         CloudResult.Err(
-                                            "Printer is in cloud (WAN) mode. Enable LAN-only mode on the printer or sign in to cloud.",
+                                            AppStrings.get(R.string.vm_printer_in_wan_mode),
                                         )
                                 }
                             }
@@ -3275,7 +3292,7 @@ class AppViewModel(
                             val cp = sp.cloudPrinter ?: _bambuPrinters.value.firstOrNull { it.id == sp.id }
                             if (cp == null || !bambuCloud.isLoggedIn) {
                                 ticker.cancel()
-                                failPrint("Sign in to Bambu Lab Cloud to print on ${sp.name}")
+                                failPrint(AppStrings.get(R.string.cl_bambu_sign_in_to_print_on, sp.name))
                                 return@launch
                             }
                             if (!cp.online) {
@@ -3283,7 +3300,7 @@ class AppViewModel(
                                 EventNotifier.trackEvent("print_skipped_printer_offline")
                                 _printSim.update {
                                     it.copy(
-                                        message = "${sp.name} is offline. Wake it up and try again.",
+                                        message = AppStrings.get(R.string.vm_printer_offline_wake, sp.name),
                                         failed = true,
                                         complete = false,
                                     )
@@ -3309,7 +3326,7 @@ class AppViewModel(
                             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id }
                             if (cp == null || !cloudLoggedIn) {
                                 ticker.cancel()
-                                failPrint("Sign in to cloud to print on ${sp.name}")
+                                failPrint(AppStrings.get(R.string.vm_sign_in_cloud_to_print, sp.name))
                                 return@launch
                             }
                             if (!cp.online) {
@@ -3317,7 +3334,7 @@ class AppViewModel(
                                 EventNotifier.trackEvent("print_skipped_printer_offline")
                                 _printSim.update {
                                     it.copy(
-                                        message = "${sp.name} is offline. Wake it up and try again.",
+                                        message = AppStrings.get(R.string.vm_printer_offline_wake, sp.name),
                                         failed = true,
                                         complete = false,
                                     )
@@ -3342,7 +3359,7 @@ class AppViewModel(
                                 "local" to sp.isLocal,
                             ),
                         )
-                        CloudResult.Err(e.message ?: "Print failed")
+                        CloudResult.Err(e.message ?: AppStrings.get(R.string.vm_print_failed))
                     }
 
                 ticker.cancel()
@@ -3358,7 +3375,7 @@ class AppViewModel(
                         _printSim.update {
                             it.copy(
                                 progress = 1f,
-                                message = "Print started on ${sp.name}",
+                                message = AppStrings.get(R.string.vm_print_started_on, sp.name),
                                 complete = true,
                                 failed = false,
                             )
@@ -3392,7 +3409,7 @@ class AppViewModel(
     private fun applyPrintStatus(msg: String) {
         val lower = msg.lowercase()
         val step =
-            when {
+            printStatusStep(msg) ?: when {
                 lower.contains("search") || lower.contains("prepare") -> 0
                 lower.contains("upload") -> 1
                 lower.contains("send") || lower.contains("download") -> 2
@@ -3408,7 +3425,7 @@ class AppViewModel(
         val target =
             when {
                 uploadPercent != null -> 0.20f + 0.58f * uploadPercent / 100f
-                lower.contains("upload complete") -> 0.78f
+                lower.contains("upload complete") || msg == AppStrings.get(R.string.lan_status_upload_complete) -> 0.78f
                 step == 0 -> 0.18f
                 step == 1 -> 0.20f
                 step == 2 -> 0.78f
@@ -3434,6 +3451,19 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Print-progress step (0 prepare, 1 upload, 2 send, 3 start) of a localized status line from the
+     * LAN / Elegoo cloud / Bambu cloud print managers, or null when it is none of theirs. The English
+     * keyword match in [applyPrintStatus] only works for English, so the templates are matched first.
+     */
+    private fun printStatusStep(msg: String): Int? =
+        PRINT_STATUS_STEPS.firstOrNull { (id, _) ->
+            val template = AppStrings.get(id)
+            Regex(
+                template.split(Regex("""%\d+\$[sd]""")).joinToString("(.*)") { Regex.escape(it.replace("%%", "%")) },
+            ).matches(msg)
+        }?.second
+
     private fun printStepTickerCap(stepIndex: Int): Float =
         when (stepIndex) {
             0 -> 0.18f
@@ -3456,7 +3486,7 @@ class AppViewModel(
                 PrintSimState(
                     stepIndex = index,
                     progress = progress,
-                    message = "Demo: ${step.label}$amsSummary",
+                    message = AppStrings.get(R.string.vm_demo_step, step.label, amsSummary),
                 )
             delay(step.durationMs)
             progress = step.targetProgress
@@ -3465,7 +3495,7 @@ class AppViewModel(
             PrintSimState(
                 stepIndex = printSimSteps.lastIndex,
                 progress = 1f,
-                message = "Demo print started on ${sp.name}$amsSummary — no real printer was used",
+                message = AppStrings.get(R.string.vm_demo_print_started, sp.name, amsSummary),
                 complete = true,
                 failed = false,
             )
@@ -3578,7 +3608,7 @@ class AppViewModel(
             pendingInitialPlateIndex = next.nextPlateIndex
             onModelPicked(next.modelPath)
         } else {
-            _cloudMessage.value = "Original 3MF file is no longer cached — open it again to print ${next.nextPlateName}"
+            _cloudMessage.value = AppStrings.get(R.string.vm_original_3mf_not_cached, next.nextPlateName)
             _screen.value = Screen.Home
         }
     }
@@ -3900,7 +3930,7 @@ class AppViewModel(
         if (trimmed.isEmpty()) return
         world.yemyat.slicepilot.cloud.auth.SecureTokenStore.putString(prefs, accessCodeKey(printer), trimmed)
         _accessCodePrompt.value = null
-        _cloudMessage.value = "Access code saved"
+        _cloudMessage.value = AppStrings.get(R.string.vm_access_code_saved)
         EventNotifier.trackEvent("lan_access_code_saved")
         refreshLanFilament(printer)
 
@@ -5009,7 +5039,7 @@ class AppViewModel(
         startSlice(bedType = bedTypeForPlate(_setupPlate.value), autoPrint = true)
     }
 
-    val cloudUser get() = if (_demoMode.value) "Demo user" else cloud.auth.nickname
+    val cloudUser get() = if (_demoMode.value) AppStrings.get(R.string.vm_demo_user) else cloud.auth.nickname
     val cloudLoggedIn get() = cloud.auth.isLoggedIn || _demoMode.value
     val loginPageUrl get() = if (_demoMode.value) "Demo mode" else cloud.auth.loginPageUrl
 
@@ -5498,7 +5528,7 @@ class AppViewModel(
         gcodePath = null
         _slicing.value = true
         _sliceProgress.value = 0f
-        _sliceStatus.value = "Starting…"
+        _sliceStatus.value = AppStrings.get(R.string.vm_starting)
         _screen.value = Screen.Slicing
         EventNotifier.trackEvent(
             "slice_started",
@@ -5676,7 +5706,7 @@ class AppViewModel(
             if (activeSliceJobId == jobId) activeSliceJobId = 0L
             _slicing.value = false
             _sliceProgress.value = 0f
-            _sliceStatus.value = "Could not start background slicing"
+            _sliceStatus.value = AppStrings.get(R.string.vm_could_not_start_background_slicing)
             _cloudMessage.value = _sliceStatus.value
             _screen.value = Screen.PrintSetup
             EventNotifier.trackError(
@@ -5963,7 +5993,7 @@ class AppViewModel(
                 if (!s.isRunning && s.error != null && s.jobId != handledSliceErrorJobId) {
                     handledSliceErrorJobId = s.jobId
                     if (activeSliceJobId == s.jobId) activeSliceJobId = 0L
-                    _sliceStatus.value = "Error: ${s.error}"
+                    _sliceStatus.value = AppStrings.get(R.string.vm_error_prefix, s.error)
                     _cloudMessage.value = _sliceStatus.value
                     if (_screen.value == Screen.Slicing) {
                         _screen.value = Screen.PrintSetup
@@ -6008,7 +6038,7 @@ class AppViewModel(
                                 if (authed) {
                                     sendToPrinter(p!!.cloudPrinter!!)
                                 } else {
-                                    _cloudMessage.value = "Sliced. Connect a printer to print."
+                                    _cloudMessage.value = AppStrings.get(R.string.vm_sliced_connect_printer)
                                 }
                             }
                         }
@@ -6040,7 +6070,7 @@ class AppViewModel(
         try {
             CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
         } catch (e: ActivityNotFoundException) {
-            _cloudMessage.value = "No browser on this device for ${providerLabel(provider)} sign-in — use email and password."
+            _cloudMessage.value = AppStrings.get(R.string.vm_no_browser_for_sign_in, providerLabel(provider))
             return
         }
         pendingSocialProvider = CloudSocialLogin.normalizeProvider(provider)
@@ -6063,7 +6093,7 @@ class AppViewModel(
 
         if (token.isNullOrBlank()) {
             // The provider refused instead of handing a token back: suspended account, new password…
-            _cloudMessage.value = CloudSocialLogin.errorOf(url) ?: "$askedFor sign-in did not finish"
+            _cloudMessage.value = CloudSocialLogin.errorOf(url) ?: AppStrings.get(R.string.vm_sign_in_did_not_finish, askedFor)
             return true
         }
 
@@ -6078,7 +6108,7 @@ class AppViewModel(
                         mapOf("method" to askedFor),
                     )
                     _cloudMessage.value =
-                        listOfNotNull("Signed in as ${cloud.auth.nickname.ifBlank { askedFor }}", result.value.setupNote)
+                        listOfNotNull(AppStrings.get(R.string.vm_signed_in_as, cloud.auth.nickname.ifBlank { askedFor }), result.value.setupNote)
                             .joinToString(" · ")
                     refreshPrinters()
                 }
@@ -6116,7 +6146,7 @@ class AppViewModel(
                         "cloud_login_success",
                         mapOf("method" to "password"),
                     )
-                    _cloudMessage.value = "Signed in as ${cloud.auth.nickname}"
+                    _cloudMessage.value = AppStrings.get(R.string.vm_signed_in_as, cloud.auth.nickname)
                     refreshPrinters()
                     done(true)
                 }
@@ -6146,7 +6176,7 @@ class AppViewModel(
             when (val r = cloud.auth.sendEmailLoginCode(email)) {
                 is CloudAuthResult.Ok -> {
                     EventNotifier.trackEvent("cloud_email_code_sent")
-                    _cloudMessage.value = "Verification code sent to ${email.trim()}"
+                    _cloudMessage.value = AppStrings.get(R.string.vm_verification_code_sent, email.trim())
                     done(r.value, null)
                 }
 
@@ -6188,7 +6218,7 @@ class AppViewModel(
                     )
                     _cloudMessage.value =
                         listOfNotNull(
-                            "Signed in as ${cloud.auth.nickname.ifBlank { trimmed.substringBefore('@') }}",
+                            AppStrings.get(R.string.vm_signed_in_as, cloud.auth.nickname.ifBlank { trimmed.substringBefore('@') }),
                             r.value.setupNote,
                         ).joinToString(" · ")
                     refreshPrinters()
@@ -6238,9 +6268,9 @@ class AppViewModel(
                 PairingAttempt(
                     error =
                         if (rawPincode.trim().isEmpty()) {
-                            "Enter the 6-character PIN shown on your printer"
+                            AppStrings.get(R.string.cl_pin_enter_6)
                         } else {
-                            "PIN must be 6 letters or numbers (as shown on your printer)"
+                            AppStrings.get(R.string.vm_pin_invalid)
                         },
                 )
             return
@@ -6277,7 +6307,7 @@ class AppViewModel(
                     )
                     refreshPrinters()
                     selectCloudPrinter(result.value)
-                    _cloudMessage.value = "${result.value.name} is paired"
+                    _cloudMessage.value = AppStrings.get(R.string.vm_printer_paired, result.value.name)
                     _pairingAttempt.value = PairingAttempt(printerName = result.value.name)
                 }
 
@@ -6300,7 +6330,7 @@ class AppViewModel(
         pcode: String?,
     ): CloudResult<PairingValues> {
         if (pincode.isNullOrBlank()) {
-            return CloudResult.Err("Enter the PIN code the printer's settings show")
+            return CloudResult.Err(AppStrings.get(R.string.vm_enter_pin_settings))
         }
         val scanned = pcode?.let { PairingValues(pcode = it, pincode = pincode) }
         // Ask the cloud first, exactly as Matrix's PIN entry does: its answer is the only current
@@ -6405,7 +6435,7 @@ class AppViewModel(
         }
         if (wasLoggedIn) _cloudReconnectNeeded.value = true
         handleCloudSignedOut(
-            if (wasLoggedIn) "Elegoo ended your cloud session — sign in again to keep printing" else null,
+            if (wasLoggedIn) AppStrings.get(R.string.vm_elegoo_session_ended) else null,
         )
     }
 
@@ -6777,7 +6807,7 @@ class AppViewModel(
                                     EventNotifier.trackEvent("bambu_cloud_login_success", mapOf("method" to "google"))
                                 } catch (e: Exception) {
                                     _bambuCloudSigningIn.value = false
-                                    _bambuCloudError.value = e.message ?: "Bambu Google sign-in failed"
+                                    _bambuCloudError.value = e.message ?: AppStrings.get(R.string.vm_bambu_google_sign_in_failed)
                                 }
                             }
 
@@ -6801,7 +6831,7 @@ class AppViewModel(
                     }
                 }
             } catch (e: Exception) {
-                _bambuCloudError.value = "Could not start Google sign-in: ${e.message}"
+                _bambuCloudError.value = AppStrings.get(R.string.cl_google_sign_in_start_failed, e.message.orEmpty())
                 return
             }
         bambuCloudLoopbackServer = server
@@ -6818,7 +6848,7 @@ class AppViewModel(
             world.yemyat.slicepilot.repo.BambuSocialLogin.notifyAppReturned()
             server.close()
             bambuCloudLoopbackServer = null
-            _bambuCloudError.value = "No browser on this device for Google sign-in — use email and password."
+            _bambuCloudError.value = AppStrings.get(R.string.vm_no_browser_for_sign_in, "Google")
         }
     }
 
@@ -6869,7 +6899,7 @@ class AppViewModel(
                 is CloudResult.Err -> {
                     android.util.Log.w("AppViewModel", "refreshBambuPrinters failed: ${r.message}")
                     if (bambuCloud.isAuthFailure(r.message)) {
-                        bambuCloudSignOut(message = "Bambu Lab session expired — please sign in again.")
+                        bambuCloudSignOut(message = AppStrings.get(R.string.vm_bambu_session_expired))
                     } else {
                         _bambuCloudError.value = r.message
                     }
@@ -6878,7 +6908,7 @@ class AppViewModel(
         }
     }
 
-    fun bambuCloudSignOut(message: String? = "Signed out of Bambu Lab Cloud") {
+    fun bambuCloudSignOut(message: String? = AppStrings.get(R.string.vm_signed_out_bambu)) {
         val sel = _selectedPrinter.value
         val wasBambuSelected = sel?.isBambuCloud == true
         bambuCloudMqtt.stop()
@@ -6965,7 +6995,7 @@ class AppViewModel(
                             ),
                     )
             )
-            _cloudMessage.value = "Demo printer ready — printing is simulated."
+            _cloudMessage.value = AppStrings.get(R.string.vm_demo_printer_ready)
             return
         }
         val wasLoggedIn = cloud.auth.isLoggedIn
@@ -7049,7 +7079,7 @@ class AppViewModel(
         setDisconnectedByUser(false)
         prefs.edit().putBoolean("demo_mode", true).apply()
         EventNotifier.trackEvent("demo_mode_enabled")
-        _cloudMessage.value = "Demo mode enabled — no real printer is connected."
+        _cloudMessage.value = AppStrings.get(R.string.vm_demo_mode_enabled)
         refreshPrinters()
         ensureDemoModel()
     }
@@ -7081,11 +7111,11 @@ class AppViewModel(
     fun signOut() {
         if (_demoMode.value) {
             disableDemo()
-            _cloudMessage.value = "Demo mode ended"
+            _cloudMessage.value = AppStrings.get(R.string.vm_demo_mode_ended)
             return
         }
         EventNotifier.trackEvent("cloud_sign_out")
-        handleCloudSignedOut("Signed out")
+        handleCloudSignedOut(AppStrings.get(R.string.vm_signed_out))
     }
 
     fun scanLan(context: android.content.Context) {
@@ -7128,15 +7158,14 @@ class AppViewModel(
                         } else {
                             clearSelectedPrinter()
                             _cloudMessage.value =
-                                "This printer is in cloud mode. Switch it to LAN-only mode to connect locally."
+                                AppStrings.get(R.string.vm_printer_in_cloud_mode)
                         }
                     }
                 } else if (!disconnectedByUser && _selectedPrinter.value == null && selectable.isNotEmpty()) {
                     selectLanPrinter(selectable.first())
                 } else if (found.isNotEmpty() && selectable.isEmpty()) {
-                    val noun = if (found.size == 1) "printer" else "printers"
                     _cloudMessage.value =
-                        "Found ${found.size} $noun in cloud mode. Switch one to LAN-only mode to connect locally."
+                        AppStrings.plural(R.plurals.vm_found_printers_cloud_mode, found.size, found.size)
                 }
             } finally {
                 _lanScanning.value = false
@@ -7178,7 +7207,7 @@ class AppViewModel(
                         }
                         _lanPrinters.value = listOf(printer) + existing
                         selectLanPrinter(printer)
-                        _cloudMessage.value = "Connected to ${printer.name}"
+                        _cloudMessage.value = AppStrings.get(R.string.vm_connected_to, printer.name)
                         EventNotifier.trackEvent(
                             "lan_manual_connected",
                             mapOf("protocol" to printer.protocol.name, "model" to printer.model, "port" to printer.port),
@@ -7211,7 +7240,7 @@ class AppViewModel(
     fun selectLanPrinter(printer: world.yemyat.slicepilot.cloud.LanPrintManager.DiscoveredPrinter) {
         if (!printer.lanMode) {
             _cloudMessage.value =
-                "This printer is in cloud mode. Switch it to LAN-only mode to connect locally."
+                AppStrings.get(R.string.vm_printer_in_cloud_mode)
             return
         }
         _selectedLanPrinter.value = printer
@@ -7312,7 +7341,7 @@ class AppViewModel(
             viewModelScope.launch {
                 awaitSliceFinalized()
                 if (gcodePath == null) {
-                    _cloudMessage.value = "No sliced file to print"
+                    _cloudMessage.value = AppStrings.get(R.string.vm_no_sliced_file_to_print)
                     return@launch
                 }
                 simulateDemoPrint(printer.toConnectedPrinter())
@@ -7323,10 +7352,10 @@ class AppViewModel(
             awaitSliceFinalized()
             val gp = gcodePath
             if (gp == null) {
-                _cloudMessage.value = "No sliced file to print"
+                _cloudMessage.value = AppStrings.get(R.string.vm_no_sliced_file_to_print)
                 return@launch
             }
-            _cloudMessage.value = "Preparing print…"
+            _cloudMessage.value = AppStrings.get(R.string.vm_preparing_print)
             val printRes =
                 if (printer.provider == world.yemyat.slicepilot.cloud.CloudProvider.BAMBU) {
                     when (
@@ -7348,7 +7377,7 @@ class AppViewModel(
                     cloudPrint.print(printer, File(gp), currentPrintSlots()) { msg -> _cloudMessage.value = msg }
                 }
             when (printRes) {
-                is CloudResult.Ok -> _cloudMessage.value = "Print started on ${printer.name}"
+                is CloudResult.Ok -> _cloudMessage.value = AppStrings.get(R.string.vm_print_started_on, printer.name)
                 is CloudResult.Err -> _cloudMessage.value = printRes.message
             }
         }
@@ -7358,12 +7387,12 @@ class AppViewModel(
     fun printSliced(context: android.content.Context) {
         val gp = gcodePath
         if (gp == null) {
-            _cloudMessage.value = "No sliced file to print"
+            _cloudMessage.value = AppStrings.get(R.string.vm_no_sliced_file_to_print)
             return
         }
         val sp = selectedPrinter
         if (sp == null) {
-            _cloudMessage.value = "No printer selected"
+            _cloudMessage.value = AppStrings.get(R.string.vm_no_printer_selected)
             return
         }
         if (_demoMode.value) {
@@ -7373,7 +7402,7 @@ class AppViewModel(
         if (sp.isLocal) {
             val lanTarget = sp.lanPrinter ?: _selectedLanPrinter.value
             viewModelScope.launch {
-                _cloudMessage.value = "Preparing local print…"
+                _cloudMessage.value = AppStrings.get(R.string.vm_preparing_local_print)
                 val accessCode = lanTarget?.let { storedAccessCode(it) }.orEmpty()
                 when (
                     val r =
@@ -7390,7 +7419,7 @@ class AppViewModel(
                         }
                 ) {
                     is CloudResult.Ok -> {
-                        _cloudMessage.value = "Print started on ${sp.name}"
+                        _cloudMessage.value = AppStrings.get(R.string.vm_print_started_on, sp.name)
                     }
 
                     is CloudResult.Err -> {
@@ -7406,14 +7435,14 @@ class AppViewModel(
         } else if (sp.isBambuCloud) {
             val cp = sp.cloudPrinter ?: _bambuPrinters.value.firstOrNull { it.id == sp.id }
             if (cp == null || !bambuCloud.isLoggedIn) {
-                _cloudMessage.value = "Sign in to Bambu Lab Cloud to print on ${sp.name}"
+                _cloudMessage.value = AppStrings.get(R.string.cl_bambu_sign_in_to_print_on, sp.name)
                 return
             }
             sendToPrinter(cp)
         } else {
             val cp = sp.cloudPrinter ?: _printers.value.firstOrNull { it.id == sp.id }
             if (cp == null || !cloudLoggedIn) {
-                _cloudMessage.value = "Sign in to cloud to print on ${sp.name}"
+                _cloudMessage.value = AppStrings.get(R.string.vm_sign_in_cloud_to_print, sp.name)
                 return
             }
             sendToPrinter(cp)
@@ -7451,3 +7480,21 @@ internal const val OWNED_OTHER = "other"
 internal const val OWNED_NONE = "none_yet"
 
 private val UPLOAD_PERCENT_REGEX = Regex("""(\d{1,3})\s*%""")
+
+private val PRINT_STATUS_STEPS: List<Pair<Int, Int>> =
+    listOf(
+        R.string.lan_status_searching to 0,
+        R.string.cl_bambu_status_preparing_3mf to 0,
+        R.string.lan_status_uploading_to to 1,
+        R.string.lan_status_uploading_percent to 1,
+        R.string.lan_status_uploading_ftps to 1,
+        R.string.lan_status_upload_complete to 1,
+        R.string.cl_status_uploading_gcode to 1,
+        R.string.cl_bambu_status_uploading_metadata to 1,
+        R.string.cl_bambu_status_uploading_file to 1,
+        R.string.cl_status_sending_to_printer to 2,
+        R.string.cl_status_printer_downloading to 2,
+        R.string.cl_status_starting_print to 3,
+        R.string.cl_bambu_status_starting_print_on to 3,
+        R.string.lan_status_configuring_u1 to 3,
+    )

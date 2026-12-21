@@ -15,6 +15,8 @@ import world.yemyat.slicepilot.cloud.auth.SecureTokenStore
 import world.yemyat.slicepilot.repo.MakerworldApi
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /**
  * Bambu Lab Cloud REST client: authentication, account profile / UID resolution,
@@ -152,8 +154,8 @@ class BambuCloudClient(
     ): LoginResult =
         withContext(Dispatchers.IO) {
             val cleanEmail = email.trim()
-            if (cleanEmail.isBlank()) return@withContext LoginResult.Error("Enter your Bambu Lab email address.")
-            if (password.isBlank()) return@withContext LoginResult.Error("Enter your password.")
+            if (cleanEmail.isBlank()) return@withContext LoginResult.Error(AppStrings.get(R.string.cl_bambu_enter_email))
+            if (password.isBlank()) return@withContext LoginResult.Error(AppStrings.get(R.string.cl_enter_password))
 
             val attempts =
                 buildList {
@@ -165,7 +167,7 @@ class BambuCloudClient(
                         add(JSONObject().put("account", cleanEmail).put("password", enc).put("encrypted", true))
                     }
                 }
-            var lastError = "Bambu Lab sign-in failed."
+            var lastError = AppStrings.get(R.string.cl_bambu_sign_in_failed)
             for (body in attempts) {
                 when (val r = loginRequest(body, cleanEmail)) {
                     is LoginResult.SignedIn -> {
@@ -193,7 +195,7 @@ class BambuCloudClient(
     suspend fun sendEmailVerificationCode(email: String): CloudResult<Unit> =
         withContext(Dispatchers.IO) {
             val cleanEmail = email.trim()
-            if (cleanEmail.isBlank()) return@withContext CloudResult.Err("Enter your email address.")
+            if (cleanEmail.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_enter_email))
             try {
                 val payload = JSONObject().put("email", cleanEmail).put("type", "codeLogin").toString()
                 val req =
@@ -211,12 +213,12 @@ class BambuCloudClient(
                     if (resp.code in 200..299) {
                         CloudResult.Ok(Unit)
                     } else {
-                        val err = extractErrorMessage(text, "Failed to send verification code (HTTP ${resp.code})")
+                        val err = extractErrorMessage(text, AppStrings.get(R.string.cl_send_code_failed_http, resp.code))
                         CloudResult.Err(err)
                     }
                 }
             } catch (e: Exception) {
-                CloudResult.Err(e.message ?: "Failed to send verification code")
+                CloudResult.Err(e.message ?: AppStrings.get(R.string.cl_send_code_failed))
             }
         }
 
@@ -271,7 +273,7 @@ class BambuCloudClient(
                     parsed
                 }
             } catch (e: Exception) {
-                LoginResult.Error(e.message ?: "Two-factor verification failed")
+                LoginResult.Error(e.message ?: AppStrings.get(R.string.cl_tfa_failed))
             }
         }
 
@@ -294,7 +296,7 @@ class BambuCloudClient(
                 parseLoginResponse(resp.code, resp.body?.string().orEmpty(), email, body.optBoolean("encrypted", false))
             }
         } catch (e: Exception) {
-            LoginResult.Error(e.message ?: "Bambu Lab sign-in failed")
+            LoginResult.Error(e.message ?: AppStrings.get(R.string.cl_bambu_sign_in_failed))
         }
 
     private fun parseLoginResponse(
@@ -307,13 +309,13 @@ class BambuCloudClient(
             val session = MakerworldApi.parseBambuLoginResponse(httpCode, rawText, encryptedAttempt)
             LoginResult.SignedIn(session.accessToken, session.refreshToken, session.uid)
         } catch (e: MakerworldApi.BambuVerificationRequired) {
-            LoginResult.VerifyCodeRequired(email, e.message ?: "A sign-in code was emailed to your address.")
+            LoginResult.VerifyCodeRequired(email, e.message ?: AppStrings.get(R.string.cl_sign_in_code_emailed))
         } catch (e: MakerworldApi.BambuTfaRequired) {
-            LoginResult.TfaRequired(email, e.tfaKey, e.message ?: "Enter the 6-digit code from your authenticator app.")
+            LoginResult.TfaRequired(email, e.tfaKey, e.message ?: AppStrings.get(R.string.cl_enter_authenticator_code))
         } catch (e: MakerworldApi.BambuCaptchaRequired) {
-            LoginResult.CaptchaRequired(e.message ?: "Bambu Lab requested a security check. Complete sign-in in the browser.")
+            LoginResult.CaptchaRequired(e.message ?: AppStrings.get(R.string.cl_bambu_security_check_browser))
         } catch (e: IOException) {
-            LoginResult.Error(e.message ?: "Bambu Lab sign-in failed.")
+            LoginResult.Error(e.message ?: AppStrings.get(R.string.cl_bambu_sign_in_failed))
         }
 
     /**
@@ -390,7 +392,7 @@ class BambuCloudClient(
     suspend fun listPrinters(): CloudResult<List<CloudPrinter>> =
         withContext(Dispatchers.IO) {
             val token = accessToken
-            if (token.isBlank()) return@withContext CloudResult.Err("Not signed in to Bambu Lab Cloud")
+            if (token.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_bambu_not_signed_in))
             try {
                 val req =
                     Request
@@ -402,14 +404,14 @@ class BambuCloudClient(
                 http.newCall(req).execute().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if (resp.code == 401) {
-                        return@withContext CloudResult.Err(AUTH_EXPIRED_PREFIX + "Bambu Lab session expired. Sign in again.")
+                        return@withContext CloudResult.Err(AUTH_EXPIRED_PREFIX + AppStrings.get(R.string.cl_bambu_session_expired))
                     }
                     if (resp.code == 403 && !text.contains("cloudflare", ignoreCase = true)) {
-                        return@withContext CloudResult.Err(AUTH_EXPIRED_PREFIX + "Bambu Lab rejected this session. Sign in again.")
+                        return@withContext CloudResult.Err(AUTH_EXPIRED_PREFIX + AppStrings.get(R.string.cl_bambu_session_rejected))
                     }
                     if (resp.code !in 200..299) {
                         return@withContext CloudResult.Err(
-                            extractErrorMessage(text, "Could not load Bambu printers (HTTP ${resp.code})"),
+                            extractErrorMessage(text, AppStrings.get(R.string.cl_bambu_load_printers_failed_http, resp.code)),
                         )
                     }
                     val printers = parseBoundPrinters(text)
@@ -417,7 +419,7 @@ class BambuCloudClient(
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "listPrinters failed: ${e.message}")
-                CloudResult.Err(e.message ?: "Failed to load Bambu printers")
+                CloudResult.Err(e.message ?: AppStrings.get(R.string.cl_bambu_load_printers_failed))
             }
         }
 
@@ -562,13 +564,13 @@ class BambuCloudClient(
                 try {
                     JSONObject(rawJson)
                 } catch (_: JSONException) {
-                    throw IOException("Unexpected response from Bambu Lab Cloud")
+                    throw IOException(AppStrings.get(R.string.cl_bambu_unexpected_response))
                 }
             val code = if (root.isNull("code")) null else root.optInt("code", 0)
             val err = if (root.isNull("error")) "" else root.optString("error", "")
             val msg = if (root.isNull("message")) "" else root.optString("message", "")
             if (code != null && code != 0 && !msg.equals("success", ignoreCase = true)) {
-                throw IOException(err.ifBlank { msg }.ifBlank { "Bambu Cloud error ($code)" })
+                throw IOException(err.ifBlank { msg }.ifBlank { AppStrings.get(R.string.cl_bambu_cloud_error_code, code) })
             }
             val devices = root.optJSONArray("devices") ?: return emptyList()
             val out = ArrayList<CloudPrinter>(devices.length())

@@ -92,7 +92,7 @@ struct WhatsNewSheet: View {
                 }
                 .buttonStyle(.plain)
 
-                BrandButton(text: "Got it", onClick: onDismiss, role: .Primary, height: ButtonSize.Large, fullWidth: true)
+                BrandButton(text: String(localized: "Got it"), onClick: onDismiss, role: .Primary, height: ButtonSize.Large, fullWidth: true)
             }
             .padding(Space.lg)
         }
@@ -102,7 +102,7 @@ struct WhatsNewSheet: View {
 
     private var subtitle: String {
         if let previous = presentation.previousVersion {
-            return "Updated from v\(previous) to v\(presentation.currentVersion)"
+            return String(localized: "Updated from v\(previous) to v\(presentation.currentVersion)")
         }
         return "SlicePilot v\(presentation.currentVersion)"
     }

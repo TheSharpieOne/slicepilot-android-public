@@ -21,7 +21,7 @@ struct PrinterProfileSelectorRow: View {
                 if enabled { open = true }
             } label: {
                 HStack(spacing: 8) {
-                    Text(selected ?? "Not set")
+                    Text(selected ?? String(localized: "Not set"))
                         .font(.system(size: 14))
                         .foregroundStyle(enabled ? colors.onSurface : colors.onSurfaceVariant)
                         .lineLimit(2)

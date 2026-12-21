@@ -51,7 +51,7 @@ final class WebAuthSession: NSObject, ASWebAuthenticationPresentationContextProv
                 {
                     cont.resume(throwing: WebAuthSessionError.cancelled)
                 } else {
-                    cont.resume(throwing: WebAuthSessionError.failed(error?.localizedDescription ?? "Sign-in was cancelled."))
+                    cont.resume(throwing: WebAuthSessionError.failed(error?.localizedDescription ?? String(localized: "Sign-in was cancelled.")))
                 }
             }
             auth.presentationContextProvider = self
@@ -59,7 +59,7 @@ final class WebAuthSession: NSObject, ASWebAuthenticationPresentationContextProv
             auth.prefersEphemeralWebBrowserSession = false
             self.session = auth
             if !auth.start() {
-                cont.resume(throwing: WebAuthSessionError.failed("Unable to open sign-in browser."))
+                cont.resume(throwing: WebAuthSessionError.failed(String(localized: "Unable to open sign-in browser.")))
             }
         }
     }
@@ -77,7 +77,7 @@ final class WebAuthSession: NSObject, ASWebAuthenticationPresentationContextProv
 // MARK: - Reusable Google Sign-In Button & Divider (`ConnectSheet.kt:642`, `BrowseScreen.kt:1878`)
 
 struct GoogleSignInButton: View {
-    var title: String = "Sign in with Google"
+    var title: String = String(localized: "Sign in with Google")
     var loading: Bool = false
     var enabled: Bool = true
     var height: CGFloat = 50
@@ -95,7 +95,7 @@ struct GoogleSignInButton: View {
                     GoogleGMark()
                         .frame(width: 20, height: 20)
                 }
-                Text(loading ? "Signing in…" : title)
+                Text(loading ? String(localized: "Signing in…") : title)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(colors.onSurface)
             }

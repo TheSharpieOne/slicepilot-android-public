@@ -80,8 +80,7 @@ fun NotificationRationaleDialog(onAllow: () -> Unit, onNotNow: () -> Unit) {
                 )
                 Spacer(Modifier.height(Space.xs))
                 Text(
-                    "SlicePilot can keep you posted on your printer — so you can close the " +
-                        "app and get on with your day.",
+                    stringResource(R.string.cn_notification_rationale_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

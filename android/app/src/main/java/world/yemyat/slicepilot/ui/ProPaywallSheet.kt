@@ -175,21 +175,21 @@ fun ProPaywallSheet(
                         icon = Icons.Filled.TextFields,
                         title = stringResource(R.string.str_3d_text_engraving_and_embossing),
                         subtitle = stringResource(R.string.carve_or_raise_custom_text_on_any_face_with_bund),
-                        badge = "Available now",
+                        badge = stringResource(R.string.ui_available_now),
                         highlight = true,
                     )
                     ProFeatureRow(
                         icon = Icons.Filled.Draw,
                         title = stringResource(R.string.svg_logo_and_icon_stamping),
                         subtitle = stringResource(R.string.stamp_icons_and_custom_svg_logos_directly_onto_k),
-                        badge = "Coming soon",
+                        badge = stringResource(R.string.ui_coming_soon),
                         highlight = false,
                     )
                     ProFeatureRow(
                         icon = Icons.Filled.ContentCut,
                         title = stringResource(R.string.smart_cutouts_and_model_splitting),
                         subtitle = stringResource(R.string.punch_exact_magnet_screw_holes_and_split_oversiz),
-                        badge = "Coming soon",
+                        badge = stringResource(R.string.ui_coming_soon),
                         highlight = false,
                     )
                 }
@@ -248,7 +248,7 @@ fun ProPaywallSheet(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (fromSliceGate) "Unlock Free Early Access & Slice" else "Unlock Free Early Access",
+                    text = stringResource(if (fromSliceGate) R.string.ui_unlock_free_early_access_and_slice else R.string.ui_unlock_free_early_access),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 )

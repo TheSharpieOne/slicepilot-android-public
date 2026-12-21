@@ -6,6 +6,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 
 /** Thingiverse REST API (official, requires a user-supplied app token). */
 internal object ThingiverseApi {
@@ -35,7 +37,7 @@ internal object ThingiverseApi {
         return ModelListing(
             source = ModelSource.THINGIVERSE.id,
             id = o.getString("id"),
-            name = o.optString("name", "Untitled"),
+            name = o.optString("name", AppStrings.get(R.string.cl_untitled_model)),
             author = o.optJSONObject("creator")?.optString("name", "")?.takeIf { it.isNotBlank() },
             thumbnailUrl = thumbnail(o),
             downloads = if (o.has("download_count")) o.optInt("download_count") else null,
@@ -195,7 +197,7 @@ internal object ThingiverseApi {
             flat.add(
                 ModelComment(
                     id = id,
-                    author = user?.optString("name", "").orEmpty().takeIf { it.isNotBlank() } ?: "Unknown",
+                    author = user?.optString("name", "").orEmpty().takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.cl_unknown_author),
                     avatarUrl = user?.optString("thumbnail", "")?.takeIf { it.startsWith("http") },
                     createdAt = o.optString("added", "").takeIf { it.isNotBlank() },
                     text = body,

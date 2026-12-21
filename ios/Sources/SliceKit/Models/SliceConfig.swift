@@ -188,8 +188,8 @@ public struct MaterialOption: Hashable, Sendable {
     /// A spool as the app writes it everywhere: "PLA · Tray 2", or "Same as model" for no spool.
     /// `AdvancedSettings.kt:539`.
     public static func materialLabel(_ option: MaterialOption?) -> String {
-        guard let option else { return "Same as model" }
-        return option.trayId.map { "\(option.label) · Tray \($0 + 1)" } ?? option.label
+        guard let option else { return String(localized: "Same as model") }
+        return option.trayId.map { String(localized: "\(option.label) · Tray \($0 + 1)") } ?? option.label
     }
 
     /// "Elegoo PLA Basic @0.4" → "PLA Basic" - the brand and the nozzle are noise on screen.

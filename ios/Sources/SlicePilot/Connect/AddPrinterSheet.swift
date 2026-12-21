@@ -52,7 +52,7 @@ struct AddPrinterSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    BrandSectionLabel(text: "PIN code")
+                    BrandSectionLabel(text: String(localized: "PIN code"))
                     TextField("Enter PIN (e.g. 4A8K29)", text: $pincode)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
@@ -86,7 +86,7 @@ struct AddPrinterSheet: View {
                 }
 
                 BrandButton(
-                    text: "Scan QR code",
+                    text: String(localized: "Scan QR code"),
                     onClick: { showQrScanner = true },
                     role: .Secondary,
                     enabled: !busy,
@@ -96,7 +96,7 @@ struct AddPrinterSheet: View {
                 )
 
                 BrandButton(
-                    text: "Pair",
+                    text: String(localized: "Pair"),
                     onClick: { submitPairing() },
                     role: .Primary,
                     enabled: !pincode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !busy,
@@ -133,7 +133,7 @@ struct AddPrinterSheet: View {
     private func applyScannedCode(_ raw: String) {
         errorText = nil
         guard let parsed = PairingCode.fromQr(raw) else {
-            errorText = "That QR code doesn't contain a valid Elegoo pairing code."
+            errorText = String(localized: "That QR code doesn't contain a valid Elegoo pairing code.")
             return
         }
         if !parsed.pcode.isEmpty { pcode = parsed.pcode }

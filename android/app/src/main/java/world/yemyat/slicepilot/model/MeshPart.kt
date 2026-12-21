@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.model
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import world.yemyat.slicepilot.preview.ModelTransform
 import kotlin.math.max
 import kotlin.math.min
@@ -85,7 +87,7 @@ data class MeshPart(
                 val o = i * ROW_FLOATS
                 out.add(
                     MeshPart(
-                        name = names.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "Part ${i + 1}",
+                        name = names.getOrNull(i)?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.ps_part_n, i + 1),
                         vertexOffset = rows[o].toInt(),
                         vertexCount = rows[o + 1].toInt(),
                         indexOffset = rows[o + 2].toInt(),

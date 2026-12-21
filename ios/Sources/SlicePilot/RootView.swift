@@ -512,7 +512,7 @@ private struct ModelDetailOverlayHost: View {
                     onNexprintGoogleSignIn: { done in
                         Task { @MainActor in
                             guard let url = printer.cloudSocialSignInURL() else {
-                                done("Google sign-in is not configured for this region.")
+                                done(String(localized: "Google sign-in is not configured for this region."))
                                 return
                             }
                             do {
@@ -540,9 +540,9 @@ enum Tab: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .home: "Home"
-        case .printer: "Printer"
-        case .files: "Files"
+        case .home: String(localized: "Home")
+        case .printer: String(localized: "Printer")
+        case .files: String(localized: "Files")
         }
     }
 

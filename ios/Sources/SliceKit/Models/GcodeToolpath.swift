@@ -24,17 +24,17 @@ public enum GcodePart: UInt8, Hashable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .outerWall: return "Outer wall"
-        case .innerWall: return "Inner wall"
-        case .infill: return "Infill"
-        case .topShell: return "Top"
-        case .bottomShell: return "Bottom"
-        case .overhang: return "Overhang"
-        case .bridge: return "Bridge"
-        case .support: return "Support"
-        case .supportInterface: return "Interface"
-        case .brim: return "Brim"
-        case .other: return "Other"
+        case .outerWall: return String(localized: "Outer wall")
+        case .innerWall: return String(localized: "Inner wall")
+        case .infill: return String(localized: "Infill")
+        case .topShell: return String(localized: "Top")
+        case .bottomShell: return String(localized: "Bottom")
+        case .overhang: return String(localized: "Overhang")
+        case .bridge: return String(localized: "Bridge")
+        case .support: return String(localized: "Support")
+        case .supportInterface: return String(localized: "Interface")
+        case .brim: return String(localized: "Brim")
+        case .other: return String(localized: "Other")
         }
     }
 }

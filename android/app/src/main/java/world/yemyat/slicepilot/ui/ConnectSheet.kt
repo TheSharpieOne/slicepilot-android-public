@@ -145,7 +145,7 @@ fun ConnectSheet(
                     if (connectedPrinter != null) {
                         Text(stringResource(R.string.manage_printer), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Connected over ${if (connectedPrinter.isLocal) "local Wi-Fi" else "cloud"} — switch printers or disconnect below.",
+                            if (connectedPrinter.isLocal) stringResource(R.string.cn_connected_over_local_wifi) else stringResource(R.string.cn_connected_over_cloud),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp,
                         )
@@ -225,7 +225,7 @@ fun ConnectSheet(
                     }
 
                     SegmentedControl(
-                        options = listOf("Cloud", "Local Network"),
+                        options = listOf(stringResource(R.string.ui_cloud), stringResource(R.string.cn_local_network)),
                         selectedIndex = selectedTab,
                         onSelect = { selectedTab = it },
                     )
@@ -283,7 +283,7 @@ private fun LocalNetworkSection(
     )
 
     BrandButton(
-        text = if (scanning) "Scanning Wi-Fi…" else "Scan for printers",
+        text = if (scanning) stringResource(R.string.cn_scanning_wifi) else stringResource(R.string.cn_scan_for_printers),
         onClick = { vm.scanLan(ctx) },
         enabled = !scanning,
         loading = scanning,
@@ -293,7 +293,7 @@ private fun LocalNetworkSection(
     )
 
     if (lanPrinters.isNotEmpty()) {
-        BrandSectionLabel("Found printers")
+        BrandSectionLabel(stringResource(R.string.cn_found_printers))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var showFilamentPicker by remember { mutableStateOf(false) }
             val curLanFilament =
@@ -379,7 +379,7 @@ private fun LocalNetworkSection(
                                         SwatchDot(filamentColor(tray.colorHex), Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            tray.type.ifBlank { tray.name }.ifBlank { "Filament" },
+                                            tray.type.ifBlank { tray.name }.ifBlank { stringResource(R.string.filament) },
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
                                         )
@@ -394,11 +394,11 @@ private fun LocalNetworkSection(
             if (selectedPrinter?.isLocal == true) {
                 val proto = selectedPrinter.lanPrinter?.protocol
                 val credLabel = when (proto) {
-                    world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER -> "API key (optional)"
-                    world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> "API key"
-                    world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK -> "Password / API key"
-                    world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> "Check code"
-                    else -> "Access code"
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER -> stringResource(R.string.cn_api_key_optional)
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> stringResource(R.string.cn_api_key)
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK -> stringResource(R.string.cn_password_or_api_key)
+                    world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> stringResource(R.string.cn_check_code)
+                    else -> stringResource(R.string.access_code)
                 }
                 Spacer(Modifier.height(4.dp))
                 BrandButton(
@@ -494,39 +494,39 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
 
     val protocolHint = when (selectedProto) {
         world.yemyat.slicepilot.cloud.PrinterProtocol.MOONRAKER ->
-            "OpenCentauri COSMOS, Snapmaker U1, or any Klipper / Moonraker printer (ports 80 or 7125)."
+            stringResource(R.string.cn_hint_moonraker)
         world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT ->
-            "Connect to OctoPrint over HTTP (port 80 or 5000) using your Application API key."
+            stringResource(R.string.cn_hint_octoprint)
         world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK ->
-            "Prusa MK4 / CORE One / XL / MINI+ with PrusaLink. Enter your PrusaLink password (or user:password)."
+            stringResource(R.string.cn_hint_prusalink)
         world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE ->
-            "FlashForge Adventurer 5M / 5M Pro / AD5X / Creator 5 LAN mode (port 8898). Enter Serial Number and Check Code."
+            stringResource(R.string.cn_hint_flashforge)
         world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS ->
-            "Unrooted Creality OS (K1 / K2 / Hi / Ender-3 V3 / K3) over WebSocket port 9999."
+            stringResource(R.string.cn_hint_creality)
         world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN ->
-            "Bambu Lab LAN-Only Developer Mode (P1 / A1 / X1 / H2 / P2S). Serial auto-detects from the printer if left blank."
+            stringResource(R.string.cn_hint_bambu_lan)
         world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN ->
-            "Anycubic LAN Mode (Kobra 3 / S1 / X stock firmware) on port 18910."
+            stringResource(R.string.cn_hint_anycubic)
         else -> ""
     }
     val hostPlaceholder = when (selectedProto) {
-        world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> "192.168.1.42 or octopi.local:5000"
-        world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> "192.168.1.42 (port 8898)"
-        world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS -> "192.168.1.42 (port 9999)"
-        world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN -> "192.168.1.42 (port 8883)"
-        world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN -> "192.168.1.42 (port 18910)"
-        else -> "192.168.1.42 or printer.local"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> stringResource(R.string.cn_host_hint_octoprint)
+        world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> stringResource(R.string.cn_host_hint_port, 8898)
+        world.yemyat.slicepilot.cloud.PrinterProtocol.CREALITY_WS -> stringResource(R.string.cn_host_hint_port, 9999)
+        world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN -> stringResource(R.string.cn_host_hint_port, 8883)
+        world.yemyat.slicepilot.cloud.PrinterProtocol.ANYCUBIC_LAN -> stringResource(R.string.cn_host_hint_port, 18910)
+        else -> stringResource(R.string.cn_host_hint_default)
     }
     val credLabel = when (selectedProto) {
-        world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> "OctoPrint API key"
-        world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK -> "PrusaLink password or API key"
-        world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> "Check code"
-        world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN -> "LAN Access Code (8 chars)"
-        else -> "Moonraker API key (optional)"
+        world.yemyat.slicepilot.cloud.PrinterProtocol.OCTOPRINT -> stringResource(R.string.cn_octoprint_api_key)
+        world.yemyat.slicepilot.cloud.PrinterProtocol.PRUSALINK -> stringResource(R.string.cn_prusalink_password_or_api_key)
+        world.yemyat.slicepilot.cloud.PrinterProtocol.FLASHFORGE -> stringResource(R.string.cn_check_code)
+        world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN -> stringResource(R.string.cn_lan_access_code_8)
+        else -> stringResource(R.string.cn_moonraker_api_key_optional)
     }
 
     Spacer(Modifier.height(4.dp))
-    BrandSectionLabel("Connect by IP / Protocol")
+    BrandSectionLabel(stringResource(R.string.cn_connect_by_ip))
     Surface(
         shape = RoundedCornerShape(Radius.md),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -598,9 +598,9 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
                     label = {
                         Text(
                             if (selectedProto == world.yemyat.slicepilot.cloud.PrinterProtocol.BAMBU_LAN) {
-                                "Serial number (optional — auto-detected)"
+                                stringResource(R.string.cn_serial_optional)
                             } else {
-                                "Serial number"
+                                stringResource(R.string.cn_serial_number)
                             },
                         )
                     },
@@ -635,7 +635,7 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BrandButton(
-                    text = if (connecting) "Connecting…" else "Connect",
+                    text = if (connecting) stringResource(R.string.cn_connecting) else stringResource(R.string.connect),
                     onClick = { vm.connectLanByProtocol(selectedProto, hostInput, serialInput, apiKeyInput) },
                     enabled = hostInput.isNotBlank() && !connecting,
                     loading = connecting,
@@ -644,7 +644,7 @@ private fun MoonrakerManualConnectCard(vm: AppViewModel) {
                 )
                 if (canToggleOptionalCred) {
                     TextButton(onClick = { showApiKey = !showApiKey }) {
-                        Text(if (showApiKey) "Hide key" else "API key", fontSize = 12.sp)
+                        Text(if (showApiKey) stringResource(R.string.cn_hide_key) else stringResource(R.string.cn_api_key), fontSize = 12.sp)
                     }
                 }
             }
@@ -679,8 +679,8 @@ private fun CloudAccountsOverview(
             title = stringResource(R.string.elegoo_cloud),
             subtitle =
                 when {
-                    demoMode -> "Demo mode — printing is simulated"
-                    elegooLoggedIn -> vm.cloudUser.ifEmpty { "Signed in" }
+                    demoMode -> stringResource(R.string.cn_demo_mode_simulated)
+                    elegooLoggedIn -> vm.cloudUser.ifEmpty { stringResource(R.string.cn_signed_in) }
                     else -> "Centauri Carbon & Elegoo"
                 },
             signedIn = elegooLoggedIn,
@@ -690,11 +690,11 @@ private fun CloudAccountsOverview(
                     {
                         if (!demoMode) {
                             IconButton(onClick = onAddElegooPrinter, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Filled.Add, "Add Elegoo printer", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.Add, stringResource(R.string.add_elegoo_printer), modifier = Modifier.size(20.dp))
                             }
                         }
                         IconButton(onClick = { vm.refreshPrinters() }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Filled.Refresh, "Refresh Elegoo printers", modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Refresh, stringResource(R.string.refresh_elegoo_printers), modifier = Modifier.size(20.dp))
                         }
                     }
                 } else {
@@ -739,7 +739,7 @@ private fun CloudAccountsOverview(
                 ) {
                     Icon(Icons.Filled.CloudOff, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (demoMode) "Exit demo" else "Sign out", fontSize = 13.sp)
+                    Text(if (demoMode) stringResource(R.string.exit_demo) else stringResource(R.string.sign_out), fontSize = 13.sp)
                 }
                 if (!demoMode && elegooPrinters.isNotEmpty()) {
                     TextButton(
@@ -756,15 +756,15 @@ private fun CloudAccountsOverview(
 
         // ---- Bambu Lab Cloud account card ----
         val bambuRegionLabel =
-            if (bambuRegion == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) "China" else "Global"
+            if (bambuRegion == world.yemyat.slicepilot.cloud.BambuCloudClient.REGION_CHINA) stringResource(R.string.china) else stringResource(R.string.global)
         CloudProviderCard(
             monogram = "B",
             title = stringResource(R.string.bambu_lab_cloud),
             subtitle =
                 if (bambuLoggedIn) {
-                    "${bambuUser.ifBlank { "Bambu Lab account" }} · $bambuRegionLabel"
+                    "${bambuUser.ifBlank { stringResource(R.string.cn_bambu_lab_account) }} · $bambuRegionLabel"
                 } else {
-                    "X1, P1, A1, P2S & H2D cloud printers"
+                    stringResource(R.string.cn_bambu_cloud_printer_models)
                 },
             signedIn = bambuLoggedIn,
             onSignInClick = onStartBambuSignIn,
@@ -772,7 +772,7 @@ private fun CloudAccountsOverview(
                 if (bambuLoggedIn) {
                     {
                         IconButton(onClick = { vm.refreshBambuPrinters() }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Filled.Refresh, "Refresh Bambu printers", modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Refresh, stringResource(R.string.refresh_bambu_printers), modifier = Modifier.size(20.dp))
                         }
                     }
                 } else {
@@ -982,22 +982,21 @@ private fun ElegooSignInView(
             textDecoration = TextDecoration.Underline,
         )
     // Written once, shown twice: beside the checkbox and inside the consent dialog.
+    // One translatable sentence; the two link labels are located inside it and annotated.
+    val termsLabel = stringResource(R.string.cn_elegoo_terms_of_service)
+    val privacyLabel = stringResource(R.string.cn_privacy_policy)
+    val termsSentence = stringResource(R.string.cn_terms_agree, termsLabel, privacyLabel)
+    val termsColor = MaterialTheme.colorScheme.onSurfaceVariant
     val termsText =
         buildAnnotatedString {
-            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                append("I agree to the ")
-            }
-            pushStringAnnotation(tag = "URL", annotation = ELEGOO_TERMS_URL)
-            withStyle(linkStyle) { append("ELEGOO Terms of Service") }
-            pop()
-            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                append(" and ")
-            }
-            pushStringAnnotation(tag = "URL", annotation = ELEGOO_PRIVACY_URL)
-            withStyle(linkStyle) { append("Privacy Policy") }
-            pop()
-            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                append(".")
+            append(termsSentence)
+            addStyle(SpanStyle(color = termsColor), 0, termsSentence.length)
+            for ((label, url) in listOf(termsLabel to ELEGOO_TERMS_URL, privacyLabel to ELEGOO_PRIVACY_URL)) {
+                val start = termsSentence.indexOf(label)
+                if (start >= 0) {
+                    addStyle(linkStyle, start, start + label.length)
+                    addStringAnnotation(tag = "URL", annotation = url, start = start, end = start + label.length)
+                }
             }
         }
 
@@ -1016,7 +1015,7 @@ private fun ElegooSignInView(
                 codeCooldown = cooldown
                 codeSentTo = targetEmail
             } else {
-                codeError = err ?: "Failed to send verification code"
+                codeError = err ?: context.getString(R.string.cl_send_code_failed)
             }
         }
     }
@@ -1128,7 +1127,7 @@ private fun ElegooSignInView(
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(
                         imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                        contentDescription = if (showPassword) stringResource(R.string.br_hide_password) else stringResource(R.string.br_show_password),
                     )
                 }
             },
@@ -1180,10 +1179,10 @@ private fun ElegooSignInView(
                     Text(
                         text =
                             when {
-                                sendingCode -> "Sending…"
-                                codeCooldown > 0 -> "${codeCooldown}s"
-                                codeSentTo != null -> "Resend"
-                                else -> "Send code"
+                                sendingCode -> stringResource(R.string.br_sending)
+                                codeCooldown > 0 -> stringResource(R.string.cn_seconds_short, codeCooldown)
+                                codeSentTo != null -> stringResource(R.string.br_resend)
+                                else -> stringResource(R.string.br_send_code)
                             },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1200,7 +1199,7 @@ private fun ElegooSignInView(
             )
         } else if (codeSentTo != null) {
             Text(
-                "Verification code sent to $codeSentTo. Check your inbox.",
+                stringResource(R.string.br_code_sent_to, codeSentTo.orEmpty()),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -1333,7 +1332,7 @@ private fun BambuSignInView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (isChina) "China" else "Global",
+                        if (isChina) stringResource(R.string.china) else stringResource(R.string.global),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1431,7 +1430,7 @@ private fun BambuSignInView(
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(
                         imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                        contentDescription = if (showPassword) stringResource(R.string.br_hide_password) else stringResource(R.string.br_show_password),
                     )
                 }
             },
@@ -1445,7 +1444,7 @@ private fun BambuSignInView(
             )
         }
         BrandButton(
-            text = if (signingIn) "Signing in…" else "Sign in",
+            text = if (signingIn) stringResource(R.string.cn_signing_in) else stringResource(R.string.sign_in),
             onClick = { vm.bambuCloudLogin(email, password) },
             enabled = !signingIn && email.isNotBlank() && password.isNotBlank(),
             loading = signingIn,
@@ -1464,9 +1463,9 @@ private fun BambuSignInView(
         val isTfa = pendingTfaKey.isNotBlank()
         Text(
             if (isTfa) {
-                "Enter the 6-digit code from your authenticator app for $pendingEmail."
+                stringResource(R.string.cn_enter_tfa_code_for, pendingEmail)
             } else {
-                "Enter the 6-digit verification code sent to $pendingEmail."
+                stringResource(R.string.cn_enter_email_code_for, pendingEmail)
             },
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1474,7 +1473,7 @@ private fun BambuSignInView(
         OutlinedTextField(
             value = code,
             onValueChange = { code = it.filter(Char::isDigit).take(8) },
-            label = { Text(if (isTfa) "Authenticator code" else "Verification code") },
+            label = { Text(if (isTfa) stringResource(R.string.cn_authenticator_code) else stringResource(R.string.verification_code)) },
             placeholder = { Text(stringResource(R.string.str_6_digit_code)) },
             singleLine = true,
             enabled = !signingIn,
@@ -1505,9 +1504,9 @@ private fun BambuSignInView(
                         ) {
                             Text(
                                 when {
-                                    sendingCode -> "Sending…"
-                                    codeCooldown > 0 -> "${codeCooldown}s"
-                                    else -> "Resend"
+                                    sendingCode -> stringResource(R.string.br_sending)
+                                    codeCooldown > 0 -> stringResource(R.string.cn_seconds_short, codeCooldown)
+                                    else -> stringResource(R.string.br_resend)
                                 },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1527,7 +1526,7 @@ private fun BambuSignInView(
             )
         }
         BrandButton(
-            text = if (signingIn) "Verifying…" else "Verify & Sign in",
+            text = if (signingIn) stringResource(R.string.cn_verifying) else stringResource(R.string.cn_verify_and_sign_in),
             onClick = { vm.bambuCloudVerifyCode(code) },
             enabled = !signingIn && code.length >= 6,
             loading = signingIn,
@@ -1630,7 +1629,7 @@ private fun PrinterRow(
                 }
                 AssistChip(
                     onClick = onClick,
-                    label = { Text(if (p.online) "Online" else "Offline") },
+                    label = { Text(if (p.online) stringResource(R.string.online) else stringResource(R.string.offline)) },
                     leadingIcon = {
                         Box(
                             Modifier
@@ -1683,7 +1682,7 @@ private fun PrinterRow(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                tray.type.ifBlank { tray.name }.ifBlank { "Filament" },
+                                tray.type.ifBlank { tray.name }.ifBlank { stringResource(R.string.filament) },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                             )
@@ -1735,7 +1734,7 @@ fun AccessCodeDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (isMoonraker) "Moonraker API key" else "Access code",
+                if (isMoonraker) stringResource(R.string.cn_moonraker_api_key) else stringResource(R.string.access_code),
                 fontWeight = FontWeight.Bold,
             )
         },
@@ -1743,9 +1742,9 @@ fun AccessCodeDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     if (isMoonraker) {
-                        "Optional API key for $printerName. OpenCentauri COSMOS does not require an API key on your local Wi-Fi."
+                        stringResource(R.string.cn_moonraker_key_optional_for, printerName)
                     } else {
-                        "Enter the access code shown on $printerName's screen (Settings → Network → LAN Only mode)."
+                        stringResource(R.string.cn_enter_access_code_shown_on, printerName)
                     },
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1760,7 +1759,7 @@ fun AccessCodeDialog(
                                 raw.filter(Char::isLetterOrDigit).take(16)
                             }
                     },
-                    label = { Text(if (isMoonraker) "API key" else "Access code") },
+                    label = { Text(if (isMoonraker) stringResource(R.string.cn_api_key) else stringResource(R.string.access_code)) },
                     singleLine = true,
                     keyboardOptions =
                         KeyboardOptions(
@@ -1775,10 +1774,9 @@ fun AccessCodeDialog(
                 )
                 Text(
                     if (isMoonraker) {
-                        "Only needed if your Moonraker server has api_key authentication enabled."
+                        stringResource(R.string.cn_moonraker_key_only_needed)
                     } else {
-                        "No code on the screen? Update the printer's firmware, then turn on " +
-                            "LAN Only mode in its network settings."
+                        stringResource(R.string.cn_no_code_on_screen)
                     },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1814,18 +1812,18 @@ private fun FilamentPickerDialog(
     val materials = listOf("PLA", "PETG", "ABS", "TPU", "PLA+", "PLA-CF", "PETG-CF", "ASA", "PC", "PA")
     val colors =
         listOf(
-            "#FFFFFF" to "White",
-            "#212121" to "Black",
-            "#9E9E9E" to "Grey",
-            "#E53935" to "Red",
-            "#1E88E5" to "Blue",
-            "#43A047" to "Green",
-            "#FB8C00" to "Orange",
-            "#FDD835" to "Yellow",
-            "#8E24AA" to "Purple",
-            "#00ACC1" to "Cyan",
-            "#D4AF37" to "Gold",
-            "#A1887F" to "Brown",
+            "#FFFFFF" to R.string.cn_color_white,
+            "#212121" to R.string.cn_color_black,
+            "#9E9E9E" to R.string.cn_color_grey,
+            "#E53935" to R.string.cn_color_red,
+            "#1E88E5" to R.string.cn_color_blue,
+            "#43A047" to R.string.cn_color_green,
+            "#FB8C00" to R.string.cn_color_orange,
+            "#FDD835" to R.string.cn_color_yellow,
+            "#8E24AA" to R.string.cn_color_purple,
+            "#00ACC1" to R.string.cn_color_cyan,
+            "#D4AF37" to R.string.cn_color_gold,
+            "#A1887F" to R.string.cn_color_brown,
         )
     var selectedMat by remember { mutableStateOf(currentMaterial.ifBlank { "PLA" }) }
     var selectedCol by remember { mutableStateOf(currentColorHex ?: "#FFFFFF") }
@@ -1893,7 +1891,7 @@ private fun FilamentPickerDialog(
                                 }
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(name, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(name), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1929,7 +1927,7 @@ private fun FilamentPickerDialog(
                                         ).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                                 )
                             },
-                            label = { Text("Slot ${trayId + 1}") },
+                            label = { Text(stringResource(R.string.ps_slot_n, trayId + 1)) },
                         )
                     }
                 }

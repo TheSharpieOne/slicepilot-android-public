@@ -1,5 +1,7 @@
 package world.yemyat.slicepilot.cloud
 
+import world.yemyat.slicepilot.AppStrings
+import world.yemyat.slicepilot.R
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -69,13 +71,13 @@ class LanPrintManager {
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> =
         withContext(Dispatchers.IO) {
-            if (!gcode.exists()) return@withContext CloudResult.Err("Sliced file not found")
-            if (gcode.length() <= 0L) return@withContext CloudResult.Err("Sliced G-code file is empty — please slice again")
+            if (!gcode.exists()) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_sliced_file_not_found))
+            if (gcode.length() <= 0L) return@withContext CloudResult.Err(AppStrings.get(R.string.cl_sliced_gcode_empty))
 
             val printer = target ?: run {
-                onStatus("Searching for a printer on the local network…")
+                onStatus(AppStrings.get(R.string.lan_status_searching))
                 discoverAll(context, timeoutMs = 5000).firstOrNull()
-            } ?: return@withContext CloudResult.Err("No supported printer found on this Wi-Fi")
+            } ?: return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_no_printer_on_wifi))
 
             when (printer.protocol) {
                 PrinterProtocol.MOONRAKER ->
@@ -99,13 +101,13 @@ class LanPrintManager {
 
             val isCentauri = printer.model.contains("Centauri", ignoreCase = true) || printer.model.contains("CC", ignoreCase = true)
             if (!isCentauri) {
-                return@withContext CloudResult.Err("Local printing supports Centauri series only (found ${printer.model})")
+                return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_centauri_only, printer.model))
             }
             if (printer.protocol == PrinterProtocol.CC1_SDCP || isCc1Model(printer.model)) {
                 return@withContext printCc1(printer, gcode, slots, bedLeveling, onStatus)
             }
 
-            onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
+            onStatus(AppStrings.get(R.string.lan_status_uploading_to, printer.name.ifBlank { printer.ip }))
             val uploadStartedAt = System.currentTimeMillis()
             EventNotifier.trackEvent(
                 "print_upload_started",
@@ -135,7 +137,7 @@ class LanPrintManager {
                 ),
             )
 
-            onStatus("Starting print…")
+            onStatus(AppStrings.get(R.string.cl_status_starting_print))
             EventNotifier.trackEvent(
                 "print_mqtt_start_sent",
                 mapOf(
@@ -173,7 +175,7 @@ class LanPrintManager {
         bedLeveling: Boolean,
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> {
-        onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
+        onStatus(AppStrings.get(R.string.lan_status_uploading_to, printer.name.ifBlank { printer.ip }))
         val uploadStartedAt = System.currentTimeMillis()
         EventNotifier.trackEvent(
             "print_upload_started",
@@ -202,7 +204,7 @@ class LanPrintManager {
                 "duration_ms" to (System.currentTimeMillis() - uploadStartedAt),
             ),
         )
-        onStatus("Starting print…")
+        onStatus(AppStrings.get(R.string.cl_status_starting_print))
         val params = buildCc1StartPrintParams(gcode.name, slots, bedLeveling)
         var res = LanPrintMonitorCC1.oneShotCommandDetailed(
             printer.ip, printer.serial, LanPrintMonitorCC1.CMD_START_PRINT, params,
@@ -245,7 +247,7 @@ class LanPrintManager {
      */
     private fun uploadCc1(ip: String, ports: List<Int>, gcode: File, onStatus: (String) -> Unit): CloudResult<Unit> {
         val total = gcode.length()
-        if (total <= 0) return CloudResult.Err("Sliced file is empty")
+        if (total <= 0) return CloudResult.Err(AppStrings.get(R.string.cl_sliced_gcode_empty))
         val md5 = MessageDigest.getInstance("MD5").let { d ->
             gcode.inputStream().use { input ->
                 val buf = ByteArray(1024 * 1024)
@@ -287,7 +289,7 @@ class LanPrintManager {
                     cc1Http.newCall(request).execute().use { resp ->
                         val text = resp.body?.string().orEmpty()
                         if (!resp.isSuccessful || !text.contains("000000")) {
-                            return CloudResult.Err("CC1 upload failed (HTTP ${resp.code}): ${text.take(120)}")
+                            return CloudResult.Err(AppStrings.get(R.string.lan_err_upload_http, "CC1", resp.code, text.take(120)))
                         }
                     }
                 } catch (e: java.net.ConnectException) {
@@ -298,12 +300,12 @@ class LanPrintManager {
                         portIndex++
                         continue
                     }
-                    return CloudResult.Err("CC1 upload failed: ${e.message}")
+                    return CloudResult.Err(AppStrings.get(R.string.lan_err_upload_failed_detail, "CC1", e.message))
                 } catch (e: Exception) {
-                    return CloudResult.Err("CC1 upload failed: ${e.message}")
+                    return CloudResult.Err(AppStrings.get(R.string.lan_err_upload_failed_detail, "CC1", e.message))
                 }
                 offset += len
-                onStatus("Uploading G-code… ${(offset * 100 / total).toInt()}%")
+                onStatus(AppStrings.get(R.string.lan_status_uploading_percent, (offset * 100 / total).toInt()))
             }
         }
         return CloudResult.Ok(Unit)
@@ -348,7 +350,7 @@ class LanPrintManager {
         onStatus: (String) -> Unit,
     ): CloudResult<Unit> {
         val total = gcode.length()
-        if (total <= 0) return CloudResult.Err("Sliced file is empty")
+        if (total <= 0) return CloudResult.Err(AppStrings.get(R.string.cl_sliced_gcode_empty))
         val port = if (printer.port in 1..65535) printer.port else PrinterProtocol.MOONRAKER.defaultPort
         val hostPart = if (port == 80) printer.ip else "${printer.ip}:$port"
         val base = "http://$hostPart"
@@ -356,7 +358,7 @@ class LanPrintManager {
         val trimmedKey = apiKey.trim()
         val isU1 = printer.model.contains("Snapmaker U1", ignoreCase = true)
 
-        onStatus("Uploading G-code to ${printer.name.ifBlank { printer.ip }}…")
+        onStatus(AppStrings.get(R.string.lan_status_uploading_to, printer.name.ifBlank { printer.ip }))
         val startedAt = System.currentTimeMillis()
         EventNotifier.trackEvent(
             "print_upload_started",
@@ -376,9 +378,9 @@ class LanPrintManager {
                 gcode.name,
                 ProgressFileRequestBody(gcode, "application/octet-stream".toMediaType()) { sent ->
                     if (sent >= total) {
-                        onStatus("Upload complete — waiting for the printer to process the file…")
+                        onStatus(AppStrings.get(R.string.lan_status_upload_complete))
                     } else {
-                        onStatus("Uploading G-code… ${(sent * 100 / total).toInt()}%")
+                        onStatus(AppStrings.get(R.string.lan_status_uploading_percent, (sent * 100 / total).toInt()))
                     }
                 },
             )
@@ -404,7 +406,7 @@ class LanPrintManager {
                             "duration_ms" to (System.currentTimeMillis() - startedAt),
                         ),
                     )
-                    return CloudResult.Err("Moonraker upload failed (HTTP ${resp.code}): ${text.take(120)}")
+                    return CloudResult.Err(AppStrings.get(R.string.lan_err_upload_http, "Moonraker", resp.code, text.take(120)))
                 }
                 EventNotifier.trackEvent(
                     "print_upload_completed",
@@ -422,7 +424,7 @@ class LanPrintManager {
             }
 
             if (isU1) {
-                onStatus("Configuring Snapmaker U1 & starting print…")
+                onStatus(AppStrings.get(R.string.lan_status_configuring_u1))
                 val u1Lines = buildSnapmakerU1PrePrintGcode(slots, bedLeveling)
                 for (line in u1Lines) {
                     val gReq = Request.Builder()
@@ -448,7 +450,7 @@ class LanPrintManager {
                 moonrakerUploadHttp.newCall(startReq).execute().use { sResp ->
                     if (!sResp.isSuccessful) {
                         val errText = sResp.body?.string().orEmpty().take(120)
-                        return CloudResult.Err("Moonraker start print failed (HTTP ${sResp.code}): $errText")
+                        return CloudResult.Err(AppStrings.get(R.string.lan_err_moonraker_start_http, sResp.code, errText))
                     }
                 }
             }
@@ -463,7 +465,7 @@ class LanPrintManager {
                     "duration_ms" to (System.currentTimeMillis() - startedAt),
                 ),
             )
-            CloudResult.Err(friendlyLanError(printer.ip, e.message ?: "upload failed"))
+            CloudResult.Err(friendlyLanError(printer.ip, e.message ?: AppStrings.get(R.string.lan_err_upload_failed)))
         }
     }
 
@@ -485,7 +487,7 @@ class LanPrintManager {
             PrinterProtocol.CC1_SDCP, PrinterProtocol.CC2_MQTT -> {
                 val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
                 if (host.isBlank()) {
-                    CloudResult.Err("Enter a printer IP address or hostname")
+                    CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
                 } else {
                     val sn = serial.trim().ifBlank { host }
                     CloudResult.Ok(
@@ -515,11 +517,11 @@ class LanPrintManager {
     ): CloudResult<DiscoveredPrinter> =
         withContext(Dispatchers.IO) {
             val (host, explicitPort) = LanPrintMonitorMoonraker.parseHostAndPort(rawHost)
-            if (host.isBlank()) return@withContext CloudResult.Err("Enter a printer IP address or hostname")
+            if (host.isBlank()) return@withContext CloudResult.Err(AppStrings.get(R.string.lan_err_enter_host))
             val ports = if (explicitPort != null) listOf(explicitPort) else listOf(80, 7125)
             val trimmedKey = apiKey.trim()
             var authRequired = false
-            var lastErr = "No Moonraker or COSMOS printer answered at $host"
+            var lastErr = AppStrings.get(R.string.lan_err_no_moonraker_at, host)
 
             for (port in ports) {
                 val base = if (port == 80) "http://$host" else "http://$host:$port"
@@ -532,11 +534,11 @@ class LanPrintManager {
                     moonrakerProbeHttp.newCall(infoReq).execute().use { resp ->
                         if (resp.code == 401 || resp.code == 403) {
                             authRequired = true
-                            lastErr = "Moonraker at $host:$port requires an API key"
+                            lastErr = AppStrings.get(R.string.lan_err_moonraker_api_key, host, port)
                             return@use
                         }
                         if (!resp.isSuccessful) {
-                            lastErr = "HTTP ${resp.code} from $host:$port"
+                            lastErr = AppStrings.get(R.string.lan_err_http_from, resp.code, host, port)
                             return@use
                         }
                         val body = resp.body?.string().orEmpty()
@@ -557,7 +559,7 @@ class LanPrintManager {
                         return@withContext CloudResult.Ok(discovered)
                     }
                 } catch (e: Exception) {
-                    lastErr = friendlyLanError(host, e.message ?: "connection failed")
+                    lastErr = friendlyLanError(host, e.message ?: AppStrings.get(R.string.lan_err_connection_failed))
                 }
             }
             if (authRequired) {
@@ -895,9 +897,9 @@ class LanPrintManager {
     // ---------------- CC2 upload ----------------
 
     private fun uploadCc2(ip: String, file: File, token: String): CloudResult<Unit> {
-        if (!file.exists()) return CloudResult.Err("Sliced file not found")
+        if (!file.exists()) return CloudResult.Err(AppStrings.get(R.string.cl_sliced_file_not_found))
         val total = file.length()
-        if (total <= 0) return CloudResult.Err("G-code file is empty")
+        if (total <= 0) return CloudResult.Err(AppStrings.get(R.string.cl_sliced_gcode_empty))
         val md5 = md5Hex(file)
 
         try {
@@ -935,13 +937,13 @@ class LanPrintManager {
                                 chunkError = null
                                 break
                             }
-                            chunkError = "Upload failed HTTP $code: ${body.take(200)}"
+                            chunkError = AppStrings.get(R.string.lan_err_upload_http_code, code, body.take(200))
                             if (code in 400..499) {
                                 // Client/validation error: retrying won't help.
                                 return CloudResult.Err(chunkError)
                             }
                         } catch (e: java.io.IOException) {
-                            chunkError = friendlyLanError(ip, e.message ?: "upload failed")
+                            chunkError = friendlyLanError(ip, e.message ?: AppStrings.get(R.string.lan_err_upload_failed))
                             Log.w(TAG, "CC2 chunk offset=$offset attempt=${attempt + 1} failed: ${e.message}")
                         }
                         if (attempt + 1 < UPLOAD_CHUNK_ATTEMPTS) {
@@ -957,7 +959,7 @@ class LanPrintManager {
             return CloudResult.Ok(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "CC2 upload failed", e)
-            return CloudResult.Err(friendlyLanError(ip, e.message ?: "upload failed"))
+            return CloudResult.Err(friendlyLanError(ip, e.message ?: AppStrings.get(R.string.lan_err_upload_failed)))
         }
     }
 
@@ -982,9 +984,9 @@ class LanPrintManager {
             if (res !is CloudResult.Err || !isTransientRegistrationSlotError(res.message) || attempt == retryDelaysMs.size) {
                 return res
             }
-            onStatus?.invoke("Waiting for a printer connection slot…")
+            onStatus?.invoke(AppStrings.get(R.string.lan_status_waiting_slot))
             delay(retryDelaysMs[attempt])
-            onStatus?.invoke("Starting print…")
+            onStatus?.invoke(AppStrings.get(R.string.cl_status_starting_print))
         }
         return CloudResult.Err(friendlyLanError(ip, "Printer registration failed: too many clients"))
     }
@@ -1043,7 +1045,7 @@ class LanPrintManager {
                 val reg = try { JSONObject(regMsg) } catch (_: Exception) { null }
                 val err = reg?.optString("error", "") ?: ""
                 if (err.isNotEmpty() && err != "ok") {
-                    return CloudResult.Err(friendlyLanError(ip, "Printer registration failed: $err"))
+                    return CloudResult.Err(friendlyLanError(ip, AppStrings.get(R.string.lan_err_registration_failed, err)))
                 }
             }
 
@@ -1072,13 +1074,13 @@ class LanPrintManager {
                 if (json.optInt("id", -1) != requestIdNum) continue
                 val code = json.optJSONObject("result")?.optInt("error_code", -1) ?: -1
                 return if (code == 0) CloudResult.Ok(Unit)
-                else CloudResult.Err("Printer rejected start (error $code)")
+                else CloudResult.Err(AppStrings.get(R.string.lan_err_rejected_start, code))
             }
-            return CloudResult.Err("Printer did not respond")
+            return CloudResult.Err(AppStrings.get(R.string.lan_err_no_response))
         } catch (e: Exception) {
             Log.e(TAG, "LAN start print failed", e)
             if (isMqttAuthFailure(e)) return CloudResult.Err(ACCESS_CODE_REJECTED_MESSAGE)
-            return CloudResult.Err(friendlyLanError(ip, e.message ?: "LAN print failed"))
+            return CloudResult.Err(friendlyLanError(ip, e.message ?: AppStrings.get(R.string.lan_err_lan_print_failed)))
         } finally {
             try { client?.disconnect() } catch (_: Exception) {}
         }
@@ -1131,7 +1133,9 @@ class LanPrintManager {
             val lower = raw.lowercase()
             return lower.contains("too many clients") ||
                 lower.contains("already registered") ||
-                lower.contains("max lan connections")
+                lower.contains("max lan connections") ||
+                // friendlyLanError() output is localized; recognize it in every language.
+                raw == AppStrings.get(R.string.lan_err_max_connections)
         }
 
         internal fun parseLanFilamentMessage(payload: String): FilamentInfo? {
@@ -1255,18 +1259,18 @@ class LanPrintManager {
             val lower = raw.lowercase()
             return when {
                 lower.contains("too many clients") ->
-                    "Printer reached its max LAN connections (too many clients). Close ElegooSlicer or Matrix on other devices, or restart the printer."
+                    AppStrings.get(R.string.lan_err_max_connections)
                 lower.contains("failed to connect") || lower.contains("timed out") || lower.contains("econnrefused") ->
-                    "Couldn't reach printer on Wi-Fi ($ip). Check that your phone and printer are on the same network."
+                    AppStrings.get(R.string.lan_err_unreachable_wifi, ip)
                 else -> raw
             }
         }
         const val DEFAULT_MQTT_USER = "elegoo"
         const val CHUNK_SIZE = 1024 * 1024
 
-        /** User-facing error when the printer rejects the access code (HTTP 401 / MQTT auth). */
-        const val ACCESS_CODE_REJECTED_MESSAGE =
-            "The printer rejected the access code. Enter the code shown on its screen."
+        /** User-facing (localized) error when the printer rejects the access code (HTTP 401 / MQTT auth). */
+        val ACCESS_CODE_REJECTED_MESSAGE: String
+            get() = AppStrings.get(R.string.lan_err_access_code_rejected)
 
         fun isAccessCodeRejection(message: String): Boolean =
             message.startsWith(ACCESS_CODE_REJECTED_MESSAGE)

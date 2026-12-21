@@ -95,7 +95,7 @@ internal fun TextEngraveToolPanel(
                 modifier = Modifier.size(15.dp),
             )
             Text(
-                text = if (active == null) "Tap model to place text" else "Tap any face to reposition",
+                text = stringResource(if (active == null) R.string.ui_tap_model_to_place_text else R.string.ui_tap_any_face_to_reposition),
                 color = Color.White.copy(alpha = 0.78f),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -162,7 +162,7 @@ internal fun TextEngraveToolPanel(
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                     ) {
                         Text(
-                            text = stamp.text.ifBlank { "Text ${idx + 1}" },
+                            text = stamp.text.ifBlank { stringResource(R.string.ui_text_n, idx + 1) },
                             color = if (isSel) Color(0xFF1A1C20) else Color.White,
                             fontSize = 11.sp,
                             fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
@@ -368,16 +368,16 @@ internal fun TextEngraveToolPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                NudgeMiniButton(Icons.AutoMirrored.Filled.ArrowBack, "Nudge left") {
+                NudgeMiniButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_nudge_left)) {
                     onUpdateStamp(active.id) { it.copy(shiftU = it.shiftU - 1f) }
                 }
-                NudgeMiniButton(Icons.Filled.ArrowUpward, "Nudge up") {
+                NudgeMiniButton(Icons.Filled.ArrowUpward, stringResource(R.string.ui_nudge_up)) {
                     onUpdateStamp(active.id) { it.copy(shiftV = it.shiftV + 1f) }
                 }
-                NudgeMiniButton(Icons.Filled.ArrowDownward, "Nudge down") {
+                NudgeMiniButton(Icons.Filled.ArrowDownward, stringResource(R.string.ui_nudge_down)) {
                     onUpdateStamp(active.id) { it.copy(shiftV = it.shiftV - 1f) }
                 }
-                NudgeMiniButton(Icons.AutoMirrored.Filled.ArrowForward, "Nudge right") {
+                NudgeMiniButton(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.ui_nudge_right)) {
                     onUpdateStamp(active.id) { it.copy(shiftU = it.shiftU + 1f) }
                 }
             }

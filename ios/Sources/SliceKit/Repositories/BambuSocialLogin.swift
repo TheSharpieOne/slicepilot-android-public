@@ -124,11 +124,11 @@ public enum BambuSocialLogin {
     public static func exchangeTicket(_ ticket: String) async throws -> BambuSocialSession {
         let clean = ticket.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else {
-            throw ModelBrowserError.message("Bambu sign-in returned an empty ticket.")
+            throw ModelBrowserError.message(String(localized: "Bambu sign-in returned an empty ticket."))
         }
         let encoded = ModelBrowserHTTP.urlEncode(clean)
         guard let url = URL(string: "\(ticketAPIPrefix)\(encoded)") else {
-            throw ModelBrowserError.message("Invalid Bambu ticket URL.")
+            throw ModelBrowserError.message(String(localized: "Invalid Bambu ticket URL."))
         }
 
         var req = URLRequest(url: url, timeoutInterval: 20)
@@ -142,13 +142,13 @@ public enum BambuSocialLogin {
 
         let data = try await sendWithTransientRetry(req)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ModelBrowserError.message("Bambu sign-in returned an unexpected response.")
+            throw ModelBrowserError.message(String(localized: "Bambu sign-in returned an unexpected response."))
         }
         let access = ModelBrowserHTTP.stringValue(json["accessToken"]) ?? ""
         guard !access.isEmpty else {
             let err = ModelBrowserHTTP.stringValue(json["error"])
                 ?? ModelBrowserHTTP.stringValue(json["message"])
-                ?? "Bambu sign-in could not complete. Please try again."
+                ?? String(localized: "Bambu sign-in could not complete. Please try again.")
             throw ModelBrowserError.message(err)
         }
         let refresh = ModelBrowserHTTP.stringValue(json["refreshToken"]) ?? ""
@@ -179,7 +179,7 @@ public enum BambuSocialLogin {
                 throw error
             }
         }
-        throw lastError ?? ModelBrowserError.message("No network connection. Please try again.")
+        throw lastError ?? ModelBrowserError.message(String(localized: "No network connection. Please try again."))
     }
 
     private static func isTransientNetworkError(_ error: URLError) -> Bool {
@@ -313,13 +313,16 @@ public final class BambuLoopbackServer: @unchecked Sendable {
 
         let status: String = if case .error = parsed { "error" } else { "ok" }
         let location = "\(appReturnURL)?status=\(status)"
+        let pageTitle = String(localized: "Returning to SlicePilot")
+        let pageHeading = String(localized: "Sign-in complete")
+        let pageLink = String(localized: "Return to SlicePilot")
         let html =
             "<!doctype html><html><head><meta charset=\"utf-8\">"
             + "<meta http-equiv=\"refresh\" content=\"0;url=\(location)\">"
-            + "<title>Returning to SlicePilot</title></head>"
+            + "<title>\(pageTitle)</title></head>"
             + "<body style=\"font-family:-apple-system,sans-serif;padding:24px;text-align:center\">"
-            + "<h3>Sign-in complete</h3>"
-            + "<p><a href=\"\(location)\">Return to SlicePilot</a></p>"
+            + "<h3>\(pageHeading)</h3>"
+            + "<p><a href=\"\(location)\">\(pageLink)</a></p>"
             + "<script>window.location.replace(\"\(location)\");</script>"
             + "</body></html>"
         let bodyData = Data(html.utf8)
@@ -385,6 +388,6 @@ public final class BambuLoopbackServer: @unchecked Sendable {
             }
             Darwin.close(fd)
         }
-        throw ModelBrowserError.message("Couldn't start local sign-in callback listener.")
+        throw ModelBrowserError.message(String(localized: "Couldn't start local sign-in callback listener."))
     }
 }

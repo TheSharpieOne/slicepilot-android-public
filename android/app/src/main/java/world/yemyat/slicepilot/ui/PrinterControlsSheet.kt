@@ -113,30 +113,31 @@ fun PrinterControlsSheet(
                 // pause, and the hero shows the same buttons in the same situation.
                 if (current.printing) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BrandSectionLabel("Print job")
+                        BrandSectionLabel(stringResource(R.string.ps_print_job))
                         PrinterJobActions(vm = vm, status = current)
                     }
                 }
 
                 if (current.live) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BrandSectionLabel("Case light")
+                        BrandSectionLabel(stringResource(R.string.ps_case_light))
                         CaseLightToggle(vm = vm, on = current.lightOn == true)
                     }
                 }
 
                 if (current.printing) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BrandSectionLabel("Print speed")
+                        BrandSectionLabel(stringResource(R.string.print_speed))
                         PrintSpeedControls(vm = vm, status = current)
                     }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BrandSectionLabel("Temperature targets")
+                    BrandSectionLabel(stringResource(R.string.ps_temperature_targets))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TargetPicker(
                             label = stringResource(R.string.nozzle),
+                            dialogTitle = stringResource(R.string.nozzle_temperature),
                             currentTemp = current.nozzleTarget?.toInt() ?: -1,
                             presets = listOf(0, 180, 200, 220, 240, 260),
                             maxTemp = LIVE_NOZZLE_TEMP_MAX,
@@ -146,6 +147,7 @@ fun PrinterControlsSheet(
                         )
                         TargetPicker(
                             label = stringResource(R.string.bed),
+                            dialogTitle = stringResource(R.string.bed_temperature),
                             currentTemp = current.bedTarget?.toInt() ?: -1,
                             presets = listOf(0, 45, 60, 80, 100),
                             maxTemp = BED_TEMP_MAX,
@@ -157,13 +159,13 @@ fun PrinterControlsSheet(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BrandSectionLabel("Fans")
+                    BrandSectionLabel(stringResource(R.string.ps_fans))
                     FanControls(vm = vm, status = current, printing = current.printing)
                 }
 
                 if (current.live && (vm.supportsStandaloneBedLeveling() || current.isLeveling)) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BrandSectionLabel("Calibration")
+                        BrandSectionLabel(stringResource(R.string.ps_calibration))
                         StandaloneBedLevelControl(
                             vm = vm,
                             status = current,
@@ -210,7 +212,7 @@ private fun StandaloneBedLevelControl(
     if (canTrigger) {
         val busy = status.printing || status.isLeveling
         BrandButton(
-            text = if (status.isLeveling) "Leveling bed…" else "Level bed",
+            text = if (status.isLeveling) stringResource(R.string.ui_leveling_bed) else stringResource(R.string.level_bed),
             onClick = { confirmLevel = true },
             enabled = !busy,
             role = ButtonRole.Secondary,
@@ -300,11 +302,11 @@ fun PrinterJobActions(
             status.state == PrintJobState.STOPPING
     val pauseLabel =
         when (status.state) {
-            PrintJobState.PAUSING -> "Pausing…"
-            PrintJobState.RESUMING -> "Resuming…"
-            else -> if (paused) "Resume" else "Pause"
+            PrintJobState.PAUSING -> stringResource(R.string.ui_pausing)
+            PrintJobState.RESUMING -> stringResource(R.string.ui_resuming)
+            else -> if (paused) stringResource(R.string.resume) else stringResource(R.string.pause)
         }
-    val stopLabel = if (status.state == PrintJobState.STOPPING) "Stopping…" else "Stop"
+    val stopLabel = if (status.state == PrintJobState.STOPPING) stringResource(R.string.ui_stopping) else stringResource(R.string.stop)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BrandButton(
@@ -337,7 +339,7 @@ fun PrinterJobActions(
         if (status.canExcludeObjects) {
             val activeCount = status.objects.count { it.name !in status.excludedObjects }
             BrandButton(
-                text = "Skip a part ($activeCount/${status.objects.size})",
+                text = stringResource(R.string.ui_skip_a_part_count, activeCount, status.objects.size),
                 onClick = { skipSheetOpen = true },
                 modifier = Modifier.fillMaxWidth(),
                 role = ButtonRole.Secondary,
@@ -373,7 +375,7 @@ private fun CaseLightToggle(
                 tint = if (on) LanternGold else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                if (on) "On" else "Off",
+                if (on) stringResource(R.string.ui_on) else stringResource(R.string.ui_off),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -386,6 +388,7 @@ private fun CaseLightToggle(
 @Composable
 private fun TargetPicker(
     label: String,
+    dialogTitle: String,
     currentTemp: Int,
     presets: List<Int>,
     maxTemp: Int,
@@ -418,7 +421,7 @@ private fun TargetPicker(
                         letterSpacing = 0.6.sp,
                     )
                     Text(
-                        if (currentTemp <= 0) "Off" else "$currentTemp °C",
+                        if (currentTemp <= 0) stringResource(R.string.ui_off) else "$currentTemp °C",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -434,7 +437,7 @@ private fun TargetPicker(
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 presets.forEach { t ->
                     DropdownMenuItem(
-                        text = { Text(if (t == 0) "Off" else "$t °C") },
+                        text = { Text(if (t == 0) stringResource(R.string.ui_off) else "$t °C") },
                         onClick = {
                             expanded = false
                             onPick(t)
@@ -454,7 +457,7 @@ private fun TargetPicker(
     }
     if (customOpen) {
         CustomTemperatureDialog(
-            title = "$label temperature",
+            title = dialogTitle,
             initialTemp = if (currentTemp > 0) currentTemp else defaultCustomTemp,
             minTemp = 0,
             maxTemp = maxTemp,
@@ -494,9 +497,9 @@ internal fun PrintSpeedControls(
             Text(
                 text =
                     if (isCustom) {
-                        "Speed · $currentPct% (Custom)"
+                        stringResource(R.string.ps_speed_custom, currentPct)
                     } else {
-                        "Speed · ${presets[activeMode].first} ($currentPct%)"
+                        stringResource(R.string.ps_speed_preset, presets[activeMode].first, currentPct)
                     },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -626,7 +629,7 @@ internal fun CustomSpeedDialog(
                     }
                 }
                 Text(
-                    text = "Range: $minPercent–$maxPercent%",
+                    text = stringResource(R.string.ps_range_percent, minPercent, maxPercent),
                     fontSize = 12.sp,
                     color =
                         if (text.isNotEmpty() && !valid) {
@@ -712,9 +715,9 @@ internal fun CustomTemperatureDialog(
                 Text(
                     text =
                         if (allowOff && minTemp == 0) {
-                            "Range: $minTemp–$maxTemp °C (0 = Off)"
+                            stringResource(R.string.ps_range_temp_off, minTemp, maxTemp)
                         } else {
-                            "Range: $minTemp–$maxTemp °C"
+                            stringResource(R.string.ps_range_temp, minTemp, maxTemp)
                         },
                     fontSize = 12.sp,
                     color =
@@ -772,7 +775,7 @@ private fun FanControls(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    "Model ${status.partFanSpeed.pct()} · Aux ${status.auxFanSpeed.pct()}",
+                    stringResource(R.string.ps_fan_model_aux, status.partFanSpeed.pct(), status.auxFanSpeed.pct()),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )

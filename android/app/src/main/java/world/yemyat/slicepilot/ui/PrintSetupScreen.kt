@@ -97,6 +97,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import world.yemyat.slicepilot.R
 
@@ -341,13 +342,13 @@ fun PrintSetupScreen(vm: AppViewModel) {
     // bottom. It is pinned now, and it explains itself.
     val blockReason: String? =
         when {
-            model == null -> "Pick a model to slice"
-            modelError != null -> "That file couldn't be opened"
-            mesh == null && modelLoading -> "Still reading the model\u2026"
-            printer == null && !profileOnly -> "Pick the printer to send this to"
-            !multiColourActive && material == null -> "Pick the material to print with"
-            parts.size > 1 && skipped.size >= parts.size -> "Select at least one part to print"
-            !fits -> "Model is larger than the build volume"
+            model == null -> stringResource(R.string.ps_block_pick_model)
+            modelError != null -> stringResource(R.string.ps_block_file_unreadable)
+            mesh == null && modelLoading -> stringResource(R.string.ps_block_still_reading)
+            printer == null && !profileOnly -> stringResource(R.string.ps_block_pick_printer)
+            !multiColourActive && material == null -> stringResource(R.string.ps_block_pick_material)
+            parts.size > 1 && skipped.size >= parts.size -> stringResource(R.string.ps_block_select_part)
+            !fits -> stringResource(R.string.model_is_larger_than_the_build_volume)
             else -> null
         }
 
@@ -363,7 +364,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            model ?: "No model",
+                            model ?: stringResource(R.string.ps_no_model),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -371,8 +372,16 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         Text(
                             (
                                 printer?.let {
-                                    "${it.name} \u00b7 ${it.model}${if (it.isLocal) " (Local)" else ""}"
-                                } ?: if (profileOnly) "${config.printer?.substringBefore(" 0.")} \u00b7 not connected" else "No printer selected"
+                                    if (it.isLocal) {
+                                        stringResource(R.string.ps_printer_name_model_local, it.name, it.model)
+                                    } else {
+                                        "${it.name} \u00b7 ${it.model}"
+                                    }
+                                } ?: if (profileOnly) {
+                                    stringResource(R.string.ps_profile_not_connected, config.printer?.substringBefore(" 0.").toString())
+                                } else {
+                                    stringResource(R.string.vm_no_printer_selected)
+                                }
                             ) + " \u00b7 $selectedNozzle mm",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -411,13 +420,13 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 val loadErr = modelError
                 if (model == null) {
                     Text(
-                        "No file selected yet \u2014 pick one from Home or the Files tab.",
+                        stringResource(R.string.no_file_selected_yet_pick_one_from_home_or_the_f),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else if (loadErr != null) {
                     Text(
-                        "That file couldn't be opened \u00b7 ${loadErr.code} ${loadErr.message}",
+                        stringResource(R.string.ps_file_unreadable_detail, "${loadErr.code} ${loadErr.message}"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -442,7 +451,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                                 strokeWidth = 2.dp,
                             )
                             Text(
-                                progress?.let { "Reading model\u2026 $it%" } ?: "Reading model\u2026",
+                                progress?.let { stringResource(R.string.ps_reading_model_pct, it) } ?: stringResource(R.string.ps_reading_model),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -472,9 +481,16 @@ fun PrintSetupScreen(vm: AppViewModel) {
                     WarningBanner(
                         title = stringResource(R.string.model_is_larger_than_the_build_volume),
                         detail =
-                            "Model ${box[0].safeRoundToInt()}\u00d7${box[1].safeRoundToInt()}\u00d7${box[2].safeRoundToInt()} mm \u00b7 " +
-                                "Max ${volume.first.toInt()}\u00d7${volume.second.toInt()}\u00d7${volume.third.toInt()} mm",
-                        actionLabel = "Fit to plate",
+                            stringResource(
+                                R.string.ps_model_vs_max_size,
+                                box[0].safeRoundToInt(),
+                                box[1].safeRoundToInt(),
+                                box[2].safeRoundToInt(),
+                                volume.first.toInt(),
+                                volume.second.toInt(),
+                                volume.third.toInt(),
+                            ),
+                        actionLabel = stringResource(R.string.fit_to_plate),
                         onAction = { vm.fitModelToPlate(volume.first, volume.second, volume.third) },
                     )
                 }
@@ -519,18 +535,19 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 val isMultiColourModel = modelFilamentInfo?.isMultiColour == true
                 if (isMultiColourModel && amsCapable) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        BrandSectionLabel("Colour mode")
+                        BrandSectionLabel(stringResource(R.string.ps_colour_mode))
                         SegmentedControl(
-                            options = listOf("Multi-colour (AMS)", "Single colour"),
+                            options = listOf(stringResource(R.string.ps_multi_colour_ams), stringResource(R.string.ps_single_colour)),
                             selectedIndex = if (multiColourEnabled) 0 else 1,
                             onSelect = { vm.setMultiColourEnabled(it == 0) },
                         )
                     }
                 } else if (isMultiColourModel && !amsCapable) {
                     WarningBanner(
-                        "Single-colour printer",
-                        "This 3MF uses ${modelFilamentInfo?.usedFilaments?.size ?: 2} colours, " +
-                            "but this printer has no AMS/Canvas \u2014 it will slice in one colour.",
+                        stringResource(R.string.ps_single_colour_printer),
+                        (modelFilamentInfo?.usedFilaments?.size ?: 2).let { n ->
+                            pluralStringResource(R.plurals.ps_single_colour_printer_detail, n, n)
+                        },
                     )
                 }
 
@@ -595,18 +612,18 @@ fun PrintSetupScreen(vm: AppViewModel) {
                     // per tray; only pick a bare slot manually when an Elegoo LAN printer reported nothing.
                     if (printer?.isLocal == true && !isMoonrakerPrinter && vm.lanSpools().isEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            BrandSectionLabel("Printer spool")
+                            BrandSectionLabel(stringResource(R.string.printer_spool))
                             Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                                 (0..3).forEach { trayId ->
                                     FilterChip(
                                         selected = (config.filamentTrayId ?: 0) == trayId,
                                         onClick = { vm.setPrintSlot(0, trayId) },
-                                        label = { Text("Slot ${trayId + 1}", maxLines = 1) },
+                                        label = { Text(stringResource(R.string.ps_slot_n, trayId + 1), maxLines = 1) },
                                     )
                                 }
                             }
                             Text(
-                                "The printer didn't report its loaded filament \u2014 pick the slot it should load from.",
+                                stringResource(R.string.the_printer_didn_t_report_its_loaded_filament_pi),
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -624,20 +641,27 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 }
 
                 val plates = listOf("Textured", "Smooth")
+                val plateLabels = listOf(stringResource(R.string.ps_plate_textured), stringResource(R.string.ps_plate_smooth))
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    BrandSectionLabel("Build plate")
+                    BrandSectionLabel(stringResource(R.string.build_plate))
                     SegmentedControl(
-                        options = plates,
+                        options = plateLabels,
                         selectedIndex = plates.indexOf(plate).coerceAtLeast(0),
                         onSelect = { vm.setSetupPlate(plates[it]) },
                     )
                 }
 
                 val qualities = listOf("Draft", "Standard", "Quality")
+                val qualityLabels =
+                    listOf(
+                        stringResource(R.string.ps_quality_draft),
+                        stringResource(R.string.ps_quality_standard),
+                        stringResource(R.string.ps_quality_fine),
+                    )
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    BrandSectionLabel("Quality")
+                    BrandSectionLabel(stringResource(R.string.quality))
                     SegmentedControl(
-                        options = qualities,
+                        options = qualityLabels,
                         selectedIndex = qualities.indexOf(quality).coerceAtLeast(0),
                         onSelect = { vm.setSetupQuality(qualities[it]) },
                     )
@@ -671,10 +695,14 @@ fun PrintSetupScreen(vm: AppViewModel) {
             title = stringResource(R.string.supports),
             subtitle =
                 if (config.supportEnabled) {
-                    "On · ${config.supportStyle.replaceFirstChar { it.uppercaseChar() }}" +
-                        if (config.supportOnPlateOnly) " · plate only" else ""
+                    val style = config.supportStyle.replaceFirstChar { it.uppercaseChar() }
+                    if (config.supportOnPlateOnly) {
+                        stringResource(R.string.ps_supports_on_plate_only, style)
+                    } else {
+                        stringResource(R.string.ps_supports_on, style)
+                    }
                 } else {
-                    "Off · enable for overhangs"
+                    stringResource(R.string.ps_supports_off)
                 },
             checked = config.supportEnabled,
             onCheckedChange = { vm.setSupportEnabled(it) },
@@ -688,9 +716,9 @@ fun PrintSetupScreen(vm: AppViewModel) {
                 title = stringResource(R.string.bed_leveling),
                 subtitle =
                     if (bedLeveling) {
-                        "On · probes the bed before printing (~3 min)"
+                        stringResource(R.string.ps_bed_leveling_on)
                     } else {
-                        "Off · uses the printer's saved bed mesh"
+                        stringResource(R.string.ps_bed_leveling_off)
                     },
                 checked = bedLeveling,
                 onCheckedChange = { vm.setBedLeveling(it) },
@@ -746,7 +774,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            "Prime tower (~${Math.round(fit.towerW)}×${Math.round(fit.towerD)} mm) may not fit next to this model. Scale or move it, or turn off the prime tower.",
+                            stringResource(R.string.ps_prime_tower_no_room, Math.round(fit.towerW), Math.round(fit.towerD)),
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             color = Color(0xFF4E342E),
@@ -767,7 +795,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        "Model will auto-shift ~${Math.round(shiftMm)} mm to fit the prime tower.",
+                        stringResource(R.string.ps_prime_tower_will_shift, Math.round(shiftMm)),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -811,7 +839,7 @@ fun PrintSetupScreen(vm: AppViewModel) {
                         // The flow's exit, not just a navigation: leaving asks about the model
                         // (see AppViewModel.leavePrintSetup) instead of leaving it stranded on Home.
                         IconButton(onClick = { vm.leavePrintSetup() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                         }
                     },
                 )
@@ -1009,7 +1037,7 @@ private fun QuickTransformStrip(
     val scheme = MaterialTheme.colorScheme
     val scaleBadge: String? =
         if (pose.isScaled) {
-            if (pose.isUniformScale) "${(pose.uniformScale * 100f).safeRoundToInt(100)}%" else "Custom"
+            if (pose.isUniformScale) "${(pose.uniformScale * 100f).safeRoundToInt(100)}%" else stringResource(R.string.custom)
         } else {
             null
         }
@@ -1031,14 +1059,14 @@ private fun QuickTransformStrip(
             QuickToolItem(
                 tool = FullscreenTool.TEXT,
                 icon = Icons.Filled.TextFields,
-                label = if (textStampCount > 0) "Text \u00b7 $textStampCount" else "Text",
+                label = if (textStampCount > 0) stringResource(R.string.ps_tool_text_count, textStampCount) else stringResource(R.string.ps_tool_text),
                 active = textStampCount > 0,
                 badge = if (showTextProBadge && textStampCount == 0) "PRO" else null,
             ),
             QuickToolItem(
                 tool = FullscreenTool.SCALE,
                 icon = Icons.Filled.AspectRatio,
-                label = if (scaleBadge != null) "Scale \u00b7 $scaleBadge" else "Scale",
+                label = if (scaleBadge != null) stringResource(R.string.ps_tool_scale_value, scaleBadge) else stringResource(R.string.scale),
                 active = scaleBadge != null,
             ),
             QuickToolItem(
@@ -1199,9 +1227,9 @@ private fun InlinePlatePickerStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BrandSectionLabel("Model plates")
+            BrandSectionLabel(stringResource(R.string.ps_model_plates))
             Text(
-                "· ${plates.size} plates",
+                pluralStringResource(R.plurals.ps_plates_count_suffix, plates.size, plates.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -1259,7 +1287,8 @@ private fun InlinePartsStrip(
     val scheme = MaterialTheme.colorScheme
     val printingCount = names.indices.count { it !in skipped }
     val selectedPrinted = selectedIndex !in skipped
-    val selectedName = names.getOrElse(selectedIndex) { "Part ${selectedIndex + 1}" }
+    val partFallbackName = stringResource(R.string.ps_part_n, selectedIndex + 1)
+    val selectedName = names.getOrElse(selectedIndex) { partFallbackName }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         HorizontalDivider(color = LanternGold.copy(alpha = 0.18f))
@@ -1269,9 +1298,9 @@ private fun InlinePartsStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BrandSectionLabel("Parts")
+            BrandSectionLabel(stringResource(R.string.parts))
             Text(
-                "· $printingCount of ${names.size}",
+                stringResource(R.string.ps_count_of_total, printingCount, names.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -1384,7 +1413,7 @@ private fun InlinePartsStrip(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        if (selectedPrinted) "Included on plate" else "Skipped",
+                        if (selectedPrinted) stringResource(R.string.ps_included_on_plate) else stringResource(R.string.skipped),
                         fontSize = 11.sp,
                         color = if (selectedPrinted) scheme.onSurfaceVariant else scheme.error,
                     )
@@ -1409,7 +1438,7 @@ private fun InlinePartsStrip(
                         tint = if (selectedPrinted) scheme.onSurface else scheme.onErrorContainer,
                     )
                     Text(
-                        if (selectedPrinted) "Skip" else "Include",
+                        if (selectedPrinted) stringResource(R.string.skip) else stringResource(R.string.ps_include),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (selectedPrinted) scheme.onSurface else scheme.onErrorContainer,
@@ -1484,7 +1513,7 @@ private fun PartsSheet(
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.parts), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "$printing of ${parts.size} will print",
+                        stringResource(R.string.ps_parts_will_print, printing, parts.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -1607,10 +1636,10 @@ private fun AmsFilamentMapSection(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BrandSectionLabel("AMS filament map")
+            BrandSectionLabel(stringResource(R.string.ps_ams_filament_map))
             Spacer(Modifier.width(6.dp))
             Text(
-                "\u00b7 ${visibleRows.size} colours",
+                pluralStringResource(R.plurals.ps_colours_count_suffix, visibleRows.size, visibleRows.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -1627,8 +1656,7 @@ private fun AmsFilamentMapSection(
 
         if (visibleRows.size > slots.size) {
             Text(
-                "This model uses ${visibleRows.size} colours, while ${slots.size} AMS slots are available \u2014 " +
-                    "extra colours share a slot.",
+                pluralStringResource(R.plurals.ps_more_colours_than_slots, visibleRows.size, visibleRows.size, slots.size),
                 fontSize = 12.sp,
                 color = scheme.onSurfaceVariant,
             )
@@ -1640,11 +1668,12 @@ private fun AmsFilamentMapSection(
             val spoolDot = filamentColor(assignment.spoolColorHex) ?: modelDot
             val slotTag = MultiColourMapping.formatSlotTag(assignment.slot, multiCanvas)
             val tray = trayBySlot[assignment.slot]
+            val spoolWord = stringResource(R.string.ps_spool)
             val slotSummary =
                 if (tray != null) {
-                    "$slotTag \u00b7 ${tray.type.ifBlank { tray.name.ifBlank { "Spool" } }}"
+                    "$slotTag \u00b7 ${tray.type.ifBlank { tray.name.ifBlank { spoolWord } }}"
                 } else {
-                    "Slot ${assignment.slot.trayId + 1} \u00b7 ${assignment.spoolType}"
+                    stringResource(R.string.ps_slot_n_type, assignment.slot.trayId + 1, assignment.spoolType)
                 }
 
             // A colour the plate being sliced does not use is still mappable, just faded.
@@ -1672,7 +1701,7 @@ private fun AmsFilamentMapSection(
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Colour ${assignment.modelIndex + 1}",
+                        stringResource(R.string.ps_colour_n, assignment.modelIndex + 1),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
@@ -1681,7 +1710,7 @@ private fun AmsFilamentMapSection(
                     )
                     Text(
                         when {
-                            !onThisPlate -> "${assignment.modelType} \u00b7 not on ${currentPlate?.first}"
+                            !onThisPlate -> stringResource(R.string.ps_not_on_plate, assignment.modelType, currentPlate?.first.toString())
                             usedOn.isNotEmpty() -> "${assignment.modelType} \u00b7 ${usedOn.joinToString(", ")}"
                             else -> assignment.modelType
                         },
@@ -1734,9 +1763,9 @@ private fun AmsFilamentMapSection(
                             val cDot = filamentColor(ct?.colorHex)
                             val label =
                                 if (ct != null) {
-                                    "$tag \u00b7 ${ct.type.ifBlank { ct.name.ifBlank { "Spool" } }}"
+                                    "$tag \u00b7 ${ct.type.ifBlank { ct.name.ifBlank { spoolWord } }}"
                                 } else {
-                                    "Slot ${candidate.trayId + 1}"
+                                    stringResource(R.string.ps_slot_n, candidate.trayId + 1)
                                 }
                             DropdownMenuItem(
                                 text = {
@@ -1782,7 +1811,11 @@ private fun AmsFilamentMapSection(
                 val options = remember(type) { profileOptionsFor(type) }
                 if (options.size > 1) {
                     DropdownRow(
-                        label = "${MultiColourMapping.formatSlotTag(FilamentSlot(tray.canvasId, tray.trayId), multiCanvas)} filament profile",
+                        label =
+                            stringResource(
+                                R.string.ps_slot_filament_profile,
+                                MultiColourMapping.formatSlotTag(FilamentSlot(tray.canvasId, tray.trayId), multiCanvas),
+                            ),
                         options = options.map { MenuOption(profileLabel(it), it) },
                         selected = preset,
                         onSelect = { onSelectProfile(tray, it) },
@@ -1793,7 +1826,7 @@ private fun AmsFilamentMapSection(
 
         if (isLocalWithoutTrays) {
             Text(
-                "The printer didn't report its loaded AMS spools \u2014 mapping to Slots 1\u20134 directly.",
+                stringResource(R.string.the_printer_didn_t_report_its_loaded_ams_spools),
                 fontSize = 12.sp,
                 color = scheme.onSurfaceVariant,
             )
@@ -1872,13 +1905,15 @@ fun extruderCountForProfile(
 private typealias Pose = world.yemyat.slicepilot.preview.ModelTransform
 private typealias Face = world.yemyat.slicepilot.preview.ModelTransform.Face
 
-private enum class FullscreenTool(val label: String) {
-    TEXT("Text"),
-    SCALE("Scale"),
-    ROTATE("Rotate"),
-    MIRROR("Mirror"),
-    MOVE("Move"),
-    FACE("Face"),
+private enum class FullscreenTool(
+    @androidx.annotation.StringRes val labelRes: Int,
+) {
+    TEXT(R.string.ps_tool_text),
+    SCALE(R.string.scale),
+    ROTATE(R.string.rotate),
+    MIRROR(R.string.mirror),
+    MOVE(R.string.move),
+    FACE(R.string.face),
 }
 
 @Composable
@@ -1945,6 +1980,7 @@ private fun PrintSetupFullscreen(
     var aspectLocked by remember(selected, partPose != null) { mutableStateOf(pose.isUniformScale) }
     var error by remember { mutableStateOf<String?>(null) }
     val step = 5f
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(error) {
         if (error != null) {
             delay(2200)
@@ -1997,15 +2033,15 @@ private fun PrintSetupFullscreen(
     fun applyToPart(next: Pose?) {
         val m = mesh ?: return
         val all = allPoses ?: return
-        val label = parts.getOrNull(selected)?.name ?: "Part ${selected + 1}"
+        val label = parts.getOrNull(selected)?.name ?: context.getString(R.string.ps_part_n, selected + 1)
         if (next == null) {
-            error = "$label can't be posed that way"
+            error = context.getString(R.string.ps_part_cant_pose, label)
             return
         }
         val updated = all.mapIndexed { i, current -> if (i == selected) next else current }
         val included = List(parts.size) { it !in skipped }
         if (!PartPlacement.fits(m, updated, included, volume.first, volume.second, volume.third)) {
-            error = "$label doesn't fit on the build plate in that pose"
+            error = context.getString(R.string.ps_part_doesnt_fit_pose, label)
             return
         }
         vm.setPartPose(selected, next)
@@ -2019,7 +2055,7 @@ private fun PrintSetupFullscreen(
         val current = all.getOrNull(selected) ?: return
         val label = part.name
         if (candidate == null) {
-            error = "$label can't be resized to that size"
+            error = context.getString(R.string.ps_part_cant_resize, label)
             return
         }
         val resolved =
@@ -2033,7 +2069,7 @@ private fun PrintSetupFullscreen(
                 plateZ = volume.third,
             )
         if (resolved == null) {
-            error = "$label doesn't fit on the build plate at that size"
+            error = context.getString(R.string.ps_part_doesnt_fit_size, label)
             return
         }
         val updated = all.mapIndexed { i, existing -> if (i == selected) resolved else existing }
@@ -2049,7 +2085,7 @@ private fun PrintSetupFullscreen(
                     nextD <= max(volume.second, curD) + 0.05f &&
                     nextH <= max(volume.third, curH) + 0.05f
             if (!shrinkingOk) {
-                error = "$label doesn't fit on the build plate at that size"
+                error = context.getString(R.string.ps_part_doesnt_fit_size, label)
                 return
             }
         }
@@ -2059,7 +2095,7 @@ private fun PrintSetupFullscreen(
     /** Ask the renderer for a whole-model pose and publish the one it accepted. */
     fun applyToModel(
         applied: Boolean,
-        failMessage: String = "That pose doesn't fit on the build plate",
+        failMessage: String = context.getString(R.string.ps_pose_doesnt_fit),
     ) {
         if (!applied) {
             error = failMessage
@@ -2087,7 +2123,7 @@ private fun PrintSetupFullscreen(
         } else {
             applyToModel(
                 controller.scaleModel(factor),
-                failMessage = "Model doesn't fit on the build plate at that size",
+                failMessage = context.getString(R.string.ps_model_doesnt_fit_size),
             )
         }
     }
@@ -2104,7 +2140,7 @@ private fun PrintSetupFullscreen(
                     wholePose.scaleY * ratio,
                     wholePose.scaleZ * ratio,
                 ),
-                failMessage = "Model doesn't fit on the build plate at that size",
+                failMessage = context.getString(R.string.ps_model_doesnt_fit_size),
             )
         }
     }
@@ -2130,7 +2166,7 @@ private fun PrintSetupFullscreen(
         } else {
             applyToModel(
                 controller.scaleModelToDimension(worldAxis, targetMm, uniform),
-                failMessage = "Model doesn't fit on the build plate at that size",
+                failMessage = context.getString(R.string.ps_model_doesnt_fit_size),
             )
         }
     }
@@ -2152,7 +2188,7 @@ private fun PrintSetupFullscreen(
         } else {
             applyToModel(
                 controller.fitModelToPlate(),
-                failMessage = "Couldn't fit model to build plate",
+                failMessage = context.getString(R.string.ps_couldnt_fit_model),
             )
         }
     }
@@ -2227,7 +2263,7 @@ private fun PrintSetupFullscreen(
                         ),
                     modifier = Modifier.size(44.dp),
                 ) {
-                    Icon(Icons.Filled.Close, "Close")
+                    Icon(Icons.Filled.Close, stringResource(R.string.close))
                 }
             }
 
@@ -2332,7 +2368,7 @@ private fun PrintSetupFullscreen(
                         ) {
                             Icon(
                                 if (activePrinted) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                contentDescription = if (activePrinted) "Skip part" else "Include part",
+                                contentDescription = if (activePrinted) stringResource(R.string.skip_part) else stringResource(R.string.ps_include_part),
                                 tint = if (activePrinted) Color.White else Color(0xFFFFB49E),
                                 modifier = Modifier.size(19.dp),
                             )
@@ -2379,7 +2415,7 @@ private fun PrintSetupFullscreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    tool.label,
+                                    stringResource(tool.labelRes),
                                     fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = if (active) Color(0xFF1A1C20) else Color.White.copy(alpha = 0.80f),
@@ -2564,13 +2600,13 @@ private fun PrintSetupFullscreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            MirrorChip("Mirror X", pose.mirrorX, Modifier.weight(1f)) {
+                            MirrorChip(stringResource(R.string.ps_mirror_axis, "X"), pose.mirrorX, Modifier.weight(1f)) {
                                 applyPose({ it.mirrored('x') }) { controller.toggleMirror('x') }
                             }
-                            MirrorChip("Mirror Y", pose.mirrorY, Modifier.weight(1f)) {
+                            MirrorChip(stringResource(R.string.ps_mirror_axis, "Y"), pose.mirrorY, Modifier.weight(1f)) {
                                 applyPose({ it.mirrored('y') }) { controller.toggleMirror('y') }
                             }
-                            MirrorChip("Mirror Z", pose.mirrorZ, Modifier.weight(1f)) {
+                            MirrorChip(stringResource(R.string.ps_mirror_axis, "Z"), pose.mirrorZ, Modifier.weight(1f)) {
                                 applyPose({ it.mirrored('z') }) { controller.toggleMirror('z') }
                             }
                         }
@@ -2582,21 +2618,21 @@ private fun PrintSetupFullscreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            MoveButton(Icons.Filled.ArrowUpward, "Move up") { move(ScreenDirection.UP) }
+                            MoveButton(Icons.Filled.ArrowUpward, stringResource(R.string.ps_move_up)) { move(ScreenDirection.UP) }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                MoveButton(Icons.AutoMirrored.Filled.ArrowBack, "Move left") { move(ScreenDirection.LEFT) }
+                                MoveButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ps_move_left)) { move(ScreenDirection.LEFT) }
                                 Text(
                                     "${step.toInt()} mm",
                                     color = Color.White.copy(alpha = 0.72f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
-                                MoveButton(Icons.AutoMirrored.Filled.ArrowForward, "Move right") { move(ScreenDirection.RIGHT) }
+                                MoveButton(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.ps_move_right)) { move(ScreenDirection.RIGHT) }
                             }
-                            MoveButton(Icons.Filled.ArrowDownward, "Move down") { move(ScreenDirection.DOWN) }
+                            MoveButton(Icons.Filled.ArrowDownward, stringResource(R.string.ps_move_down)) { move(ScreenDirection.DOWN) }
                         }
                     }
 
@@ -2678,8 +2714,12 @@ private fun OrientationCard(
             )
             Text(
                 text =
-                    "${dimensionsMm[0].format1()} × ${dimensionsMm[1].format1()} mm on plate · " +
-                        "${dimensionsMm[2].format1()} mm tall",
+                    stringResource(
+                        R.string.ps_dims_on_plate,
+                        dimensionsMm[0].format1(),
+                        dimensionsMm[1].format1(),
+                        dimensionsMm[2].format1(),
+                    ),
                 color = Color.White.copy(alpha = 0.75f),
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -2725,7 +2765,7 @@ private fun ScaleToolPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Scale · $scaleSummary",
+                text = stringResource(R.string.ps_tool_scale_value, scaleSummary),
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -2751,12 +2791,12 @@ private fun ScaleToolPanel(
             ) {
                 Icon(
                     imageVector = if (aspectLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    contentDescription = if (aspectLocked) "Aspect ratio locked" else "Aspect ratio unlocked",
+                    contentDescription = if (aspectLocked) stringResource(R.string.ps_aspect_ratio_locked) else stringResource(R.string.ps_aspect_ratio_unlocked),
                     tint = if (aspectLocked) LanternGold else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = if (aspectLocked) "Lock ratio" else "Free X/Y/Z",
+                    text = if (aspectLocked) stringResource(R.string.ps_lock_ratio) else stringResource(R.string.ps_free_xyz),
                     color = if (aspectLocked) LanternGold else Color.White.copy(alpha = 0.85f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,

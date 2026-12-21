@@ -100,7 +100,7 @@ struct TextEngravePanel: View {
                 ForEach(Array(stamps.enumerated()), id: \.element.id) { idx, stamp in
                     let isSel = stamp.id == active?.id
                     Button { onSelectStamp(stamp.id) } label: {
-                        Text(stamp.text.isEmpty ? "Text \(idx + 1)" : stamp.text)
+                        Text(stamp.text.isEmpty ? String(localized: "Text \(idx + 1)") : stamp.text)
                             .font(.system(size: 11, weight: isSel ? .bold : .medium))
                             .foregroundStyle(isSel ? Color(argb: 0xFF1A1C20) : .white)
                             .lineLimit(1)
@@ -206,14 +206,14 @@ struct TextEngravePanel: View {
         // Row 3: size & depth.
         HStack(spacing: 10) {
             CompactSlider(
-                label: "Size",
+                label: String(localized: "Size"),
                 valueText: "\(Int(stamp.sizeMm.rounded())) mm",
                 value: stamp.sizeMm,
                 range: TextStamp.minSizeMm...40,
                 onChange: { v in onUpdateStamp(stamp.id) { $0.sizeMm = (v * 2).rounded() / 2 } }
             )
             CompactSlider(
-                label: "Depth",
+                label: String(localized: "Depth"),
                 valueText: String(format: "%.1f mm", stamp.depthMm),
                 value: stamp.depthMm,
                 range: TextStamp.minDepthMm...4.0,
@@ -224,7 +224,7 @@ struct TextEngravePanel: View {
         // Row 4: in-plane rotation + 1 mm tangent nudges.
         HStack(spacing: 8) {
             CompactSlider(
-                label: "Angle",
+                label: String(localized: "Angle"),
                 valueText: "\(Int(stamp.rotationDeg.rounded()))°",
                 value: stamp.rotationDeg,
                 range: -180...180,
@@ -234,10 +234,10 @@ struct TextEngravePanel: View {
                 }
             )
             HStack(spacing: 3) {
-                nudgeButton("arrow.left", "Nudge left") { onUpdateStamp(stamp.id) { $0.shiftU -= 1 } }
-                nudgeButton("arrow.up", "Nudge up") { onUpdateStamp(stamp.id) { $0.shiftV += 1 } }
-                nudgeButton("arrow.down", "Nudge down") { onUpdateStamp(stamp.id) { $0.shiftV -= 1 } }
-                nudgeButton("arrow.right", "Nudge right") { onUpdateStamp(stamp.id) { $0.shiftU += 1 } }
+                nudgeButton("arrow.left", String(localized: "Nudge left")) { onUpdateStamp(stamp.id) { $0.shiftU -= 1 } }
+                nudgeButton("arrow.up", String(localized: "Nudge up")) { onUpdateStamp(stamp.id) { $0.shiftV += 1 } }
+                nudgeButton("arrow.down", String(localized: "Nudge down")) { onUpdateStamp(stamp.id) { $0.shiftV -= 1 } }
+                nudgeButton("arrow.right", String(localized: "Nudge right")) { onUpdateStamp(stamp.id) { $0.shiftU += 1 } }
             }
         }
 

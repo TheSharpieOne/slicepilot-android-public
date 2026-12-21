@@ -75,7 +75,12 @@ struct PrintMonitorView: View {
     @State private var skipSheetOpen: Bool = false
     @State private var pulse: Bool = false
 
-    private let steps = ["Preparing G-code", "Uploading to printer", "Sending print job", "Starting print"]
+    private let steps = [
+        String(localized: "Preparing G-code"),
+        String(localized: "Uploading to printer"),
+        String(localized: "Sending print job"),
+        String(localized: "Starting print"),
+    ]
 
     init(
         printerVM: PrinterViewModel,
@@ -157,7 +162,7 @@ struct PrintMonitorView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
 
-                Text(sendError != nil ? "Print failed" : (sendComplete ? "Print started" : "Sending to printer"))
+                Text(sendError != nil ? "Print failed" : sendComplete ? "Print started" : "Sending to printer")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(colors.onBackground)
 
@@ -202,7 +207,7 @@ struct PrintMonitorView: View {
                 .frame(width: 184, height: 184)
                 .onAppear { pulse = true }
 
-                Text(sendError ?? (sendComplete ? "Print started" : (statusText ?? steps[min(stepIndex, steps.count - 1)])))
+                Text(sendError ?? (sendComplete ? String(localized: "Print started") : (statusText ?? steps[min(stepIndex, steps.count - 1)])))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(colors.onBackground)
                     .multilineTextAlignment(.center)
@@ -213,7 +218,7 @@ struct PrintMonitorView: View {
                     .lineLimit(1)
 
                 if let printer = printerVM.selectedPrinter {
-                    Text("\(printer.name.isEmpty ? printer.model : printer.name) · \(printer.isLocal ? "Local Wi-Fi" : "Cloud")")
+                    Text(verbatim: "\(printer.name.isEmpty ? printer.model : printer.name) · \(printer.isLocal ? String(localized: "Local Wi-Fi") : String(localized: "Cloud"))")
                         .font(.system(size: 13))
                         .foregroundStyle(colors.onSurfaceVariant)
                 }
@@ -249,7 +254,7 @@ struct PrintMonitorView: View {
                                     .font(.system(size: 15, weight: active ? .semibold : .regular))
                                     .foregroundStyle(colors.onSurface)
                                 Spacer()
-                                Text(done ? "Done" : (sendError != nil ? "Failed" : "Working…"))
+                                Text(done ? "Done" : sendError != nil ? "Failed" : "Working…")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(done ? Color.MossGreen : (sendError != nil ? colors.error : Color.BrandCyan))
                             }
@@ -270,7 +275,7 @@ struct PrintMonitorView: View {
                BambuCloudPrintManager.isAuthorizationControlError(err) || printerVM.bambuAuthControl[printer.id] == true {
                 VStack(spacing: 10) {
                     BrandButton(
-                        text: "Export .gcode.3mf",
+                        text: String(localized: "Export .gcode.3mf"),
                         onClick: {
                             BambuExportSheetHelper.exportAndShare(
                                 printer: printer,
@@ -286,7 +291,7 @@ struct PrintMonitorView: View {
                         fullWidth: true
                     )
                     BrandButton(
-                        text: "Back",
+                        text: String(localized: "Back"),
                         onClick: onBack,
                         role: .Secondary,
                         height: ButtonSize.Medium,
@@ -298,7 +303,7 @@ struct PrintMonitorView: View {
                 .padding(.bottom, 16)
             } else {
                 BrandButton(
-                    text: sendComplete ? "Done" : (sendError != nil ? "Back" : "Cancel"),
+                    text: sendComplete ? String(localized: "Done") : (sendError != nil ? String(localized: "Back") : String(localized: "Cancel")),
                     onClick: sendComplete ? onDone : onBack,
                     role: sendComplete ? .Primary : (sendError != nil ? .Destructive : .Secondary),
                     height: ButtonSize.Large,
@@ -358,7 +363,7 @@ struct PrintMonitorView: View {
                                 monitorControlsCard(status)
                                 if !status.state.isInProgress, let next = nextPlate, let onNextPlate {
                                     BrandButton(
-                                        text: "Next plate: \(next.nextPlateName) (\(next.displayProgress))",
+                                        text: String(localized: "Next plate: \(next.nextPlateName) (\(next.displayProgress))"),
                                         onClick: onNextPlate,
                                         role: .Primary,
                                         icon: "square.stack.3d.up.fill",
@@ -376,7 +381,7 @@ struct PrintMonitorView: View {
 
                         if !status.state.isInProgress, let next = nextPlate, let onNextPlate {
                             BrandButton(
-                                text: "Next plate: \(next.nextPlateName) (\(next.displayProgress))",
+                                text: String(localized: "Next plate: \(next.nextPlateName) (\(next.displayProgress))"),
                                 onClick: onNextPlate,
                                 role: .Primary,
                                 icon: "square.stack.3d.up.fill",
@@ -406,18 +411,18 @@ struct PrintMonitorView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         let headline: String = {
-                            if status.isLeveling { return "Leveling bed…" }
+                            if status.isLeveling { return String(localized: "Leveling bed…") }
                             switch status.state {
-                            case .connecting: return "Connecting to printer…"
-                            case .printing: return "Printing"
-                            case .pausing: return "Pausing…"
-                            case .paused: return "Paused"
-                            case .resuming: return "Resuming…"
-                            case .stopping: return "Stopping…"
-                            case .stopped: return "Print stopped"
-                            case .completed: return "Print completed"
-                            case .error: return "Printer reported an error"
-                            case .idle: return "Idle"
+                            case .connecting: return String(localized: "Connecting to printer…")
+                            case .printing: return String(localized: "Printing")
+                            case .pausing: return String(localized: "Pausing…")
+                            case .paused: return String(localized: "Paused")
+                            case .resuming: return String(localized: "Resuming…")
+                            case .stopping: return String(localized: "Stopping…")
+                            case .stopped: return String(localized: "Print stopped")
+                            case .completed: return String(localized: "Print completed")
+                            case .error: return String(localized: "Printer reported an error")
+                            case .idle: return String(localized: "Idle")
                             }
                         }()
                         Text(headline)
@@ -450,13 +455,13 @@ struct PrintMonitorView: View {
                 }
 
                 if status.totalLayer > 0 {
-                    DetailRow(label: "Layer", value: "\(status.currentLayer) / \(status.totalLayer)")
+                    DetailRow(label: String(localized: "Layer"), value: "\(status.currentLayer) / \(status.totalLayer)")
                 }
                 if status.elapsedSec > 0 {
-                    DetailRow(label: "Elapsed", value: Self.formatDuration(status.elapsedSec))
+                    DetailRow(label: String(localized: "Elapsed"), value: Self.formatDuration(status.elapsedSec))
                 }
                 if let rem = status.remainingSec {
-                    DetailRow(label: "Remaining", value: rem < 60 ? "< 1 min" : "~\(Self.formatDuration(rem))")
+                    DetailRow(label: String(localized: "Remaining"), value: rem < 60 ? String(localized: "< 1 min") : "~\(Self.formatDuration(rem))")
                 }
 
                 if status.printing {
@@ -466,7 +471,7 @@ struct PrintMonitorView: View {
                 if status.canExcludeObjects {
                     let activeCount = status.objects.filter { !status.excludedObjects.contains($0.name) }.count
                     BrandButton(
-                        text: "Skip part (\(activeCount)/\(status.objects.count) active)",
+                        text: String(localized: "Skip part (\(activeCount)/\(status.objects.count) active)"),
                         onClick: { skipSheetOpen = true },
                         role: .Secondary,
                         icon: "square.slash",
@@ -482,25 +487,25 @@ struct PrintMonitorView: View {
         BrandCard {
             VStack(alignment: .leading, spacing: Space.md) {
                 if status.lightOn != nil {
-                    BrandSectionLabel(text: "Case light")
+                    BrandSectionLabel(text: String(localized: "Case light"))
                     CaseLightRow(vm: printerVM)
                 }
 
                 if status.printing {
-                    BrandSectionLabel(text: "Print speed")
+                    BrandSectionLabel(text: String(localized: "Print speed"))
                     PrintSpeedControls(vm: printerVM, status: status)
                 }
 
-                BrandSectionLabel(text: "Temperature targets")
+                BrandSectionLabel(text: String(localized: "Temperature targets"))
                 HStack(spacing: Space.sm) {
                     TargetPicker(vm: printerVM, setting: .nozzle)
                     TargetPicker(vm: printerVM, setting: .bed)
                 }
                 if status.chamberTemp > 0 {
-                    DetailRow(label: "Chamber", value: "\(status.chamberTemp.round1())°C")
+                    DetailRow(label: String(localized: "Chamber"), value: "\(status.chamberTemp.round1())°C")
                 }
 
-                BrandSectionLabel(text: "Fans")
+                BrandSectionLabel(text: String(localized: "Fans"))
                 FanControls(vm: printerVM, status: status)
             }
         }
@@ -570,25 +575,25 @@ struct PrintMonitorView: View {
         }
         sendError = nil
         guard printerVM.selectedPrinter != nil else {
-            sendError = "No printer connected"
+            sendError = String(localized: "No printer connected")
             return
         }
         stepIndex = 0
         progress = 0.18
-        statusText = "Preparing G-code…"
+        statusText = String(localized: "Preparing G-code…")
         if printerVM.demoMode {
             try? await Task.sleep(for: .milliseconds(350))
             stepIndex = 1
             progress = 0.55
-            statusText = "Uploading to printer…"
+            statusText = String(localized: "Uploading to printer…")
             try? await Task.sleep(for: .milliseconds(350))
             stepIndex = 2
             progress = 0.80
-            statusText = "Sending print job…"
+            statusText = String(localized: "Sending print job…")
             try? await Task.sleep(for: .milliseconds(350))
             stepIndex = 3
             progress = 1.0
-            statusText = "Starting print…"
+            statusText = String(localized: "Starting print…")
             printerVM.startDemoPrint(
                 filename: gcodeFileName,
                 totalLayers: totalLayers,
@@ -619,7 +624,7 @@ struct PrintMonitorView: View {
             let url = URL(fileURLWithPath: gcodePath)
             stepIndex = 1
             progress = PrintSendProgress.uploadStart
-            statusText = "Uploading G-code…"
+            statusText = String(localized: "Uploading G-code…")
             try await printerVM.sendGcodeToPrinter(
                 gcodeURL: url,
                 totalLayers: totalLayers,
@@ -638,7 +643,7 @@ struct PrintMonitorView: View {
             FirebaseTelemetry.logEvent("print_sent", parameters: outcome())
             stepIndex = 3
             progress = 1.0
-            statusText = "Print started"
+            statusText = String(localized: "Print started")
             try? await Task.sleep(for: .milliseconds(250))
             sendComplete = true
         } catch is CancellationError {
@@ -659,8 +664,8 @@ struct PrintMonitorView: View {
         let totalMin = (clamped + 30) / 60
         let h = totalMin / 60
         let m = totalMin % 60
-        if h > 0 { return "\(h)h \(m)m" }
-        return "\(max(1, m)) min"
+        if h > 0 { return String(localized: "\(h)h \(m)m") }
+        return String(localized: "\(max(1, m)) min")
     }
 }
 

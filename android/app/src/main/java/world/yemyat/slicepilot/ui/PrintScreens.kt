@@ -140,7 +140,9 @@ import world.yemyat.slicepilot.ui.theme.SuccessDark
 import world.yemyat.slicepilot.ui.theme.SuccessLight
 import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import world.yemyat.slicepilot.AppStrings
 import world.yemyat.slicepilot.R
 
 @Composable
@@ -258,9 +260,9 @@ private fun PrintStartScreen(
                 Spacer(Modifier.width(4.dp))
                 Text(
                     when {
-                        sim.failed -> "Print failed"
-                        sim.complete -> "Print started"
-                        else -> "Sending to printer"
+                        sim.failed -> stringResource(R.string.vm_print_failed)
+                        sim.complete -> stringResource(R.string.ui_print_started)
+                        else -> stringResource(R.string.ui_sending_to_printer)
                     },
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 20.sp,
@@ -348,7 +350,7 @@ private fun PrintStartScreen(
                     printer?.let {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "${it.name} · ${if (it.isLocal) "Local Wi-Fi" else "Cloud"}",
+                            "${it.name} · ${stringResource(if (it.isLocal) R.string.ui_local_wifi else R.string.ui_cloud)}",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                         )
@@ -412,9 +414,9 @@ private fun PrintStartScreen(
                                 Spacer(Modifier.weight(1f))
                                 Text(
                                     when {
-                                        complete -> "Done"
-                                        active && sim.failed -> "Failed"
-                                        active -> "Working…"
+                                        complete -> stringResource(R.string.done)
+                                        active && sim.failed -> stringResource(R.string.ui_failed)
+                                        active -> stringResource(R.string.ui_working)
                                         else -> ""
                                     },
                                     color =
@@ -439,7 +441,7 @@ private fun PrintStartScreen(
                 if (next != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         BrandButton(
-                            text = "Next plate: ${next.nextPlateName} (${next.displayProgress})",
+                            text = stringResource(R.string.ui_next_plate, next.nextPlateName, next.displayProgress),
                             onClick = { vm.openNextPlateAfterPrint() },
                             modifier = Modifier.fillMaxWidth(),
                             height = ButtonSize.Large,
@@ -480,7 +482,7 @@ private fun PrintStartScreen(
                     }
                 } else {
                     BrandButton(
-                        text = if (sim.failed) "Back" else "Cancel",
+                        text = stringResource(if (sim.failed) R.string.back else R.string.cancel),
                         onClick = onBack,
                         role = if (sim.failed) ButtonRole.Destructive else ButtonRole.Secondary,
                         modifier = Modifier.fillMaxWidth(),
@@ -531,18 +533,18 @@ fun DeviceStatusScreen(
         }
     val headline =
         when {
-            status == null -> "Connecting to printer…"
-            !live -> "No live status from printer"
-            state == PrintJobState.PAUSING -> "Pausing…"
-            state == PrintJobState.PAUSED -> "Paused"
-            state == PrintJobState.RESUMING -> "Resuming…"
-            state == PrintJobState.STOPPING -> "Stopping…"
-            state == PrintJobState.ERROR -> "Printer reported an error"
-            status.isLeveling -> "Leveling bed…"
-            state == PrintJobState.PRINTING -> "Printing"
-            state == PrintJobState.COMPLETED -> "Print completed"
-            state == PrintJobState.STOPPED -> "Print stopped"
-            else -> "Idle"
+            status == null -> stringResource(R.string.ui_connecting_to_printer)
+            !live -> stringResource(R.string.ui_no_live_status)
+            state == PrintJobState.PAUSING -> stringResource(R.string.ui_pausing)
+            state == PrintJobState.PAUSED -> stringResource(R.string.paused)
+            state == PrintJobState.RESUMING -> stringResource(R.string.ui_resuming)
+            state == PrintJobState.STOPPING -> stringResource(R.string.ui_stopping)
+            state == PrintJobState.ERROR -> stringResource(R.string.ui_printer_reported_error)
+            status.isLeveling -> stringResource(R.string.ui_leveling_bed)
+            state == PrintJobState.PRINTING -> stringResource(R.string.printing)
+            state == PrintJobState.COMPLETED -> stringResource(R.string.ui_print_completed)
+            state == PrintJobState.STOPPED -> stringResource(R.string.ui_print_stopped)
+            else -> stringResource(R.string.idle)
         }
     val animatedProgress by animateFloatAsState(
         targetValue = (status?.progress ?: 0) / 100f,
@@ -633,14 +635,14 @@ fun DeviceStatusScreen(
                 Spacer(Modifier.width(4.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (printMode) "Print monitor" else "Device status",
+                        stringResource(if (printMode) R.string.print_monitor else R.string.ui_device_status),
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     printer?.let {
                         Text(
-                            "${it.name} · ${it.model} · ${if (it.isLocal) "Local" else "Cloud"}",
+                            "${it.name} · ${it.model} · ${stringResource(if (it.isLocal) R.string.ui_local else R.string.ui_cloud)}",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                         )
@@ -839,9 +841,9 @@ fun DeviceStatusScreen(
                                 strokeCap = StrokeCap.Round,
                             )
                             Row(modifier = Modifier.fillMaxWidth()) {
-                                MonitorInfo("Layer", "${status.currentLayer}/${status.totalLayer}", Modifier.weight(1f))
-                                MonitorInfo("Remaining", deviceFmtRemaining(status.remainingSec), Modifier.weight(1f))
-                                MonitorInfo("Elapsed", deviceFmtRemaining(status.elapsedSec), Modifier.weight(1f))
+                                MonitorInfo(stringResource(R.string.layer), "${status.currentLayer}/${status.totalLayer}", Modifier.weight(1f))
+                                MonitorInfo(stringResource(R.string.ui_remaining), deviceFmtRemaining(status.remainingSec), Modifier.weight(1f))
+                                MonitorInfo(stringResource(R.string.ui_elapsed), deviceFmtRemaining(status.elapsedSec), Modifier.weight(1f))
                             }
                             val transitioning =
                                 status.state == PrintJobState.PAUSING ||
@@ -849,11 +851,11 @@ fun DeviceStatusScreen(
                                     status.state == PrintJobState.STOPPING
                             val pauseLabel =
                                 when (status.state) {
-                                    PrintJobState.PAUSING -> "Pausing…"
-                                    PrintJobState.RESUMING -> "Resuming…"
-                                    else -> if (status.state.isPaused) "Resume" else "Pause"
+                                    PrintJobState.PAUSING -> stringResource(R.string.ui_pausing)
+                                    PrintJobState.RESUMING -> stringResource(R.string.ui_resuming)
+                                    else -> stringResource(if (status.state.isPaused) R.string.resume else R.string.pause)
                                 }
-                            val stopLabel = if (status.state == PrintJobState.STOPPING) "Stopping…" else "Stop"
+                            val stopLabel = stringResource(if (status.state == PrintJobState.STOPPING) R.string.ui_stopping else R.string.stop)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -903,7 +905,7 @@ fun DeviceStatusScreen(
                             if (status.canExcludeObjects) {
                                 val activeCount = status.objects.count { it.name !in status.excludedObjects }
                                 BrandButton(
-                                    text = "Skip a part ($activeCount/${status.objects.size})",
+                                    text = stringResource(R.string.ui_skip_a_part_count, activeCount, status.objects.size),
                                     onClick = { skipSheetOpen = true },
                                     role = ButtonRole.Secondary,
                                     icon = {
@@ -949,17 +951,17 @@ fun DeviceStatusScreen(
                     modifier = Modifier.padding(vertical = 16.dp),
                 ) {
                     MonitorInfo(
-                        "Nozzle",
+                        stringResource(R.string.nozzle),
                         status?.let { "${it.nozzleTemp.deviceTemp()}° / ${it.nozzleTarget.deviceTemp()}°" } ?: "–",
                         Modifier.weight(1f),
                     )
                     MonitorInfo(
-                        "Bed",
+                        stringResource(R.string.bed),
                         status?.let { "${it.bedTemp.deviceTemp()}° / ${it.bedTarget.deviceTemp()}°" } ?: "–",
                         Modifier.weight(1f),
                     )
                     status?.takeIf { it.chamberTemp > 0f }?.let {
-                        MonitorInfo("Chamber", "${it.chamberTemp.deviceTemp()}°", Modifier.weight(1f))
+                        MonitorInfo(stringResource(R.string.ui_chamber), "${it.chamberTemp.deviceTemp()}°", Modifier.weight(1f))
                     }
                 }
             }
@@ -978,6 +980,7 @@ fun DeviceStatusScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TargetMenu(
                                 label = stringResource(R.string.nozzle),
+                                customTitle = stringResource(R.string.nozzle_temperature),
                                 currentTemp = status?.nozzleTarget?.toInt() ?: -1,
                                 presets = listOf(0, 180, 200, 220, 240, 260),
                                 maxTemp = LIVE_NOZZLE_TEMP_MAX,
@@ -986,6 +989,7 @@ fun DeviceStatusScreen(
                             )
                             TargetMenu(
                                 label = stringResource(R.string.bed),
+                                customTitle = stringResource(R.string.bed_temperature),
                                 currentTemp = status?.bedTarget?.toInt() ?: -1,
                                 presets = listOf(0, 45, 60, 80, 100),
                                 maxTemp = BED_TEMP_MAX,
@@ -1013,7 +1017,7 @@ fun DeviceStatusScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    "Model $fanPct% · Aux $auxPct%",
+                                    stringResource(R.string.ui_fans_model_aux, fanPct, auxPct),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1092,7 +1096,7 @@ fun DeviceStatusScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             BrandButton(
-                                text = "Next plate: ${next.nextPlateName} (${next.displayProgress})",
+                                text = stringResource(R.string.ui_next_plate, next.nextPlateName, next.displayProgress),
                                 onClick = { vm.openNextPlateAfterPrint() },
                                 modifier = Modifier.fillMaxWidth(),
                                 height = 56.dp,
@@ -1124,7 +1128,7 @@ fun DeviceStatusScreen(
                     val next = nextPlate
                     if (next != null && (state == null || state == PrintJobState.IDLE || state.isTerminal)) {
                         BrandButton(
-                            text = "Next plate: ${next.nextPlateName} (${next.displayProgress})",
+                            text = stringResource(R.string.ui_next_plate, next.nextPlateName, next.displayProgress),
                             onClick = { vm.openNextPlateAfterPrint() },
                             modifier = Modifier.fillMaxWidth(),
                             height = 56.dp,
@@ -1144,14 +1148,15 @@ fun DeviceStatusScreen(
 private fun deviceFmtRemaining(seconds: Int?): String =
     when {
         seconds == null || seconds <= 0 -> "—"
-        seconds >= 3600 -> "${seconds / 3600}h ${(seconds % 3600) / 60}m"
-        else -> "${seconds / 60}m"
+        seconds >= 3600 -> AppStrings.get(R.string.ui_duration_h_m, seconds / 3600, (seconds % 3600) / 60)
+        else -> AppStrings.get(R.string.ui_duration_m, seconds / 60)
     }
 
 /** Compact temperature target menu (device status, keeps the card minimal). */
 @Composable
 private fun TargetMenu(
     label: String,
+    customTitle: String,
     currentTemp: Int,
     presets: List<Int>,
     maxTemp: Int,
@@ -1172,7 +1177,7 @@ private fun TargetMenu(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "$label ${if (currentTemp <= 0) "Off" else "$currentTemp°"}",
+                    if (currentTemp <= 0) stringResource(R.string.ui_label_off, label) else "$label $currentTemp°",
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -1187,7 +1192,7 @@ private fun TargetMenu(
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 presets.forEach { t ->
                     DropdownMenuItem(
-                        text = { Text(if (t == 0) "Off" else "$t °C") },
+                        text = { Text(if (t == 0) stringResource(R.string.ui_off) else "$t °C") },
                         onClick = {
                             expanded = false
                             onPick(t)
@@ -1207,7 +1212,7 @@ private fun TargetMenu(
     }
     if (customOpen) {
         CustomTemperatureDialog(
-            title = "$label temperature",
+            title = customTitle,
             initialTemp = if (currentTemp > 0) currentTemp else defaultCustomTemp,
             minTemp = 0,
             maxTemp = maxTemp,
@@ -1453,7 +1458,7 @@ fun CameraFullscreen(
                     .safeDrawingPadding()
                     .padding(12.dp),
         ) {
-            Icon(Icons.Filled.Close, "Close camera")
+            Icon(Icons.Filled.Close, stringResource(R.string.close_camera))
         }
         // Shutter on the camera-side edge, where the thumb rests in landscape.
         CameraShutter(
@@ -1605,6 +1610,7 @@ private fun PhotoViewer(
     val side = if (view.width > view.height) view.width else 1080
     val bitmap = rememberPhotoBitmap(vm, photo, side)
     var notice by remember(photo) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(notice) {
         if (notice != null) {
@@ -1619,9 +1625,9 @@ private fun PhotoViewer(
             text = {
                 Text(
                     if (photo.galleryUri != null) {
-                        "\"${photo.name}\" will be deleted from the app and from Pictures/SlicePilot."
+                        stringResource(R.string.ui_photo_delete_app_and_gallery, photo.name)
                     } else {
-                        "\"${photo.name}\" will be deleted from the app."
+                        stringResource(R.string.ui_photo_delete_app, photo.name)
                     },
                 )
             },
@@ -1673,7 +1679,7 @@ private fun PhotoViewer(
             IconButton(onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    "Back",
+                    stringResource(R.string.back),
                     tint = Color.White,
                 )
             }
@@ -1716,9 +1722,9 @@ private fun PhotoViewer(
                         onClick = {
                             notice =
                                 if (vm.sharePhoto(photo)) {
-                                    "Opening share…"
+                                    context.getString(R.string.ui_opening_share)
                                 } else {
-                                    "Couldn't share this photo"
+                                    context.getString(R.string.ui_couldnt_share_photo)
                                 }
                         },
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -1742,7 +1748,7 @@ private fun PhotoViewer(
                     )
                     if (photo.galleryUri != null) {
                         TextButton(
-                            onClick = { notice = "Already in Pictures/SlicePilot" },
+                            onClick = { notice = context.getString(R.string.ui_already_in_pictures) },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1762,9 +1768,9 @@ private fun PhotoViewer(
                                 vm.savePhotoToGallery(photo) { uri ->
                                     notice =
                                         if (uri != null) {
-                                            "Saved to Pictures/SlicePilot"
+                                            context.getString(R.string.ui_saved_to_pictures)
                                         } else {
-                                            "Couldn't save this photo"
+                                            context.getString(R.string.ui_couldnt_save_photo)
                                         }
                                 }
                             },
@@ -1794,7 +1800,7 @@ private fun PhotoViewer(
                     ) {
                         Icon(
                             Icons.Filled.Delete,
-                            "Delete photo",
+                            stringResource(R.string.ui_delete_photo),
                             tint = Color.White,
                             modifier = Modifier.size(15.dp),
                         )
@@ -1822,5 +1828,5 @@ private fun rememberPhotoBitmap(
 /** "23 Oct · 00:31" — the caption under a photo. */
 private fun photoCaption(takenAt: Long): String =
     java.text
-        .SimpleDateFormat("d MMM · HH:mm", java.util.Locale.US)
+        .SimpleDateFormat("d MMM · HH:mm", java.util.Locale.getDefault())
         .format(java.util.Date(takenAt))

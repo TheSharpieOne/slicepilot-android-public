@@ -439,7 +439,7 @@ fun MakerWorldWebViewScreen(
     onSwitchToNative: (() -> Unit)? = null,
     accessToken: String = "",
     tokenPayload: () -> String? = { null },
-    bannerHint: String = "Customize below and tap Generate, then load your model into SlicePilot.",
+    bannerHint: String = stringResource(R.string.br_mw_banner_hint),
     importing: Boolean = false,
     /**
      * Enables Bambu Studio's slicer UA + loopback Custom Tabs handoff so Google/Apple/Facebook
@@ -469,7 +469,7 @@ fun MakerWorldWebViewScreen(
     fun finishTicketSignIn(ticket: String) {
         coroutineScope.launch {
             authError = null
-            authStatus = "Completing MakerWorld sign-in…"
+            authStatus = context.getString(R.string.br_mw_completing_sign_in)
             try {
                 val session = BambuSocialLogin.exchangeTicketWithRetry(ticket)
                 authStatus = null
@@ -477,7 +477,7 @@ fun MakerWorldWebViewScreen(
             } catch (e: Exception) {
                 Log.w(TAG, "ticket exchange failed", e)
                 authStatus = null
-                authError = e.message ?: "MakerWorld sign-in failed. Please try again."
+                authError = e.message ?: context.getString(R.string.br_mw_sign_in_failed)
             }
         }
     }
@@ -488,7 +488,7 @@ fun MakerWorldWebViewScreen(
     ) {
         coroutineScope.launch {
             authError = null
-            authStatus = "Completing MakerWorld sign-in…"
+            authStatus = context.getString(R.string.br_mw_completing_sign_in)
             BambuSocialLogin.awaitAppReturn()
             val uid = withContext(Dispatchers.IO) { BambuSocialLogin.fetchProfileUid(access) }
             authStatus = null
@@ -521,7 +521,7 @@ fun MakerWorldWebViewScreen(
         try {
             CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(targetUrl))
         } catch (_: ActivityNotFoundException) {
-            authError = "No browser on this device to finish third-party sign-in."
+            authError = context.getString(R.string.br_no_browser)
         }
     }
 
@@ -544,7 +544,7 @@ fun MakerWorldWebViewScreen(
                     Text(
                         text =
                             if (title.contains("moment", ignoreCase = true)) {
-                                "Verifying with MakerWorld…"
+                                stringResource(R.string.br_mw_verifying)
                             } else {
                                 title.ifBlank { "MakerWorld" }
                             },
@@ -556,7 +556,7 @@ fun MakerWorldWebViewScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
                 },
             )
@@ -593,7 +593,7 @@ fun MakerWorldWebViewScreen(
                         }
                         if (showLoad) {
                             BrandButton(
-                                text = if (importing) "Loading…" else "Load into SlicePilot",
+                                text = stringResource(if (importing) R.string.loading else R.string.br_load_into_slicepilot),
                                 onClick = { job?.let { onGeneratedJob?.invoke(it) } },
                                 role = ButtonRole.Primary,
                                 loading = importing,
@@ -620,8 +620,8 @@ fun MakerWorldWebViewScreen(
                     when {
                         authError != null -> authError!!
                         authStatus != null -> authStatus!!
-                        latestJob != null -> "Custom model ready — tap Load into SlicePilot below."
-                        foundSource -> "Parameters detected — tap Generate or switch to the native form."
+                        latestJob != null -> stringResource(R.string.br_mw_custom_ready)
+                        foundSource -> stringResource(R.string.br_mw_params_detected)
                         else -> bannerHint
                     },
                 fontSize = 12.sp,
@@ -690,12 +690,12 @@ fun MakerWorldWebViewScreen(
                                     post {
                                         val server =
                                             runCatching { ensureLoopbackServer() }.getOrElse {
-                                                authError = "Could not start local sign-in callback listener."
+                                                authError = context.getString(R.string.br_loopback_failed)
                                                 return@post
                                             }
                                         val rewritten = BambuSocialLogin.rewriteLoopbackUrl(jumpUrl, server.port)
                                         authError = null
-                                        authStatus = "Finish sign-in in your browser…"
+                                        authStatus = context.getString(R.string.br_finish_in_browser)
                                         BambuSocialLogin.armAppReturnSignal()
                                         launchCustomTab(rewritten)
                                     }
