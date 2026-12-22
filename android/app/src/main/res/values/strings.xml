@@ -1079,6 +1079,7 @@
     <string name="ui_time">Time</string>
     <string name="ui_length">Length</string>
     <string name="ui_layer_of">Layer %1$d of %2$d%3$s</string>
+    <string name="ui_preview_thinned_note">Large file: the preview draws %1$d of %2$d layers. The G-code still contains every layer.</string>
     <string name="ui_pause_nozzle_path">Pause nozzle path</string>
     <string name="ui_play_nozzle_path">Play nozzle path</string>
     <string name="ui_probe_bed_before_printing">Probe bed before printing (~3 min)</string>

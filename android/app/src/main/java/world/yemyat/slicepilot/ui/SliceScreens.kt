@@ -295,10 +295,16 @@ fun SlicePreviewScreen(
     val currentLayer = layerCount.toInt().coerceIn(1, maxLayer)
     val currentLayerData = preview.layers.getOrNull(currentLayer - 1)
     // The preview of a very large G-code keeps only every Nth layer. The slider steps
-    // through the drawn layers, but the label counts in the file's own layer numbers so it
-    // agrees with the "Layers" stat and with what the printer reports.
-    val sourceTotal = maxOf(preview.sourceLayerCount, total)
-    val currentSourceLayer = currentLayerData?.sourceLayer ?: currentLayer
+    // through the drawn layers, but the label counts in the file's own layer numbers. The
+    // total is the header's count when there is one, so it matches the "Layers" stat; the
+    // parser can count a layer more or less (a final layer change that only primes).
+    val sourceTotal = (stats?.layerCount ?: preview.sourceLayerCount).coerceAtLeast(1)
+    val currentSourceLayer =
+        if (currentLayer >= total && preview.topDrawn) {
+            sourceTotal
+        } else {
+            (currentLayerData?.sourceLayer ?: currentLayer).coerceAtMost(sourceTotal)
+        }
     val context = LocalContext.current
     val config by vm.config.collectAsStateWithLifecycle()
     val historyEntries by vm.gcodeHistory.entries.collectAsStateWithLifecycle()
@@ -633,10 +639,9 @@ fun SlicePreviewScreen(
                                 }
                             }
                         }
-                        if (total in 1 until sourceTotal) {
+                        if (total > 0 && (preview.layerStride > 1 || !preview.topDrawn)) {
                             Text(
-                                "Large file: the preview draws $total of $sourceTotal layers. " +
-                                    "The G-code still contains every layer.",
+                                stringResource(R.string.ui_preview_thinned_note, total, sourceTotal),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

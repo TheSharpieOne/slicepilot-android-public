@@ -1079,6 +1079,7 @@
     <string name="ui_time">Durée</string>
     <string name="ui_length">Longueur</string>
     <string name="ui_layer_of">Couche %1$d sur %2$d%3$s</string>
+    <string name="ui_preview_thinned_note">Fichier volumineux : l\'aperçu affiche %1$d couches sur %2$d. Le G-code contient toujours toutes les couches.</string>
     <string name="ui_pause_nozzle_path">Mettre en pause le trajet de buse</string>
     <string name="ui_play_nozzle_path">Lire le trajet de buse</string>
     <string name="ui_probe_bed_before_printing">Palper le plateau avant l\'impression (~3 min)</string>

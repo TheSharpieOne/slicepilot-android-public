@@ -1331,6 +1331,30 @@ void GCodeProcessor::run_post_process()
                 char buf[128];
                 sprintf(buf, "; total layer number: %u\n", m_layer_id);
                 export_line.append_line(buf);
+                // SlicePilot: extrusion segment counts for the in-app G-code preview, so it can pick its level
+                // of detail and one layer stride before reading the moves instead of guessing from the file
+                // size. The second count leaves out the features the preview drops at reduced detail (inner
+                // walls, sparse/solid/gap infill, custom G-code); keep it in step with keepCurrentFeature()
+                // in the Android GcodePreviewParser.
+                size_t preview_segments       = 0;
+                size_t preview_shell_segments = 0;
+                for (const GCodeProcessorResult::MoveVertex& move : m_result.moves) {
+                    if (move.type != EMoveType::Extrude)
+                        continue;
+                    ++preview_segments;
+                    switch (move.extrusion_role) {
+                    case erPerimeter:
+                    case erInternalInfill:
+                    case erSolidInfill:
+                    case erGapFill:
+                    case erCustom: break;
+                    default: ++preview_shell_segments; break;
+                    }
+                }
+                sprintf(buf, "; slicepilot_preview_segments: %zu\n", preview_segments);
+                export_line.append_line(buf);
+                sprintf(buf, "; slicepilot_preview_shell_segments: %zu\n", preview_shell_segments);
+                export_line.append_line(buf);
                 processed = true;
             }
         }

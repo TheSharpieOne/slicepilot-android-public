@@ -1079,6 +1079,7 @@
     <string name="ui_time">Tempo</string>
     <string name="ui_length">Lunghezza</string>
     <string name="ui_layer_of">Layer %1$d di %2$d%3$s</string>
+    <string name="ui_preview_thinned_note">File grande: l\'anteprima mostra %1$d layer su %2$d. Il G-code contiene comunque tutti i layer.</string>
     <string name="ui_pause_nozzle_path">Metti in pausa percorso ugello</string>
     <string name="ui_play_nozzle_path">Riproduci percorso ugello</string>
     <string name="ui_probe_bed_before_printing">Sonda il piatto prima di stampare (~3 min)</string>

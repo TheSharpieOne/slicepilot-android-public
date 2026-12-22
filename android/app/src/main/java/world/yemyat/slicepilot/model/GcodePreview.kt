@@ -99,6 +99,13 @@ class GcodePreview(
      * preview of a very large file keeps only every Nth layer.
      */
     val sourceLayerCount: Int = layers.size,
+    /** Largest layer stride used: 1 when every layer of the G-code is drawn. */
+    val layerStride: Int = 1,
+    /**
+     * True when the last drawn layer is the top of the print. False only when the geometry
+     * cap ran out, or a file without a layer count in its header ended between drawn layers.
+     */
+    val topDrawn: Boolean = true,
 ) {
     val centerX get() = (minX + maxX) / 2f
     val centerY get() = (minY + maxY) / 2f
@@ -155,6 +162,18 @@ object GcodePreviewParser {
     // From LOD 4 up every level doubles the layer stride (2, 4, 8, ...), so a file of any
     // size can be thinned enough to fit the hard cap instead of being cut off at the top.
     private const val MAX_LOD_LEVEL = 12
+
+    // Header lines the SlicePilot engine writes next to `; total layer number` (see
+    // GCodeProcessor::run_post_process): the number of extrusion segments in the file, and
+    // how many of them belong to the features kept at LOD >= 2. With them the stride is
+    // chosen once, before the first move, instead of being raised part way up the print.
+    private const val HEADER_SEGMENTS = "SLICEPILOT_PREVIEW_SEGMENTS:"
+    private const val HEADER_SHELL_SEGMENTS = "SLICEPILOT_PREVIEW_SHELL_SEGMENTS:"
+
+    // Near the top of a strided print every layer is built, and the newest one that falls
+    // between drawn layers is held back, so the last layer is always drawn. The margin
+    // covers a header layer count that is a few layers above what the parser sees.
+    private const val TOP_STRETCH_SLACK_LAYERS = 8
 
     private data class BucketKey(
         val part: GcodePart,
@@ -260,7 +279,17 @@ object GcodePreviewParser {
         return if (total > 0) total else null
     }
 
-    fun parse(file: File, defaultWidth: Float = 0.45f, progress: ((Float) -> Unit)? = null): GcodePreview {
+    fun parse(
+        file: File,
+        defaultWidth: Float = 0.45f,
+        progress: ((Float) -> Unit)? = null,
+        /** Geometry cap in floats. Tests pass a small one so a small fixture exercises the LOD logic. */
+        maxFloats: Long = MAX_HARD_FLOATS,
+    ): GcodePreview {
+        val hardFloats = maxFloats.coerceAtLeast(54L)
+        val targetFloats = hardFloats * TARGET_FLOATS / MAX_HARD_FLOATS
+        // Byte thresholds below were tuned for the default cap; they shrink with a smaller one.
+        val capScale = hardFloats.toDouble() / MAX_HARD_FLOATS
         val total = if (file.exists()) file.length().coerceAtLeast(1) else 1
         val layerVerts = LinkedHashMap<BucketKey, FloatBuf>()
         val travelBuf = FloatBuf(256)
@@ -305,17 +334,30 @@ object GcodePreviewParser {
 
         // Estimate initial LOD from file size (~32 bytes per G1 extrusion line -> 54 floats).
         val estFloats = total * 54L / 32L
-        var lodLevel = initialLodLevel(estFloats)
-        val warmupBytes = max(512L * 1024L, total / 12L)
-        val lodCheckStep = max(256L * 1024L, total / 16L)
+        var lodLevel = initialLodLevel(estFloats, targetFloats)
+        val warmupBytes = max((512L * 1024L * capScale).toLong(), total / 12L)
+        val lodCheckStep = max((256L * 1024L * capScale).toLong(), total / 16L)
         var nextLodCheckByte = warmupBytes
         // Geometry and bytes consumed when the current LOD level started: the rate since
         // then projects whether the rest of the file fits what is left of the hard cap.
-        val lodRateWindow = max(128L * 1024L, total / 128L)
+        val lodRateWindow = max((128L * 1024L * capScale).toLong(), total / 128L)
         var lodMarkRead = 0L
         var lodMarkFloats = 0L
         var lodMarkRawLayer = 0
         var lodMarkLevel = lodLevel
+
+        // Header counts (see HEADER_SEGMENTS) and the plan made from them.
+        var headerLayerCount = 0
+        var headerSegments = -1L
+        var headerShellSegments = -1L
+        var planDone = false
+        var planned = false
+        var plannedStride = 1
+        var maxStrideUsed = 1
+        var budgetExhausted = false
+        var topCovered = true
+        // Newest layer built in the top stretch that fell between drawn layers.
+        var pendingTop: GcodeLayer? = null
 
         // Polyline coalescing state for LOD >= 1 (merges tiny sculpted segments along a wall).
         var hasAnchor = false
@@ -339,7 +381,39 @@ object GcodePreviewParser {
         }
 
         fun currentLayerStride(): Int =
-            if (lodLevel <= 3) 1 else 1 shl (lodLevel - 3)
+            plannedStride * (if (lodLevel <= 3) 1 else 1 shl (lodLevel - 3))
+
+        /** True for the layers near the top that are all built so the last one can be drawn. */
+        fun inTopStretch(stride: Int): Boolean =
+            stride > 1 && headerLayerCount > 0 &&
+                rawLayerIndex >= headerLayerCount - stride - TOP_STRETCH_SLACK_LAYERS
+
+        /**
+         * Picks the level of detail and one layer stride for the whole print from the
+         * header counts, before the first move is kept. Without them the level stays the
+         * file-size guess and is adjusted while parsing.
+         */
+        fun planFromHeader() {
+            planDone = true
+            if (headerSegments <= 0L) return
+            val allFloats = headerSegments * 54L
+            val shellFloats = (if (headerShellSegments >= 0L) min(headerShellSegments, headerSegments) else headerSegments) * 54L
+            // Leave room for arcs, which the preview may split finer than the slicer counted.
+            val usable = hardFloats * 9L / 10L
+            planned = true
+            plannedStride = 1
+            lodLevel =
+                when {
+                    allFloats <= targetFloats -> 0
+                    allFloats <= usable -> 1
+                    shellFloats <= targetFloats -> 2
+                    else -> 3
+                }
+            if (shellFloats > usable) {
+                plannedStride = ((shellFloats + usable - 1L) / usable).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }
+            lodMarkLevel = lodLevel
+        }
 
         fun keepCurrentFeature(): Boolean {
             if (inCustomFeature && lodLevel >= 1) return false
@@ -358,7 +432,10 @@ object GcodePreviewParser {
         }
 
         fun emitSegment(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float) {
-            if (totalFloats + bufferedFloats + 54L > MAX_HARD_FLOATS) return
+            if (totalFloats + bufferedFloats + 54L > hardFloats) {
+                budgetExhausted = true
+                return
+            }
             val dx = x1 - x0; val dy = y1 - y0
             val len = sqrt(dx * dx + dy * dy)
             if (len <= 1e-4f) return
@@ -376,7 +453,11 @@ object GcodePreviewParser {
             val vertOffsetInBucketLayer = verts.size / 3
             val ux = dx / len; val uy = dy / len
             val px = -uy * width * 0.5f; val py = ux * width * 0.5f
-            val wallHeight = thickness * currentLayerStride()
+            // A drawn layer stands for the layers skipped below it; one held back for the
+            // top only reaches down to the last drawn layer.
+            val stride = currentLayerStride()
+            val sinceDrawn = rawLayerIndex % stride
+            val wallHeight = thickness * (if (sinceDrawn == 0) stride else sinceDrawn)
             val zb0 = z0 - wallHeight
             val zb1 = z1 - wallHeight
             // top face (normal +z)
@@ -458,6 +539,8 @@ object GcodePreviewParser {
 
         fun flushLayer() {
             flushAnchor()
+            val layerStride = currentLayerStride()
+            val isStrideLayer = rawLayerIndex % layerStride == 0
             val hadExtrusion = sawExtrusionInLayer
             sawExtrusionInLayer = false
             var hasData = false
@@ -481,7 +564,7 @@ object GcodePreviewParser {
                 for ((key, verts) in layerVerts) {
                     if (verts.size == 0) continue
                     val arr = verts.takeArray()
-                    totalFloats += arr.size
+                    if (isStrideLayer) totalFloats += arr.size
                     parts.add(PartGeometry(key.part, arr, key.tool, key.speedBucket))
                 }
                 val runsSnapshot =
@@ -493,45 +576,56 @@ object GcodePreviewParser {
                 layerRuns.clear()
                 bufferedFloats = 0L
                 if (parts.isNotEmpty()) {
-                    layers.add(GcodeLayer(layerIndex, layerZ, parts, travelArr, runsSnapshot, rawLayerIndex + 1))
-                    layerIndex++
+                    if (isStrideLayer) {
+                        layers.add(GcodeLayer(layerIndex, layerZ, parts, travelArr, runsSnapshot, rawLayerIndex + 1))
+                        layerIndex++
+                        pendingTop = null
+                    } else {
+                        // Not counted against the cap unless it turns out to be the top.
+                        pendingTop = GcodeLayer(-1, layerZ, parts, travelArr, runsSnapshot, rawLayerIndex + 1)
+                    }
                 }
             } else {
                 layerRuns.clear()
             }
             if (hadExtrusion) {
+                topCovered = isStrideLayer || inTopStretch(layerStride)
+                if (layerStride > maxStrideUsed) maxStrideUsed = layerStride
                 rawLayerIndex++
                 val sinceBytes = read - lodMarkRead
                 val sinceFloats = totalFloats - lodMarkFloats
-                val budgetLeft = MAX_HARD_FLOATS * 0.95 - totalFloats
+                val budgetLeft = hardFloats * 0.95 - totalFloats
                 var projectedNeed =
                     if (sinceBytes > 0L) sinceFloats.toDouble() / sinceBytes * (total - read) else 0.0
                 // Measured over whole stride cycles only: a span of k * stride layers holds
                 // exactly k drawn ones, anything else over- or under-states the rate.
                 val sinceLayers = rawLayerIndex - lodMarkRawLayer
                 val stride = currentLayerStride()
-                if (lodLevel in 4 until MAX_LOD_LEVEL && sinceBytes >= lodRateWindow &&
+                if ((planned || lodLevel >= 4) && lodLevel < MAX_LOD_LEVEL && sinceBytes >= lodRateWindow &&
                     sinceLayers >= 2 * stride && sinceLayers % stride == 0 &&
-                    totalFloats >= MAX_HARD_FLOATS / 4L && projectedNeed > budgetLeft
+                    totalFloats >= hardFloats / 4L && projectedNeed > budgetLeft
                 ) {
-                    // Even this level's stride would run out of budget before the top of
-                    // the print: thin as far as the rest of the file needs, in one step,
-                    // rather than drop the remaining layers.
+                    // The stride in use would run out of budget before the top of the print:
+                    // thin as far as the rest of the file needs, in one step, rather than
+                    // drop the remaining layers. With header counts this is only a safety
+                    // net for a count that turned out too low.
                     while (projectedNeed > budgetLeft && lodLevel < MAX_LOD_LEVEL) {
-                        lodLevel++
+                        lodLevel = max(lodLevel, 3) + 1
                         projectedNeed /= 2.0
                     }
-                } else if (totalFloats >= MAX_HARD_FLOATS * 92L / 100L && lodLevel < 5) {
+                } else if (planned) {
+                    // The plan already fits the cap; the file-size heuristics do not apply.
+                } else if (totalFloats >= hardFloats * 92L / 100L && lodLevel < 5) {
                     lodLevel = 5
-                } else if (totalFloats >= MAX_HARD_FLOATS * 80L / 100L && lodLevel < 4) {
+                } else if (totalFloats >= hardFloats * 80L / 100L && lodLevel < 4) {
                     lodLevel = 4
                 } else if (read >= nextLodCheckByte && totalFloats > 0L && read > 0L) {
                     val projected = totalFloats.toDouble() * total.toDouble() / read.toDouble()
                     val allowBump =
                         when {
-                            lodLevel < 3 -> projected > TARGET_FLOATS * 1.25
-                            lodLevel == 3 -> totalFloats > TARGET_FLOATS * 55L / 100L && projected > TARGET_FLOATS * 1.35
-                            lodLevel == 4 -> totalFloats > TARGET_FLOATS * 85L / 100L && projected > MAX_HARD_FLOATS * 0.95
+                            lodLevel < 3 -> projected > targetFloats * 1.25
+                            lodLevel == 3 -> totalFloats > targetFloats * 55L / 100L && projected > targetFloats * 1.35
+                            lodLevel == 4 -> totalFloats > targetFloats * 85L / 100L && projected > hardFloats * 0.95
                             else -> false
                         }
                     if (allowBump) {
@@ -601,6 +695,12 @@ object GcodePreviewParser {
                     val trimmed = raw.trimStart(';', ' ', '\t')
                     val trimmedUpper = trimmed.uppercase()
                     when {
+                        !planDone && trimmedUpper.startsWith(HEADER_SEGMENTS) ->
+                            headerSegments = trimmed.substringAfter(':').trim().toLongOrNull() ?: -1L
+                        !planDone && trimmedUpper.startsWith(HEADER_SHELL_SEGMENTS) ->
+                            headerShellSegments = trimmed.substringAfter(':').trim().toLongOrNull() ?: -1L
+                        !planDone && (trimmedUpper.startsWith("TOTAL LAYER NUMBER:") || trimmedUpper.startsWith("LAYER_COUNT:")) ->
+                            headerLayerCount = trimmed.substringAfter(':').trim().toIntOrNull() ?: 0
                         trimmedUpper.startsWith("HEIGHT:") -> {
                             val v = FastFloatParser.parseOrNull(trimmed.substringAfter(':'))
                             if (v != null && v in 0.02f..2.0f) thickness = v
@@ -797,13 +897,15 @@ object GcodePreviewParser {
                 if (extruding) {
                     sawExtrusionInLayer = true
                     sawAnyExtrusion = true
+                    if (!planDone) planFromHeader()
                 }
                 val stride = currentLayerStride()
-                val keepMove =
+                val wanted =
                     extruding &&
-                        (totalFloats + bufferedFloats + 54L <= MAX_HARD_FLOATS) &&
-                        (rawLayerIndex % stride == 0) &&
+                        (rawLayerIndex % stride == 0 || inTopStretch(stride)) &&
                         keepCurrentFeature()
+                val keepMove = wanted && (totalFloats + bufferedFloats + 54L <= hardFloats)
+                if (wanted && !keepMove) budgetExhausted = true
                 if (keepMove) {
                     if (isG1) {
                         val minLen = currentMinSegLen()
@@ -847,6 +949,12 @@ object GcodePreviewParser {
             }
         }
         flushLayer()
+        pendingTop?.let { top ->
+            // The print ended between drawn layers: add the held-back top layer.
+            for (part in top.parts) totalFloats += part.vertices.size
+            layers.add(GcodeLayer(layerIndex, top.z, top.parts, top.travelVertices, top.runs, top.sourceLayer))
+            layerIndex++
+        }
         if (minX > maxX) { minX = 0f; maxX = 1f; minY = 0f; maxY = 1f }
         val bucketMeans =
             FloatArray(SPEED_BUCKET_COUNT) { b ->
@@ -874,15 +982,17 @@ object GcodePreviewParser {
                     malformedCoordCount = malformedCoordCount,
                 ),
             sourceLayerCount = max(rawLayerIndex, layers.size),
+            layerStride = maxStrideUsed,
+            topDrawn = topCovered && !budgetExhausted,
         )
     }
 
-    internal fun initialLodLevel(estFloats: Long): Int =
+    internal fun initialLodLevel(estFloats: Long, targetFloats: Long = TARGET_FLOATS): Int =
         when {
-            estFloats <= TARGET_FLOATS -> 0
-            estFloats <= TARGET_FLOATS * 2L -> 1
-            estFloats <= TARGET_FLOATS * 4L -> 2
-            estFloats <= TARGET_FLOATS * 10L -> 3
+            estFloats <= targetFloats -> 0
+            estFloats <= targetFloats * 2L -> 1
+            estFloats <= targetFloats * 4L -> 2
+            estFloats <= targetFloats * 10L -> 3
             else -> 4
         }
 
