@@ -519,7 +519,7 @@ private struct FileTile: View {
 /// actually is." Kotlin's `String.format("%.1f MB", …)` and integer division for KB are kept
 /// verbatim, so a 1,500,000-byte file reads "1.4 MB" on both platforms.
 private func fileSize(_ bytes: Int64) -> String {
-    if bytes >= 1_048_576 { return String(format: "%.1f MB", Double(bytes) / 1_048_576.0) }
+    if bytes >= 1_048_576 { return "\(displayDecimal(Double(bytes) / 1_048_576.0, digits: 1)) MB" }
     if bytes >= 1024 { return "\(bytes / 1024) KB" }
     return "\(bytes) B"
 }

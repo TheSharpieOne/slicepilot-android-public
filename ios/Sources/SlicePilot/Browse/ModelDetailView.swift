@@ -856,7 +856,7 @@ private struct DownloadPickerDialog: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(colors.onSurface)
                     .lineLimit(2)
-                Text(file.sizeBytes.map { String(format: "%.1f MB", Double($0) / 1024 / 1024) }
+                Text(file.sizeBytes.map { "\(displayDecimal(Double($0) / 1024 / 1024, digits: 1)) MB" }
                     ?? String(localized: "Tap to slice"))
                     .styled(Typography.bodySmall)
                     .foregroundStyle(colors.onSurfaceVariant)

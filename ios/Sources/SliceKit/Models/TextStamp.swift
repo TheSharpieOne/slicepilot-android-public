@@ -291,7 +291,7 @@ public enum TextFitAdvice {
     }
 
     private static func fmt(_ v: Float) -> String {
-        String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), Double(v))
+        displayDecimal(v, digits: 1)
     }
 
     private static func roundToIntSafe(_ v: Float) -> Int {

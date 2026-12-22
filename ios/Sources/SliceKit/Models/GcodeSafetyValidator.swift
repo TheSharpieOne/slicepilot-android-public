@@ -100,7 +100,7 @@ public enum GcodeSafetyValidator {
                 id: "bounds_z",
                 severity: .critical,
                 title: String(localized: "Exceeds build height (Z)"),
-                detail: String(localized: "Max Z \(String(format: "%.1f", toolpath.maxZ)) mm (limit \(Int(plateHeight)) mm)")
+                detail: String(localized: "Max Z \(displayDecimal(toolpath.maxZ, digits: 1)) mm (limit \(Int(plateHeight)) mm)")
             ))
         }
 

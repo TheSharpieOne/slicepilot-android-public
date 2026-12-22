@@ -616,7 +616,7 @@ private let seamDefault = String(localized: "Aligned")
 private let supportStyles: [String] = ["grid", "snug", "trees"]
 
 private func formatMm(_ v: Float) -> String {
-    String(format: "%.2f mm", locale: Locale(identifier: "en_US_POSIX"), v)
+    "\(displayDecimal(v, digits: 2)) mm"
 }
 
 /// "2 flush pairs edited", or nil when none are.

@@ -539,12 +539,12 @@ struct SliceFlowView: View {
                     Spacer()
                     StatCell(
                         label: String(localized: "Filament"),
-                        value: stats.filamentGrams.map { String(format: "%.1f g", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "—"
+                        value: stats.filamentGrams.map { "\(displayDecimal($0, digits: 1)) g" } ?? "—"
                     )
                     Spacer()
                     StatCell(
                         label: String(localized: "Length"),
-                        value: stats.filamentMm.map { String(format: "%.1f m", locale: Locale(identifier: "en_US_POSIX"), $0 / 1000) } ?? "—"
+                        value: stats.filamentMm.map { "\(displayDecimal($0 / 1000, digits: 1)) m" } ?? "—"
                     )
                     Spacer()
                     StatCell(label: String(localized: "Layers"), value: "\(totalLayers)")
@@ -574,7 +574,7 @@ struct SliceFlowView: View {
                         .foregroundStyle(colors.onSurface)
                     Spacer()
                     if let z = activeLayerZ, z > 0 {
-                        Text(String(format: "Z %.2f mm", locale: Locale(identifier: "en_US_POSIX"), z))
+                        Text(verbatim: "Z \(displayDecimal(z, digits: 2)) mm")
                             .font(.system(size: 12, weight: .medium).monospacedDigit())
                             .foregroundStyle(colors.onSurfaceVariant)
                     }

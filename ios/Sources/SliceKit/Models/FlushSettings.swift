@@ -28,8 +28,7 @@ public func buildFlushOverrides(multiplier: Float?, swapsFilament: Bool) -> Stri
 
 /// "1.0×", "1.25×", "1.5×": two decimals only when the rung needs them.
 public func flushMultiplierLabel(_ v: Float) -> String {
-    let pattern = Int((v * 100).rounded()) % 10 == 0 ? "%.1f×" : "%.2f×"
-    return String(format: pattern, locale: Locale(identifier: "en_US_POSIX"), v)
+    displayDecimal(v, digits: Int((v * 100).rounded()) % 10 == 0 ? 1 : 2) + "×"
 }
 
 /// Key for one edited flush pair: canonical `#RRGGBB>#RRGGBB`, or nil for an unreadable colour.

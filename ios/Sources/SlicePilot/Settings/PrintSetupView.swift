@@ -2211,7 +2211,7 @@ private struct OrientationCard: View {
 }
 
 private func format1(_ v: Float) -> String {
-    String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), v)
+    displayDecimal(v, digits: 1)
 }
 
 /// Display name of a build-plate key ("Textured" / "Smooth"); the key itself is persisted.

@@ -214,7 +214,7 @@ struct TextEngravePanel: View {
             )
             CompactSlider(
                 label: String(localized: "Depth"),
-                valueText: String(format: "%.1f mm", stamp.depthMm),
+                valueText: "\(displayDecimal(stamp.depthMm, digits: 1)) mm",
                 value: stamp.depthMm,
                 range: TextStamp.minDepthMm...4.0,
                 onChange: { v in onUpdateStamp(stamp.id) { $0.depthMm = (v * 5).rounded() / 5 } }
