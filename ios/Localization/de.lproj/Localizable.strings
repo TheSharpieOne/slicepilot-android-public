@@ -968,7 +968,7 @@
 "Take photo" = "Foto machen";
 "Tap + Add or touch the 3D model to engrave text" = "Tippe auf + Hinzufügen oder auf das 3D-Modell zum Gravieren";
 "Tap Preview to render 3D model" = "Tippe auf Vorschau für 3D-Ansicht";
-"Tap any face to reposition" = "Beliebige Fläche antippen zum Verschieben";
+"Tap any face to reposition" = "Fläche antippen zum Verschieben";
 "Tap model to place text" = "Modell antippen, um Text zu platzieren";
 "Tap to slice" = "Zum Slicen tippen";
 "Target %lld°C exceeds safe limit (%lld°C)." = "Ziel %lld °C überschreitet das sichere Limit (%lld °C).";

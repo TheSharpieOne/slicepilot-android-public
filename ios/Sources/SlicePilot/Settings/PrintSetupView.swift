@@ -1726,6 +1726,9 @@ private struct PrintSetupPoseSheet: View {
                                 Button { activeTool = tool } label: {
                                     Text(tool.label)
                                         .font(.system(size: 12, weight: active ? .bold : .medium))
+                                        .lineLimit(1)
+                                        .allowsTightening(true)
+                                        .minimumScaleFactor(0.55)
                                         .foregroundStyle(active ? Color(argb: 0xFF1A1C20) : .white.opacity(0.8))
                                         .frame(maxWidth: .infinity)
                                         .frame(minHeight: 38)
@@ -1740,7 +1743,9 @@ private struct PrintSetupPoseSheet: View {
                         .padding(3)
                         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular))
 
-                        Button("Reset") {
+                        // An icon, not the word: "Zurücksetzen" / "Réinitialiser" left the six tabs too
+                        // little room and broke their labels mid-word.
+                        Button {
                             errorMessage = nil
                             if activeTool == .text {
                                 vm.clearTextStamps()
@@ -1751,11 +1756,15 @@ private struct PrintSetupPoseSheet: View {
                             } else {
                                 vm.resetModelTransform()
                             }
+                        } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 15, weight: .semibold))
+                                .frame(width: 36, height: 38)
+                                .contentShape(Rectangle())
                         }
-                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color(argb: 0xFFFFB49E))
                         .buttonStyle(.plain)
-                        .padding(.horizontal, 10)
+                        .accessibilityLabel(Text("Reset"))
                     }
 
                     toolControls(pose: pose, parts: parts, isPart: partPose != nil, footprint: footprint)

@@ -185,7 +185,7 @@
     <string name="model_fan">Обдув модели</string>
     <string name="model_is_larger_than_the_build_volume">Модель больше области печати</string>
     <string name="modify_and_personalize_3d_models_right_on_your_p">Изменяйте и персонализируйте 3D-модели на телефоне</string>
-    <string name="move">Переместить</string>
+    <string name="move">Сдвиг</string>
     <string name="my_models">Мои модели</string>
     <string name="native_form">Нативная форма</string>
     <string name="nexprint_downloads_need_a_free_elegoo_account">Для скачивания с Nexprint нужен бесплатный аккаунт Elegoo.</string>
@@ -278,7 +278,7 @@
     <string name="resume">Продолжить</string>
     <string name="retry_camera">Повторить камеру</string>
     <string name="right_in_the_shade_with_a_ping_when_the_slice_is">В шторке уведомлений со звуком по готовности</string>
-    <string name="rotate">Повернуть</string>
+    <string name="rotate">Поворот</string>
     <string name="svg_logo_and_icon_stamping">Штампы SVG-логотипов и иконок</string>
     <string name="save">Сохранить</string>
     <string name="save_g_code">Сохранить G-code</string>
@@ -1087,7 +1087,7 @@
     <string name="ui_this_printer">этом принтере</string>
     <string name="ui_hide">Скрыть</string>
     <string name="ui_tap_model_to_place_text">Коснитесь модели, чтобы разместить текст</string>
-    <string name="ui_tap_any_face_to_reposition">Коснитесь грани, чтобы переместить</string>
+    <string name="ui_tap_any_face_to_reposition">Коснитесь грани для перемещения</string>
     <string name="ui_text_n">Текст %1$d</string>
     <string name="ui_nudge_left">Сдвинуть влево</string>
     <string name="ui_nudge_up">Сдвинуть вверх</string>

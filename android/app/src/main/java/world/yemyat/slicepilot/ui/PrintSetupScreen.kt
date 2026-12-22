@@ -19,7 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.PrintDisabled
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Rotate90DegreesCw
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
@@ -2414,23 +2417,29 @@ private fun PrintSetupFullscreen(
                                         .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                BasicText(
                                     stringResource(tool.labelRes),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) Color(0xFF1A1C20) else Color.White.copy(alpha = 0.80f),
+                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                    style =
+                                        TextStyle(
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (active) Color(0xFF1A1C20) else Color.White.copy(alpha = 0.80f),
+                                        ),
                                     maxLines = 1,
                                     softWrap = false,
+                                    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
                                 )
                             }
                         }
                     }
-                    TextButton(
+                    // An icon, not the word: "Zurücksetzen" / "Réinitialiser" left the six tabs too
+                    // little room and clipped their labels.
+                    IconButton(
                         onClick = {
                             error = null
                             if (activeTool == FullscreenTool.TEXT) {
                                 vm.clearTextStamps()
-                                return@TextButton
+                                return@IconButton
                             }
                             val current = partPose
                             if (current != null) {
@@ -2441,13 +2450,13 @@ private fun PrintSetupFullscreen(
                                 vm.resetModelTransform()
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.size(38.dp),
                     ) {
-                        Text(
-                            stringResource(R.string.reset),
-                            color = Color(0xFFFFB49E),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.reset),
+                            tint = Color(0xFFFFB49E),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }

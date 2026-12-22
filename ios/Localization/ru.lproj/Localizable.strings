@@ -557,7 +557,7 @@
 "Moonraker API key (optional)" = "Ключ API Moonraker (необязательно)";
 "Moonraker at %@:%lld requires an API key." = "Moonraker по адресу %@:%lld требует API-ключ.";
 "Moonraker upload failed (HTTP %lld): %@" = "Ошибка загрузки в Moonraker (HTTP %lld): %@";
-"Move" = "Переместить";
+"Move" = "Сдвиг";
 "Move down" = "Сдвинуть вниз";
 "Move left" = "Сдвинуть влево";
 "Move right" = "Сдвинуть вправо";
@@ -809,7 +809,7 @@
 "Return to SlicePilot" = "Вернуться в SlicePilot";
 "Returning to SlicePilot" = "Возврат в SlicePilot";
 "Right in the shade, with a ping when the slice is ready" = "В шторке уведомлений со звуком по готовности";
-"Rotate" = "Повернуть";
+"Rotate" = "Поворот";
 "Rounded" = "Округлые";
 "SVG Logo & Icon Stamping" = "Штампы SVG-логотипов и иконок";
 "Safety warnings detected" = "Обнаружены предупреждения безопасности";
@@ -968,7 +968,7 @@
 "Take photo" = "Снять фото";
 "Tap + Add or touch the 3D model to engrave text" = "Нажмите + Добавить или коснитесь 3D-модели";
 "Tap Preview to render 3D model" = "Нажмите Предпросмотр для 3D-модели";
-"Tap any face to reposition" = "Коснитесь грани, чтобы переместить";
+"Tap any face to reposition" = "Коснитесь грани для перемещения";
 "Tap model to place text" = "Коснитесь модели, чтобы разместить текст";
 "Tap to slice" = "Нажмите, чтобы нарезать";
 "Target %lld°C exceeds safe limit (%lld°C)." = "Цель %lld °C выше безопасного предела (%lld °C).";
