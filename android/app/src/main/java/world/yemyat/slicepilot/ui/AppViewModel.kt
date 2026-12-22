@@ -7200,7 +7200,7 @@ class AppViewModel(
                     is CloudResult.Ok -> {
                         val printer = res.value
                         if (accessCode.isNotBlank()) {
-                            prefs.edit().putString(accessCodeKey(printer), accessCode.trim()).apply()
+                            world.yemyat.slicepilot.cloud.auth.SecureTokenStore.putString(prefs, accessCodeKey(printer), accessCode.trim())
                         }
                         val existing = _lanPrinters.value.filterNot {
                             it.ip == printer.ip && it.port == printer.port && it.protocol == printer.protocol
