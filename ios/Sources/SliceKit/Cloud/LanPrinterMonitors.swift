@@ -94,6 +94,11 @@ public final class CC2LanMonitor: LanLiveMonitor, @unchecked Sendable {
         lock.withLock { running && mqttConnected && client != nil }
     }
 
+    /// True when the last connection attempt failed because the printer refused the access code.
+    public var accessCodeRejected: Bool {
+        lock.withLock { lastAuthFailure }
+    }
+
     public func start() async -> Bool {
         if isConnected {
             requestStatus()

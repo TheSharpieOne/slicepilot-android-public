@@ -371,6 +371,7 @@
 "Flush volume" = "Volume de purge";
 "Flushing volumes" = "Volumes de purge";
 "For this printer" = "Pour cette imprimante";
+"Forget printer" = "Oublier l’imprimante";
 "Found %lld invalid/NaN movement coordinates." = "Coordonnées de mouvement invalides/NaN trouvées : %lld.";
 "Free during Early Access" = "Gratuit pendant l'accès anticipé";
 "Full screen camera" = "Caméra plein écran";

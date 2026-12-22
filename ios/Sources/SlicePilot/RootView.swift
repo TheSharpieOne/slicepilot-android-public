@@ -196,6 +196,7 @@ struct RootView: View {
             )
         }
         .onAppear {
+            printer.reconnectSavedLanPrinter()
             wireNavigationCallbacks()
         }
         .onChange(of: scenePhase) { _, phase in

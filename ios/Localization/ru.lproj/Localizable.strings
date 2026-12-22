@@ -371,6 +371,7 @@
 "Flush volume" = "Объём продувки";
 "Flushing volumes" = "Объёмы продувки";
 "For this printer" = "Для этого принтера";
+"Forget printer" = "Забыть принтер";
 "Found %lld invalid/NaN movement coordinates." = "Найдено неверных/NaN координат движения: %lld.";
 "Free during Early Access" = "Бесплатно в раннем доступе";
 "Full screen camera" = "Камера на весь экран";

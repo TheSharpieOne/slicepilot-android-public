@@ -1121,39 +1121,55 @@ struct ConnectSheet: View {
             if !printerVM.lanPrinters.isEmpty {
                 ForEach(printerVM.lanPrinters) { dp in
                     let isSelected = printerVM.selectedPrinter?.id == dp.id
-                    Button {
-                        if dp.lanProtocol == .cc2Mqtt && dp.needsAccessCode && dp.apiKey.isEmpty {
-                            accessCodePromptText = ""
-                            pendingAccessCodePrinter = dp
-                        } else {
-                            printerVM.selectPrinter(dp.toConnectedPrinter())
-                            onDismiss()
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "wifi")
-                                .foregroundStyle(colors.primary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(dp.name.isEmpty ? dp.model : dp.name)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(colors.onSurface)
-                                Text("\(dp.model) · \(dp.ip)\(dp.port != 80 ? ":\(dp.port)" : "")")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(colors.onSurfaceVariant)
+                    HStack(spacing: 0) {
+                        Button {
+                            if dp.lanProtocol == .cc2Mqtt && dp.needsAccessCode && dp.apiKey.isEmpty {
+                                accessCodePromptText = ""
+                                pendingAccessCodePrinter = dp
+                            } else {
+                                printerVM.selectPrinter(dp.toConnectedPrinter())
+                                onDismiss()
                             }
-                            Spacer()
-                            if isSelected {
-                                Image(systemName: "checkmark.circle.fill")
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "wifi")
                                     .foregroundStyle(colors.primary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(dp.name.isEmpty ? dp.model : dp.name)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(colors.onSurface)
+                                    Text("\(dp.model) · \(dp.ip)\(dp.port != 80 ? ":\(dp.port)" : "")")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(colors.onSurfaceVariant)
+                                }
+                                Spacer()
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(colors.primary)
+                                }
                             }
+                            .padding(12)
+                            .contentShape(Rectangle())
                         }
-                        .padding(12)
-                        .background(
-                            isSelected ? colors.primaryContainer : colors.surfaceVariant.opacity(0.45),
-                            in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
-                        )
+                        .buttonStyle(.plain)
+                        if printerVM.savedLanPrinterIds.contains(dp.id) {
+                            Button {
+                                printerVM.forgetLanPrinter(id: dp.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(colors.onSurfaceVariant)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Forget printer")
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .background(
+                        isSelected ? colors.primaryContainer : colors.surfaceVariant.opacity(0.45),
+                        in: RoundedRectangle(cornerRadius: Radius.sm, style: .circular)
+                    )
                 }
             } else {
                 HStack(alignment: .center, spacing: 10) {

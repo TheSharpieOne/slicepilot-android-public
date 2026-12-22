@@ -27,6 +27,7 @@ public final class PrinterViewModel: ObservableObject {
             if let status = printStatus {
                 let name = selectedPrinter.map { $0.name.isEmpty ? $0.model : $0.name } ?? String(localized: "Printer")
                 printNotifications.onStatus(printerName: name, status: status)
+                if status.live { selectedLanPrinterDidRespond() }
             }
         }
     }
@@ -102,6 +103,8 @@ public final class PrinterViewModel: ObservableObject {
     private var cloudCameraRtcUid: Int?
     private var cloudCameraSerial: String?
     private var activeLanMonitor: LanLiveMonitor?
+    private let savedLanStore = SavedLanPrinterStore()
+    @Published public private(set) var savedLanPrinterIds: Set<String> = []
 
     public init(cloudClient: ElegooCloudClient = .shared, bambuCloud: BambuCloudClient = .shared) {
         self.cloudClient = cloudClient
@@ -127,6 +130,7 @@ public final class PrinterViewModel: ObservableObject {
         }
         wireCloudMqttCallbacks()
         wireBambuCloudMqttCallbacks()
+        loadSavedLanPrinters()
         if cloudClient.isLoggedIn {
             Task { [weak self] in
                 await self?.refreshCloudPrinters()
@@ -143,7 +147,12 @@ public final class PrinterViewModel: ObservableObject {
     // MARK: - Selection & lifecycle
 
     public func selectPrinter(_ printer: ConnectedPrinter) {
-        guard selectedPrinter?.id != printer.id else { return }
+        if let current = selectedPrinter, current.id == printer.id {
+            // Same printer: only go on when its address or access code changed.
+            guard printer.isLocal,
+                  current.ip != printer.ip || current.port != printer.port || current.apiKey != printer.apiKey
+            else { return }
+        }
         stopCamera(force: true)
         stopActiveMonitor()
         remainingTimeEstimator.reset()
@@ -153,13 +162,17 @@ public final class PrinterViewModel: ObservableObject {
         cameraError = nil
         cameraFrameData = nil
         activeCameraURL = nil
-        if !availablePrinters.contains(where: { $0.id == printer.id }) {
+        if let idx = availablePrinters.firstIndex(where: { $0.id == printer.id }) {
+            if printer.isLocal { availablePrinters[idx] = printer }
+        } else {
             availablePrinters.insert(printer, at: 0)
         }
+        if !demoMode { savedLanStore.lastSelectedId = printer.isLocal ? printer.id : nil }
         watchSelectedPrinter()
     }
 
     public func clearSelectedPrinter() {
+        if !demoMode { savedLanStore.lastSelectedId = nil }
         stopCamera(force: true)
         stopActiveMonitor()
         remainingTimeEstimator.reset()
@@ -170,6 +183,77 @@ public final class PrinterViewModel: ObservableObject {
         cameraFrameData = nil
         activeCameraURL = nil
         demoMode = false
+    }
+
+    // MARK: - Saved LAN printers
+
+    private func loadSavedLanPrinters() {
+        lanPrinters = savedLanStore.printers
+        savedLanPrinterIds = Set(lanPrinters.map(\.id))
+        availablePrinters = lanPrinters.map {
+            var printer = $0.toConnectedPrinter()
+            printer.online = false  // until it answers
+            return printer
+        }
+    }
+
+    /// Reselects the LAN printer that was in use when the app last quit. It shows as offline until
+    /// it answers.
+    public func reconnectSavedLanPrinter() {
+        guard selectedPrinter == nil, !demoMode,
+              let id = savedLanStore.lastSelectedId,
+              let saved = savedLanStore.printer(id: id),
+              !saved.needsAccessCode || !saved.apiKey.isEmpty
+        else { return }
+        var printer = saved.toConnectedPrinter()
+        printer.online = false
+        selectPrinter(printer)
+    }
+
+    public func forgetLanPrinter(id: String) {
+        if selectedPrinter?.id == id { clearSelectedPrinter() }
+        savedLanStore.remove(id: id)
+        savedLanPrinterIds.remove(id)
+        lanPrinters.removeAll { $0.id == id }
+        availablePrinters.removeAll { $0.id == id }
+    }
+
+    /// Saves the printer only now that it has answered, so a mistyped address or access code is
+    /// never remembered (the CC2 UDP probe does not check the code).
+    private func selectedLanPrinterDidRespond() {
+        guard !demoMode, var printer = selectedPrinter, printer.isLocal else { return }
+        if !printer.online {
+            printer.online = true
+            selectedPrinter = printer
+            if let idx = availablePrinters.firstIndex(where: { $0.id == printer.id }) {
+                availablePrinters[idx].online = true
+            }
+        }
+        if savedLanStore.save(printer) {
+            savedLanPrinterIds.insert(printer.id)
+            if let saved = savedLanStore.printer(id: printer.id) {
+                if let idx = lanPrinters.firstIndex(where: { $0.id == saved.id }) {
+                    lanPrinters[idx] = saved
+                } else {
+                    lanPrinters.insert(saved, at: 0)
+                }
+            }
+        }
+    }
+
+    /// Scan replies carry no credentials: fill in the saved ones, and keep saved printers that
+    /// did not answer.
+    private func mergeSavedLanPrinters(into found: [DiscoveredPrinter]) -> [DiscoveredPrinter] {
+        let merged = found.map { dp -> DiscoveredPrinter in
+            guard dp.apiKey.isEmpty, let saved = savedLanStore.printer(id: dp.id) else { return dp }
+            return DiscoveredPrinter(
+                id: dp.id, ip: dp.ip, port: dp.port, serial: dp.serial, model: dp.model, name: dp.name,
+                lanMode: dp.lanMode, needsAccessCode: saved.needsAccessCode,
+                lanProtocol: dp.lanProtocol, apiKey: saved.apiKey
+            )
+        }
+        let foundIds = Set(found.map(\.id))
+        return merged + savedLanStore.printers.filter { !foundIds.contains($0.id) }
     }
 
     private func stopActiveMonitor() {
@@ -621,8 +705,9 @@ public final class PrinterViewModel: ObservableObject {
         async let elegoo = LanPrinterClient.discoverAll(timeoutSeconds: 2.5)
         async let anycubic = AnycubicLan.discover(timeoutSeconds: 2.5)
         let found = await elegoo + anycubic
-        lanPrinters = found
-        for dp in found {
+        let foundIds = Set(found.map(\.id))
+        lanPrinters = mergeSavedLanPrinters(into: found)
+        for dp in lanPrinters where foundIds.contains(dp.id) {
             let connected = dp.toConnectedPrinter()
             if let idx = availablePrinters.firstIndex(where: { $0.id == connected.id }) {
                 availablePrinters[idx] = connected
@@ -1117,13 +1202,19 @@ public final class PrinterViewModel: ObservableObject {
                     }
                 }
                 activeLanMonitor = monitor
-                watchTask = Task {
-                    let delays: [Double] = [0, 3, 5, 9]
-                    for wait in delays {
-                        if Task.isCancelled { return }
-                        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                        if Task.isCancelled { return }
+                // Keep trying while the printer is unreachable, but not with a refused access code.
+                watchTask = Task { [weak self] in
+                    let delays: [Double] = [3, 5, 9, 15, 30]
+                    var attempt = 0
+                    while !Task.isCancelled {
                         if await monitor.start() { return }
+                        if Task.isCancelled { return }
+                        if monitor.accessCodeRejected {
+                            self?.cloudMessage = LanPrinterClient.accessCodeRejectedMessage
+                            return
+                        }
+                        try? await Task.sleep(for: .seconds(delays[min(attempt, delays.count - 1)]))
+                        attempt += 1
                     }
                 }
 
