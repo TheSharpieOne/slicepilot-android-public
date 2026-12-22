@@ -6,6 +6,11 @@ Outputs (all opaque RGB PNG, zero alpha channel):
   - store_listing/screenshots/localized/iphone-69/<asc-locale>/01..06.png       (1320x2868)
   - store_listing/ios_creative/localized/<asc-locale>/search-3840x2560.png      (3840x2560)
 
+Screen content comes from per-locale raw captures when they exist, else the English ones:
+  - store_listing/ios_screenshots/localized/<asc-locale>/01..06.png  (x86Sim iPhone 17 Pro Max, 1320x2868)
+  - store_listing/screenshots/phone_raw/<play-locale>/<slide>.png    (emulator captures, 1080 wide; 07 has
+    07_themes_light.png + 07_themes_dark.png) - pasted into the phone screens of the v1.10.2 mockups.
+
 Run:
     uv run --with pillow python3 store_listing/build_localized_screenshots.py
 """
@@ -22,6 +27,8 @@ OUT_CREATIVE = REPO / "store_listing/ios_creative/localized"
 
 SRC_ANDROID = REPO / "store_listing/screenshots/phone_v1.10.2"
 SRC_IOS = REPO / "store_listing/ios_screenshots/iphone-69"
+RAW_IOS = REPO / "store_listing/ios_screenshots/localized"
+RAW_ANDROID = REPO / "store_listing/screenshots/phone_raw"
 APP_ICON = REPO / "ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 
 FONT_BOLD_CANDIDATES = [
@@ -59,14 +66,16 @@ def fit_text(draw: ImageDraw.ImageDraw, text: str, font_path: str, start_size: i
 # ---------------------------------------------------------------------------
 # Copy tables — all 6 locales
 # ---------------------------------------------------------------------------
+# (output name, v1.10.2 mockup it is built on, header solid end, header fade end). Slots 01/02 used to
+# be the MakerWorld customizer; they now show Edit 3D text and the G-code archive (iOS copy rows 3, 5).
 ANDROID_SLIDES = [
-    ("01_customize_3d.png", 535, 595),
-    ("02_colour_picker.png", 518, 568),
-    ("03_multicolour_ams.png", 518, 572),
-    ("04_gcode_preview.png", 465, 525),
-    ("05_discover_models.png", 455, 492),
-    ("06_printer_control.png", 510, 558),
-    ("07_themes.png", 595, 640),
+    ("01_edit3d_text.png", "01_customize_3d.png", 535, 595),
+    ("02_gcode_archive.png", "02_colour_picker.png", 518, 568),
+    ("03_multicolour_ams.png", "03_multicolour_ams.png", 518, 572),
+    ("04_gcode_preview.png", "04_gcode_preview.png", 465, 525),
+    ("05_discover_models.png", "05_discover_models.png", 455, 492),
+    ("06_printer_control.png", "06_printer_control.png", 510, 558),
+    ("07_themes.png", "07_themes.png", 595, 640),
 ]
 
 ANDROID_COPY = {
@@ -229,9 +238,97 @@ def draw_centered_lines(draw: ImageDraw.ImageDraw, cx: int, y: int, text: str, f
         cur_y += th + line_gap
     return cur_y
 
-def build_android_slide(src_path: pathlib.Path, out_path: pathlib.Path, pill: str, headline: str, sub: str,
+def ios_src(loc: str, fname: str) -> pathlib.Path:
+    p = RAW_IOS / loc / fname
+    return p if p.exists() else SRC_IOS / fname
+
+
+# Inner screen rectangles of the v1.10.2 phone mockups, measured from the black bezel band:
+# (left, right, top, bottom); bottom None = the slide edge cuts the phone off.
+ANDROID_SCREENS = {
+    "01_customize_3d.png": (263, 816, 700, 1883),
+    "02_colour_picker.png": (215, 864, 642, None),
+    "03_multicolour_ams.png": (244, 835, 627, None),
+    "04_gcode_preview.png": (220, 860, 567, None),
+    "05_discover_models.png": (190, 889, 526, 1871),
+    "06_printer_control.png": (212, 866, 599, None),
+}
+# 07: two tilted phones, screen quads TL, TR, BR, BL. The right phone's frame hides the left
+# screen beyond x = 533 (535 at the top, 530 at the bottom).
+ANDROID_07_LIGHT = [(130, 693), (553, 710), (578, 1731), (159, 1761)]
+ANDROID_07_DARK = [(567, 713), (973, 762), (971, 1762), (561, 1786)]
+
+
+def _rounded_mask(size, radius, bottom=True):
+    w, h = size
+    m = Image.new("L", (w, h + (0 if bottom else radius)), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, m.height - 1], radius=radius, fill=255)
+    return m.crop((0, 0, w, h))
+
+
+def paste_android_screen(im: Image.Image, raw: Image.Image, rect):
+    left, right, top, bottom = rect
+    w = right - left + 1
+    avail = (bottom - top + 1) if bottom else (im.height - top)
+    shot = raw.convert("RGB").resize((w, round(raw.height * w / raw.width)), Image.Resampling.LANCZOS)
+    shot = shot.crop((0, 0, w, min(shot.height, avail)))
+    im.paste(shot, (left, top), _rounded_mask(shot.size, int(w * 0.07), bottom=bottom is not None))
+
+
+def _perspective_coeffs(dst_quad, src_size):
+    """Coefficients for Image.transform(PERSPECTIVE): output pixel in dst_quad -> source pixel."""
+    sw, sh = src_size
+    src = [(0, 0), (sw, 0), (sw, sh), (0, sh)]
+    a, b = [], []
+    for (x, y), (u, v) in zip(dst_quad, src):
+        a.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.append(u)
+        a.append([0, 0, 0, x, y, 1, -v * x, -v * y]); b.append(v)
+    # solve the 8x8 system (Gaussian elimination; no numpy dependency)
+    n = 8
+    m = [row[:] + [rhs] for row, rhs in zip(a, b)]
+    for c in range(n):
+        piv = max(range(c, n), key=lambda r: abs(m[r][c]))
+        m[c], m[piv] = m[piv], m[c]
+        for r in range(n):
+            if r != c:
+                f = m[r][c] / m[c][c]
+                m[r] = [x - f * y for x, y in zip(m[r], m[c])]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def paste_android_quad(im: Image.Image, raw: Image.Image, quad, clip_x=None):
+    raw = raw.convert("RGB")
+    coeffs = _perspective_coeffs(quad, raw.size)
+    warped = raw.transform(im.size, Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC)
+    mask_src = _rounded_mask(raw.size, int(raw.width * 0.07))
+    mask = mask_src.transform(im.size, Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BILINEAR)
+    if clip_x:
+        x_top, x_bottom = clip_x
+        clip = Image.new("L", im.size, 0)
+        ImageDraw.Draw(clip).polygon([(0, 0), (x_top, 0), (x_bottom, im.height), (0, im.height)], fill=255)
+        mask = Image.composite(mask, Image.new("L", im.size, 0), clip)
+    im.paste(warped, (0, 0), mask)
+
+
+PLAY_TO_ASC = {"en-US": "en-US", "de-DE": "de-DE", "fr-FR": "fr-FR", "es-ES": "es-ES", "it-IT": "it", "ru-RU": "ru"}
+
+
+def localize_android_base(loc: str, fname: str, mockup: str) -> Image.Image:
+    im = Image.open(SRC_ANDROID / mockup).convert("RGB")
+    raw_dir = RAW_ANDROID / loc
+    if fname == "07_themes.png":
+        light, dark = raw_dir / "07_themes_light.png", raw_dir / "07_themes_dark.png"
+        if light.exists() and dark.exists():
+            paste_android_quad(im, Image.open(light), ANDROID_07_LIGHT, clip_x=(533, 528))
+            paste_android_quad(im, Image.open(dark), ANDROID_07_DARK)
+    elif (raw_dir / fname).exists():
+        paste_android_screen(im, Image.open(raw_dir / fname), ANDROID_SCREENS[mockup])
+    return im
+
+
+def build_android_slide(base: Image.Image, out_path: pathlib.Path, pill: str, headline: str, sub: str,
                         solid_end: int, fade_end: int):
-    im = Image.open(src_path).convert("RGBA")
+    im = base.convert("RGBA")
     w, h = im.size  # 1080x1920
     # Paint a smooth dark-slate header band covering the baked English pill/headline/subtitle
     # and feather smoothly into the ambient glow below so the phone frame + glow stay pristine.
@@ -385,8 +482,8 @@ def build_ios_search_creative(asc_locale: str, line1: str, line2: str, out_path:
         mascot = mascot.resize((mw, mh), Image.Resampling.LANCZOS)
         im.alpha_composite(mascot, (880 - mw // 8, 1000 - mh // 2))
 
-        p1 = frame_iphone(SRC_IOS / "02-print-setup-multicolour.png", 680).rotate(6, expand=True, resample=Image.Resampling.BICUBIC)
-        p2 = frame_iphone(SRC_IOS / "03-gcode-preview.png", 680).rotate(-6, expand=True, resample=Image.Resampling.BICUBIC)
+        p1 = frame_iphone(ios_src(asc_locale, "02-print-setup-multicolour.png"), 680).rotate(6, expand=True, resample=Image.Resampling.BICUBIC)
+        p2 = frame_iphone(ios_src(asc_locale, "03-gcode-preview.png"), 680).rotate(-6, expand=True, resample=Image.Resampling.BICUBIC)
         im.alpha_composite(p1, (2600 - p1.width // 2, 1480 - p1.height // 2))
         im.alpha_composite(p2, (3180 - p2.width // 2, 1430 - p2.height // 2))
 
@@ -402,15 +499,20 @@ def build_ios_search_creative(asc_locale: str, line1: str, line2: str, out_path:
 def main():
     a_count = 0
     for loc, rows in ANDROID_COPY.items():
-        for (fname, solid_end, fade_end), (pill, hl, sub) in zip(ANDROID_SLIDES, rows):
-            build_android_slide(SRC_ANDROID / fname, OUT_ANDROID / loc / fname, pill, hl, sub, solid_end, fade_end)
+        for stale in ("01_customize_3d.png", "02_colour_picker.png"):
+            (OUT_ANDROID / loc / stale).unlink(missing_ok=True)
+        ios_rows = IOS_COPY[PLAY_TO_ASC[loc]]
+        rows = [ios_rows[3], ios_rows[5]] + list(rows[2:])
+        for (fname, mockup, solid_end, fade_end), (pill, hl, sub) in zip(ANDROID_SLIDES, rows):
+            build_android_slide(localize_android_base(loc, fname, mockup), OUT_ANDROID / loc / fname, pill, hl, sub,
+                                solid_end, fade_end)
             a_count += 1
     print(f"Generated {a_count} localized Android Play Store phone slides (1080x1920)")
 
     i_count = 0
     for loc, rows in IOS_COPY.items():
         for fname, (pill, hl, sub) in zip(IOS_SLIDES, rows):
-            build_ios_slide(SRC_IOS / fname, OUT_IOS / loc / fname, pill, hl, sub)
+            build_ios_slide(ios_src(loc, fname), OUT_IOS / loc / fname, pill, hl, sub)
             i_count += 1
     print(f"Generated {i_count} localized iOS App Store iPhone 6.9\" slides (1320x2868)")
 

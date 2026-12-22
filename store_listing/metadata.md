@@ -426,6 +426,17 @@ SlicePilot is an independent app. SlicePilot is not affiliated with, endorsed by
 - Light and dark themes, bottom buttons no longer hidden behind the gesture bar
 - Crash fixes: seam dropdown, large model preview uploads
 
+## Localized screenshot set (en-US, de-DE, fr-FR, es-ES, it-IT, ru-RU) — 2026-12-22
+Built by `store_listing/build_localized_screenshots.py` into `screenshots/localized/android-phone/<play-locale>/`
+and `screenshots/localized/iphone-69/<asc-locale>/`. Android raws (`screenshots/phone_raw/<locale>/`) are
+emulator captures (`pixel7_api36`, 1080×2400, demo Centauri Carbon 2) pasted into the v1.10.2 bezels; iOS raws
+(`ios_screenshots/localized/<locale>/`) are x86Sim iPhone 17 Pro Max captures. Both use the demo printer, with
+the camera frame taken from the English real-printer iOS shot. The MakerWorld customizer slides were dropped:
+
+1. `01_edit3d_text.png` — Edit 3D: "BASIL" embossed on the hexagon planter
+2. `02_gcode_archive.png` — Files → G-code archive
+3. `03_multicolour_ams.png` … 7. `07_themes.png` — as in v1.10.2
+
 ## Screenshot set (7) — v1.10.2
 Built from live v1.10.2 captures on the wired Pixel 4a (1080×2340, demo Centauri Carbon 2 with 4 loaded AMS spools, MakerWorld #3049453 parametric keychain) and framed into `1080×1920` promotional slides + a `1024×500` feature graphic (`store_listing/feature_graphic.png`), uploaded in Play edit `18093862744728633418`:
 
