@@ -36,6 +36,15 @@ class NativeSliceRegressionInstrumentedTest {
         repeat(3) { slice(writeCubeStl("ascii_cube_$it.stl", ascii = true), "") }
     }
 
+    /** The preview plans its level of detail from this count; the engine's extra speed vertices tripled it. */
+    @Test
+    fun previewSegmentCountMatchesTheMovesInTheGcode() {
+        val gcode = slice(writeCubeStl("preview_count.stl", ascii = false), "")
+        val counted = Regex("; slicepilot_preview_segments: (\\d+)").find(gcode)!!.groupValues[1].toInt()
+        val moves = Regex("^G1 X\\S+ Y\\S+ E\\.?\\d", RegexOption.MULTILINE).findAll(gcode).count()
+        assertEquals(moves.toDouble(), counted.toDouble(), moves * 0.02)
+    }
+
     private fun slice(model: File, overrides: String): String {
         val out = File(context.cacheDir, model.nameWithoutExtension + ".gcode")
         try {

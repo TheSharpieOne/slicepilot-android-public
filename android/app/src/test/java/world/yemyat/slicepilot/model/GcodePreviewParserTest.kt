@@ -181,7 +181,12 @@ class GcodePreviewParserTest {
      * 18000 extrusion segments, 12000 of them in features kept at reduced detail. About
      * 450 KB, so the LOD tests below run against a small cap instead of a huge file.
      */
-    private fun writeTallFixture(file: File, header: String = "", trailer: String = "") {
+    private fun writeTallFixture(
+        file: File,
+        header: String = "",
+        trailer: String = "",
+        supportMoves: (Int) -> Int = { 20 },
+    ) {
         file.bufferedWriter().use { w ->
             w.write(header)
             w.write("M83\nG90\n")
@@ -189,7 +194,8 @@ class GcodePreviewParserTest {
                 w.write("; CHANGE_LAYER\n; LAYER_HEIGHT: 0.2\nG1 Z%.2f\n".format(layer * 0.2f))
                 for ((feature, x0) in listOf("Outer wall" to 100f, "Sparse infill" to 110f, "Support" to 120f)) {
                     w.write("; FEATURE: $feature\nG1 X%.2f Y100.00\n".format(x0))
-                    for (s in 1..20) w.write("G1 X%.2f Y%.2f E0.2\n".format(x0 + (s % 2) * 5f, 100f + s * 0.01f))
+                    val moves = if (feature == "Support") supportMoves(layer) else 20
+                    for (s in 1..moves) w.write("G1 X%.2f Y%.2f E0.2\n".format(x0 + (s % 2) * 5f, 100f + s * 0.01f))
                 }
             }
             w.write(trailer)
@@ -218,6 +224,42 @@ class GcodePreviewParserTest {
             assertTrue(preview.topDrawn)
             assertEquals(60.0f, preview.layers.last().z, 0.01f)
             assertEquals(60.0f, preview.maxZ, 0.01f)
+            assertTrue("Must stay within the cap, got ${floatsOf(preview)}", floatsOf(preview) <= smallCap)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun `a dense bottom half does not change the stride picked from the header`() {
+        val tmp = File.createTempFile("tall_uneven_test", ".gcode")
+        try {
+            // Supports in the bottom half only. The counts are right and every 5th layer fits,
+            // even though the bottom alone looks like it would run out of budget.
+            writeTallFixture(
+                tmp,
+                header = "; total layer number: 300\n; slicepilot_preview_segments: 18750\n; slicepilot_preview_shell_segments: 12750\n",
+                supportMoves = { layer -> if (layer <= 150) 45 else 0 },
+            )
+            val preview = GcodePreviewParser.parse(tmp, maxFloats = smallCap)
+            assertEquals((1..296 step 5).toList() + 300, preview.layers.map { it.sourceLayer })
+            assertTrue("Must stay within the cap, got ${floatsOf(preview)}", floatsOf(preview) <= smallCap)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun `header segment counts that are too low still draw the top layer`() {
+        val tmp = File.createTempFile("tall_low_count_test", ".gcode")
+        try {
+            writeTallFixture(
+                tmp,
+                header = "; total layer number: 300\n; slicepilot_preview_segments: 2000\n; slicepilot_preview_shell_segments: 1500\n",
+            )
+            val preview = GcodePreviewParser.parse(tmp, maxFloats = smallCap)
+            assertEquals(300, preview.layers.last().sourceLayer)
+            assertTrue(preview.topDrawn)
             assertTrue("Must stay within the cap, got ${floatsOf(preview)}", floatsOf(preview) <= smallCap)
         } finally {
             tmp.delete()

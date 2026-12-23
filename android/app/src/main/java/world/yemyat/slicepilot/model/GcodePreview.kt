@@ -165,8 +165,9 @@ object GcodePreviewParser {
 
     // Header lines the SlicePilot engine writes next to `; total layer number` (see
     // GCodeProcessor::run_post_process): the number of extrusion segments in the file, and
-    // how many of them belong to the features kept at LOD >= 2. With them the stride is
-    // chosen once, before the first move, instead of being raised part way up the print.
+    // how many are drawn at LOD 3, which drops hidden features and merges short moves. With
+    // them the stride is chosen once, before the first move, instead of being raised part way
+    // up the print.
     private const val HEADER_SEGMENTS = "SLICEPILOT_PREVIEW_SEGMENTS:"
     private const val HEADER_SHELL_SEGMENTS = "SLICEPILOT_PREVIEW_SHELL_SEGMENTS:"
 
@@ -282,9 +283,9 @@ object GcodePreviewParser {
     fun parse(
         file: File,
         defaultWidth: Float = 0.45f,
-        progress: ((Float) -> Unit)? = null,
         /** Geometry cap in floats. Tests pass a small one so a small fixture exercises the LOD logic. */
         maxFloats: Long = MAX_HARD_FLOATS,
+        progress: ((Float) -> Unit)? = null,
     ): GcodePreview {
         val hardFloats = maxFloats.coerceAtLeast(54L)
         val targetFloats = hardFloats * TARGET_FLOATS / MAX_HARD_FLOATS
@@ -353,6 +354,8 @@ object GcodePreviewParser {
         var planDone = false
         var planned = false
         var plannedStride = 1
+        // Geometry the plan expects at most; drawing more means a header count was too low.
+        var plannedFloats = 0L
         var maxStrideUsed = 1
         var budgetExhausted = false
         var topCovered = true
@@ -406,12 +409,19 @@ object GcodePreviewParser {
                 when {
                     allFloats <= targetFloats -> 0
                     allFloats <= usable -> 1
-                    shellFloats <= targetFloats -> 2
+                    // LOD 2 merges fewer short moves than the LOD 3 count: up to twice the geometry.
+                    shellFloats * 2L <= usable -> 2
                     else -> 3
                 }
             if (shellFloats > usable) {
                 plannedStride = ((shellFloats + usable - 1L) / usable).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             }
+            plannedFloats =
+                when (lodLevel) {
+                    0, 1 -> allFloats
+                    2 -> shellFloats * 2L
+                    else -> shellFloats / plannedStride
+                }
             lodMarkLevel = lodLevel
         }
 
@@ -603,15 +613,20 @@ object GcodePreviewParser {
                 val stride = currentLayerStride()
                 if ((planned || lodLevel >= 4) && lodLevel < MAX_LOD_LEVEL && sinceBytes >= lodRateWindow &&
                     sinceLayers >= 2 * stride && sinceLayers % stride == 0 &&
-                    totalFloats >= hardFloats / 4L && projectedNeed > budgetLeft
+                    totalFloats >= (if (planned) plannedFloats else hardFloats / 4L) && projectedNeed > budgetLeft
                 ) {
                     // The stride in use would run out of budget before the top of the print:
                     // thin as far as the rest of the file needs, in one step, rather than
                     // drop the remaining layers. With header counts this is only a safety
-                    // net for a count that turned out too low.
-                    while (projectedNeed > budgetLeft && lodLevel < MAX_LOD_LEVEL) {
-                        lodLevel = max(lodLevel, 3) + 1
-                        projectedNeed /= 2.0
+                    // net for a count that turned out too low, so it waits until the print
+                    // outgrows the plan: a dense bottom alone must not change the stride.
+                    if (lodLevel < 3) {
+                        lodLevel = 3
+                    } else {
+                        while (projectedNeed > budgetLeft && lodLevel < MAX_LOD_LEVEL) {
+                            lodLevel++
+                            projectedNeed /= 2.0
+                        }
                     }
                 } else if (planned) {
                     // The plan already fits the cap; the file-size heuristics do not apply.

@@ -1333,24 +1333,51 @@ void GCodeProcessor::run_post_process()
                 export_line.append_line(buf);
                 // SlicePilot: extrusion segment counts for the in-app G-code preview, so it can pick its level
                 // of detail and one layer stride before reading the moves instead of guessing from the file
-                // size. The second count leaves out the features the preview drops at reduced detail (inner
-                // walls, sparse/solid/gap infill, custom G-code); keep it in step with keepCurrentFeature()
-                // in the Android GcodePreviewParser.
-                size_t preview_segments       = 0;
-                size_t preview_shell_segments = 0;
+                // size. The first is every extrusion move, the second what the preview draws at reduced detail:
+                // no inner walls, sparse/solid/gap infill or custom G-code, and moves along a path merged until
+                // they are 1 mm long. Keep it in step with keepCurrentFeature() and currentMinSegLen() in the
+                // Android GcodePreviewParser.
+                size_t        preview_segments       = 0;
+                size_t        preview_shell_segments = 0;
+                float         merged_length          = 0.0f; // of the moves merged so far and not counted yet
+                ExtrusionRole last_role              = erNone;
+                unsigned int  last_line              = 0;
+                Vec3f         last_position          = Vec3f::Zero();
+                auto          count_merged           = [&merged_length, &preview_shell_segments]() {
+                    if (merged_length > 0.0f)
+                        ++preview_shell_segments;
+                    merged_length = 0.0f;
+                };
                 for (const GCodeProcessorResult::MoveVertex& move : m_result.moves) {
+                    // Seams and the vertices added inside a move to show its acceleration are not moves of the G-code.
+                    if (move.internal_only || move.type == EMoveType::Seam)
+                        continue;
+                    const ExtrusionRole role   = move.type == EMoveType::Extrude ? move.extrusion_role : erNone;
+                    const float         length = (move.position - last_position).norm();
+                    // The segments of an arc share its line. The preview splits an arc itself and merges none of it.
+                    const bool          arc    = move.gcode_id == last_line;
+                    if (role != last_role || arc)
+                        count_merged();
+                    last_role     = role;
+                    last_line     = move.gcode_id;
+                    last_position = move.position;
                     if (move.type != EMoveType::Extrude)
                         continue;
                     ++preview_segments;
-                    switch (move.extrusion_role) {
+                    switch (role) {
                     case erPerimeter:
                     case erInternalInfill:
                     case erSolidInfill:
                     case erGapFill:
                     case erCustom: break;
-                    default: ++preview_shell_segments; break;
+                    default:
+                        merged_length += length;
+                        if (arc || merged_length >= (role == erSupportMaterial || role == erSupportTransition ? 1.35f : 1.0f))
+                            count_merged();
+                        break;
                     }
                 }
+                count_merged();
                 sprintf(buf, "; slicepilot_preview_segments: %zu\n", preview_segments);
                 export_line.append_line(buf);
                 sprintf(buf, "; slicepilot_preview_shell_segments: %zu\n", preview_shell_segments);
